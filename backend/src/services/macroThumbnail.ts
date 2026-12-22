@@ -1,4 +1,4 @@
-import { renameSync, unlinkSync, writeFileSync } from 'node:fs';
+import { renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { extname, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import type { AppPaths } from '../config/paths.js';
@@ -43,7 +43,19 @@ function pickUploadExt(originalFilename: string, mimeType: string | undefined): 
   return '.jpg';
 }
 
+function storedFileVersion(paths: AppPaths, storedPath: string | null): string | null {
+  if (!storedPath) return null;
+  try {
+    const filePath = resolveStoredMediaPath(paths, storedPath);
+    const stat = statSync(filePath);
+    return `${Math.trunc(stat.mtimeMs)}-${stat.size}`;
+  } catch {
+    return null;
+  }
+}
+
 export function macroThumbnailUrls(
+  paths: AppPaths,
   macroId: number,
   row: Pick<MacroRow, 'thumbnail_original_path' | 'thumbnail_cropped_path'>,
 ): {
@@ -53,11 +65,13 @@ export function macroThumbnailUrls(
   if (!row.thumbnail_cropped_path) {
     return { thumbnail_original_url: null, thumbnail_cropped_url: null };
   }
+  const croppedVersion = storedFileVersion(paths, row.thumbnail_cropped_path);
+  const originalVersion = storedFileVersion(paths, row.thumbnail_original_path);
   return {
     thumbnail_original_url: row.thumbnail_original_path
-      ? `/api/thumbnails/m/${macroId}/original`
+      ? `/api/thumbnails/m/${macroId}/original${originalVersion ? `?v=${originalVersion}` : ''}`
       : null,
-    thumbnail_cropped_url: `/api/thumbnails/m/${macroId}/cropped`,
+    thumbnail_cropped_url: `/api/thumbnails/m/${macroId}/cropped${croppedVersion ? `?v=${croppedVersion}` : ''}`,
   };
 }
 

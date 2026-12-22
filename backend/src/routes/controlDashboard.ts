@@ -329,7 +329,7 @@ function mapWidget(
     if (!macro) {
       return { ...base, macro: null };
     }
-    const urls = macroThumbnailUrls(macro.id, macro);
+    const urls = macroThumbnailUrls(paths, macro.id, macro);
     return {
       ...base,
       macro: {

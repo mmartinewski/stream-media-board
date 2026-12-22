@@ -24,7 +24,7 @@ export function macrosRouter(paths: AppPaths): Router {
   router.get('/', (_req: Request, res: Response, next: NextFunction) => {
     try {
       const db = getDb(paths.databaseFile);
-      const macros = listMacros(db).map(mapMacro);
+      const macros = listMacros(db).map((row) => mapMacro(paths, row));
       res.json({ macros });
     } catch (err) {
       next(err);
@@ -39,7 +39,7 @@ export function macrosRouter(paths: AppPaths): Router {
       if (!row) {
         throw new HttpError(404, 'Macro not found.', 'macro_not_found');
       }
-      res.json(mapMacro(row));
+      res.json(mapMacro(paths, row));
     } catch (err) {
       next(err);
     }
@@ -85,7 +85,7 @@ export function macrosRouter(paths: AppPaths): Router {
             row = updateMacroThumbnails(db, row.id, thumbPaths);
           }
 
-          res.status(201).json(mapMacro(row));
+          res.status(201).json(mapMacro(paths, row));
         } catch (err) {
           next(err);
         }
@@ -149,7 +149,7 @@ export function macrosRouter(paths: AppPaths): Router {
             row = updateMacroThumbnails(db, id, thumbPaths);
           }
 
-          res.json(mapMacro(row));
+          res.json(mapMacro(paths, row));
         } catch (err) {
           next(err);
         }
@@ -180,8 +180,8 @@ export function macrosRouter(paths: AppPaths): Router {
   return router;
 }
 
-function mapMacro(row: MacroRow) {
-  const urls = macroThumbnailUrls(row.id, row);
+function mapMacro(paths: AppPaths, row: MacroRow) {
+  const urls = macroThumbnailUrls(paths, row.id, row);
   return {
     id: row.id,
     name: row.name,

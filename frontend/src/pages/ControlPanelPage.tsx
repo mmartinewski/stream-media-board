@@ -674,9 +674,88 @@ function ActionCard({
 }) {
   const initial = title.trim().charAt(0).toUpperCase() || '?';
   const showPlay = playStyle != null && !disabled;
+  const rootRef = useRef<HTMLDivElement>(null);
+  const [box, setBox] = useState({ width: 0, height: 0 });
+
+  useEffect(() => {
+    const el = rootRef.current;
+    if (!el) return;
+    const measure = () => {
+      const width = el.clientWidth;
+      const height = el.clientHeight;
+      setBox((prev) =>
+        prev.width === width && prev.height === height ? prev : { width, height },
+      );
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  // Wide, short widgets switch to a side-by-side layout so the square
+  // thumbnail can use the full card height without cropping the framing.
+  const isHorizontal =
+    box.width > 0 &&
+    box.height > 0 &&
+    box.width >= box.height * 1.5 &&
+    box.width - box.height >= 120;
+
+  const label = (
+    <>
+      <p className="line-clamp-2 text-sm font-medium leading-snug">{title}</p>
+      <p className="mt-0.5 truncate font-mono text-xs text-text-muted">{subtitle}</p>
+    </>
+  );
+
+  const foreground = (
+    <>
+      {thumb ? (
+        <img
+          src={thumb}
+          alt=""
+          className="absolute inset-0 h-full w-full object-contain"
+          draggable={false}
+          decoding="async"
+        />
+      ) : (
+        <div className="flex h-full w-full items-center justify-center">
+          <span className="text-3xl font-semibold text-text-muted/50">{initial}</span>
+        </div>
+      )}
+
+      {showPlay ? (
+        <div
+          className={
+            'pointer-events-none absolute inset-0 z-[1] flex items-center justify-center text-white transition duration-200 ' +
+            (playPulse ? 'bg-white/25' : 'bg-black/10')
+          }
+          aria-hidden="true"
+        >
+          <span
+            className={
+              'relative flex h-10 w-10 items-center justify-center rounded-full shadow-lg backdrop-blur transition-all duration-300 ' +
+              (playPulse
+                ? 'scale-125 bg-white/90 text-bg ring-2 ring-white/60'
+                : 'scale-100 bg-black/45 text-white')
+            }
+          >
+            {playStyle === 'video' ? (
+              <VideoClipIcon className="h-4 w-4" />
+            ) : playStyle === 'audio' ? (
+              <AudioClipIcon className="h-4 w-4" />
+            ) : (
+              <PlayInShortcutIcon className="h-4 w-4" />
+            )}
+          </span>
+        </div>
+      ) : null}
+    </>
+  );
 
   return (
     <div
+      ref={rootRef}
       role="button"
       tabIndex={disabled ? -1 : 0}
       aria-disabled={disabled}
@@ -692,59 +771,50 @@ function ActionCard({
         }
       }}
       className={
-        'flex h-full cursor-pointer flex-col ' +
-        (disabled ? 'cursor-default opacity-80' : 'hover:bg-surface-soft/40')
+        'relative flex h-full cursor-pointer overflow-hidden bg-bg-soft ' +
+        (isHorizontal ? 'flex-row ' : 'flex-col ') +
+        (disabled ? 'cursor-default opacity-80' : 'hover:brightness-110')
       }
     >
-      <div className="relative min-h-0 flex-1 overflow-hidden bg-surface-soft">
-        {thumb ? (
-          <>
-            <img
-              src={thumb}
-              alt=""
-              className="absolute inset-0 h-full w-full object-cover"
-              draggable={false}
-              decoding="async"
-            />
-            <div className="absolute inset-0 bg-black/25" aria-hidden="true" />
-          </>
-        ) : (
-          <div className="flex h-full items-center justify-center">
-            <span className="text-3xl font-semibold text-text-muted/50">{initial}</span>
-          </div>
-        )}
-
-        {showPlay ? (
-          <div
-            className={
-              'pointer-events-none absolute inset-0 z-[1] flex items-center justify-center text-white transition duration-200 ' +
-              (playPulse ? 'bg-white/25' : 'bg-black/10')
-            }
+      {thumb ? (
+        <>
+          <img
+            src={thumb}
+            alt=""
             aria-hidden="true"
+            className="pointer-events-none absolute inset-0 h-full w-full scale-110 object-cover opacity-55 blur-2xl"
+            draggable={false}
+            decoding="async"
+          />
+          <div
+            className="pointer-events-none absolute inset-0 bg-black/45"
+            aria-hidden="true"
+          />
+        </>
+      ) : null}
+
+      {isHorizontal ? (
+        <>
+          <div
+            className="relative z-[1] h-full shrink-0 overflow-hidden"
+            style={{ aspectRatio: '1 / 1' }}
           >
-            <span
-              className={
-                'relative flex h-10 w-10 items-center justify-center rounded-full shadow-lg backdrop-blur transition-all duration-300 ' +
-                (playPulse
-                  ? 'scale-125 bg-white/90 text-bg ring-2 ring-white/60'
-                  : 'scale-100 bg-black/45 text-white')
-              }
-            >
-              {playStyle === 'video' ? (
-                <VideoClipIcon className="h-4 w-4" />
-              ) : playStyle === 'audio' ? (
-                <AudioClipIcon className="h-4 w-4" />
-              ) : (
-                <PlayInShortcutIcon className="h-4 w-4" />
-              )}
-            </span>
+            {foreground}
           </div>
-        ) : null}
-      </div>
-      <div className="shrink-0 px-2.5 py-2">
-        <p className="line-clamp-2 text-sm font-medium leading-snug">{title}</p>
-        <p className="mt-0.5 truncate font-mono text-xs text-text-muted">{subtitle}</p>
-      </div>
+          <div className="relative z-[1] flex min-w-0 flex-1 flex-col justify-center bg-gradient-to-r from-transparent via-bg/30 to-bg/55 px-3 py-2">
+            {label}
+          </div>
+        </>
+      ) : (
+        <>
+          <div className="relative z-[1] min-h-0 min-w-0 flex-1 overflow-hidden">
+            {foreground}
+          </div>
+          <div className="relative z-[1] shrink-0 border-t border-white/5 bg-bg-soft/85 px-2.5 py-2 backdrop-blur-sm">
+            {label}
+          </div>
+        </>
+      )}
     </div>
   );
 }
