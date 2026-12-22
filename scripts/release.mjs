@@ -299,8 +299,10 @@ function main() {
       gitCommitRelease(version, notesPath, opts.message);
     }
 
-    publish(version, notesPath, opts);
+    // Push before publishing: `gh release create` creates the tag at the
+    // remote branch head, so the release commit must already be on origin.
     if (opts.push) gitPush();
+    publish(version, notesPath, opts);
     return;
   }
 
@@ -308,8 +310,8 @@ function main() {
   version = readRootVersion();
   const notesPath = resolveNotesFile(opts, version);
   console.log(`[release] Publish-only for v${version}`);
-  publish(version, notesPath, opts);
   if (opts.push) gitPush();
+  publish(version, notesPath, opts);
 }
 
 main();
