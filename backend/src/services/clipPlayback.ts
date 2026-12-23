@@ -3,12 +3,13 @@ import type { Database as BetterDatabase } from 'better-sqlite3';
 import type { AppPaths } from '../config/paths.js';
 import { getClipById } from '../db/repositories/clips.js';
 import { getPlaybackVolume } from '../db/repositories/settings.js';
+import { resolveStageCategoryForClip } from '../db/repositories/stageCategories.js';
 import { assertBinaries } from '../lib/binaries.js';
 import { HttpError } from '../middleware/errorHandler.js';
 import {
   browserSourceClientsForEvent,
   publishBrowserSourceEvent,
-  publishBrowserSourceStopAll,
+  publishBrowserSourceStopForEvent,
   type BrowserSourcePlayEvent,
 } from './browserSourceHub.js';
 import { resolveLayoutAreaForClip } from './layoutAreaResolve.js';
@@ -22,6 +23,8 @@ export interface ClipPlaybackResult {
   connected_clients: number;
   clip_id: number;
   clip_type: 'audio' | 'video';
+  stage_category_key?: string;
+  stage_category_name?: string;
 }
 
 export function playClipById(
@@ -38,12 +41,14 @@ export function playClipById(
 
   const playbackVolume = getPlaybackVolume(db);
   let playEvent: BrowserSourcePlayEvent;
+  let stageCategory: ReturnType<typeof resolveStageCategoryForClip> | null = null;
 
   if (row.clip_type === 'video') {
     const videoPath = row.video_path ? resolveStoredMediaPath(paths, row.video_path) : '';
     if (!videoPath || !existsSync(videoPath)) {
       throw new HttpError(404, 'Video file not found.', 'video_missing');
     }
+    stageCategory = resolveStageCategoryForClip(db, row.stage_category_id);
     const layoutArea = resolveLayoutAreaForClip(db, row, requestedLayoutAreaId ?? null);
     const videoCrop = parseVideoCropMeta(row.video_crop_meta);
     playEvent = {
@@ -59,6 +64,11 @@ export function playClipById(
         row.video_width,
         row.video_height,
       ),
+      stageCategoryId: stageCategory.id,
+      stageCategoryKey: stageCategory.key,
+      fadeInMs: stageCategory.fade_in_ms,
+      fadeOutMs: stageCategory.fade_out_ms,
+      mirror: row.mirror === 1,
       layoutArea,
       videoCrop: videoCrop ?? undefined,
     };
@@ -76,7 +86,8 @@ export function playClipById(
     };
   }
 
-  publishBrowserSourceStopAll();
+  // Categories are independent surfaces: replacing a clip stops only its category.
+  publishBrowserSourceStopForEvent(playEvent);
   publishBrowserSourceEvent(playEvent);
 
   return {
@@ -85,5 +96,7 @@ export function playClipById(
     connected_clients: browserSourceClientsForEvent(playEvent),
     clip_id: clipId,
     clip_type: row.clip_type === 'video' ? 'video' : 'audio',
+    stage_category_key: stageCategory?.key,
+    stage_category_name: stageCategory?.name,
   };
 }

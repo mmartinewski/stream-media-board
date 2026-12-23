@@ -1,4 +1,4 @@
-import type { ClipDto, LayoutAreaDto, LayoutSettingsResponse } from '../../lib/api';
+import type { ClipDto, LayoutAreaDto, StageCategoryDto } from '../../lib/api';
 import { resolvePlayLayoutAreaId } from '../../lib/clipPlaybackLayout';
 
 export function VideoClipIcon({ className = 'h-4 w-4' }: { className?: string }) {
@@ -73,21 +73,31 @@ export function DownloadIcon() {
 export function PlayInAreaList({
   clip,
   areas,
-  settings,
+  stageCategory,
   playingId,
   onSelect,
   itemClassName = 'flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-surface-soft disabled:cursor-not-allowed disabled:opacity-50',
 }: {
   clip: ClipDto;
   areas: LayoutAreaDto[];
-  settings: LayoutSettingsResponse | null;
+  stageCategory: StageCategoryDto | null;
   playingId: number | null;
   onSelect: (areaId: number) => void;
   itemClassName?: string;
 }) {
-  const defaultAreaId = resolvePlayLayoutAreaId(clip, settings, areas);
+  const defaultAreaId = resolvePlayLayoutAreaId(clip, stageCategory, areas);
   return (
     <>
+      {stageCategory && stageCategory.is_default !== 1 ? (
+        <div className="flex items-center gap-1.5 px-3 pb-1 pt-2 text-[10px] font-medium uppercase tracking-wide text-text-muted">
+          <span
+            aria-hidden="true"
+            className="h-1.5 w-1.5 rounded-full"
+            style={{ backgroundColor: stageCategory.color }}
+          />
+          {stageCategory.name} stage
+        </div>
+      ) : null}
       {areas.map((area) => {
         const isDefault = defaultAreaId === area.id;
         return (

@@ -2,29 +2,56 @@ import { existsSync } from 'node:fs';
 import { basename, join, resolve, sep } from 'node:path';
 import { Router, type Request, type Response, type NextFunction } from 'express';
 import type { AppPaths } from '../config/paths.js';
+import { getDb } from '../db/connection.js';
+import { getStageCategoryByKey } from '../db/repositories/stageCategories.js';
 import { HttpError } from '../middleware/errorHandler.js';
 import {
   browserSourceClientCount,
   browserSourceClientCountByMode,
+  browserSourceStageClientCounts,
   getActiveTodoListId,
   publishBrowserSourceEvent,
   subscribeBrowserSource,
 } from '../services/browserSourceHub.js';
+import { DEFAULT_STAGE_CATEGORY_KEY } from '../services/stageCategoryTypes.js';
+import { parseBrowserSourceMode } from '../services/videoOrientation.js';
 
 const TEST_MEDIA_FILENAME = '15.0-23.0.mp4';
 
 export function browserSourceRouter(paths: AppPaths): Router {
   const router = Router();
 
-  router.get('/events', (req: Request, res: Response) => {
-    subscribeBrowserSource(res, req.query.mode);
-    req.socket.setTimeout(0);
+  router.get('/events', (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const mode = parseBrowserSourceMode(req.query.mode);
+      let stageCategoryKey: string | null = null;
+      if (mode === 'stage') {
+        const raw = req.query.category;
+        stageCategoryKey =
+          typeof raw === 'string' && raw.trim()
+            ? raw.trim()
+            : DEFAULT_STAGE_CATEGORY_KEY;
+        const db = getDb(paths.databaseFile);
+        if (!getStageCategoryByKey(db, stageCategoryKey)) {
+          throw new HttpError(
+            404,
+            'Stage category not found. Check the category parameter in the OBS URL.',
+            'stage_category_not_found',
+          );
+        }
+      }
+      subscribeBrowserSource(res, mode, stageCategoryKey);
+      req.socket.setTimeout(0);
+    } catch (err) {
+      next(err);
+    }
   });
 
   router.get('/status', (_req, res) => {
     res.json({
       connected_clients: browserSourceClientCount(),
       clients_by_mode: browserSourceClientCountByMode(),
+      clients_by_stage_category: browserSourceStageClientCounts(),
       active_todo_list_id: getActiveTodoListId(),
       test_media_filename: TEST_MEDIA_FILENAME,
       overlay_path: '/overlay/browser',

@@ -13,6 +13,7 @@ import { youtubeRouter } from './routes/youtube.js';
 import { categoriesRouter } from './routes/categories.js';
 import { categoryThumbnailsRouter } from './routes/categoryThumbnails.js';
 import { layoutAreasRouter } from './routes/layoutAreas.js';
+import { stageCategoriesRouter } from './routes/stageCategories.js';
 import { todoListsRouter } from './routes/todoLists.js';
 import { browserSourceRouter } from './routes/browserSource.js';
 import { integrationsRouter } from './routes/integrations.js';
@@ -46,6 +47,7 @@ export function createApp(paths: AppPaths): Express {
   app.use('/api/category-thumbnails', categoryThumbnailsRouter(paths));
   app.use('/api/browser-source', browserSourceRouter(paths));
   app.use('/api/layout-areas', layoutAreasRouter());
+  app.use('/api/stage-categories', stageCategoriesRouter());
   app.use('/api/todo-lists', todoListsRouter());
   app.use('/api/integrations', integrationsRouter());
   app.use('/api/media-search', mediaSearchRouter());

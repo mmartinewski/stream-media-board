@@ -3,8 +3,13 @@ import type { AppPaths } from '../config/paths.js';
 import { migrateStoredMediaPaths } from '../services/storedMediaPaths.js';
 import {
   ensureLayoutAreasSchema,
+  migrateLegacyLayoutSettings,
   seedLayoutAreasIfEmpty,
 } from './repositories/layoutAreas.js';
+import {
+  ensureStageCategoriesSchema,
+  getDefaultStageCategory,
+} from './repositories/stageCategories.js';
 import { ensureTodoListsSchema } from './repositories/todoLists.js';
 import { ensureMediaSearchCacheSchema } from './repositories/mediaSearchCache.js';
 import { ensureTwitchStreamPresetsSchema } from './repositories/twitchPresets.js';
@@ -77,11 +82,19 @@ export function migrate(db: BetterDatabase, paths: AppPaths): number {
   // Nullable on purpose: existing clips (and clips saved by older versions)
   // keep NULL and are displayed without any display-area crop.
   ensureColumn(db, 'clips', 'video_crop_meta', 'TEXT');
+  ensureColumn(db, 'clips', 'mirror', 'INTEGER NOT NULL DEFAULT 0');
   db.prepare(
     `UPDATE clips SET video_orientation = 'landscape' WHERE video_orientation = 'square'`,
   ).run();
+  ensureStageCategoriesSchema(db);
+  ensureColumn(db, 'clips', 'stage_category_id', 'INTEGER');
   ensureLayoutAreasSchema(db);
   seedLayoutAreasIfEmpty(db);
+  migrateLegacyLayoutSettings(db);
+  const defaultStageCategory = getDefaultStageCategory(db);
+  db.prepare(
+    'UPDATE clips SET stage_category_id = ? WHERE stage_category_id IS NULL',
+  ).run(defaultStageCategory.id);
   ensureTodoListsSchema(db);
   ensureMediaSearchCacheSchema(db);
   ensureTwitchStreamPresetsSchema(db);

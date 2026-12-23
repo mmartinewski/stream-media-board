@@ -88,6 +88,8 @@ export interface ClipDto {
   created_at: string;
   video_orientation?: VideoOrientation | null;
   default_layout_area_id?: number | null;
+  stage_category_id?: number | null;
+  mirror?: number;
   video_crop?: VideoCropRect | null;
 }
 
@@ -109,6 +111,8 @@ export interface PlayClipResponse {
   warnings?: string[];
   clip_id?: number;
   clip_type?: ClipType;
+  stage_category_key?: string;
+  stage_category_name?: string;
 }
 
 export type AlertKind =
@@ -292,8 +296,35 @@ export interface ControlDashboardWidgetInput {
   markdown_body?: string | null;
 }
 
+export interface StageCategoryDto {
+  id: number;
+  key: string;
+  name: string;
+  color: string;
+  sort_order: number;
+  is_default: number;
+  fade_in_ms: number;
+  fade_out_ms: number;
+  landscape_area_id: number | null;
+  portrait_area_id: number | null;
+  area_count: number;
+  clip_count: number;
+  connected_clients: number;
+  created_at?: string;
+}
+
+export interface StageCategoryPatch {
+  name?: string;
+  color?: string;
+  fade_in_ms?: number;
+  fade_out_ms?: number;
+  landscape_area_id?: number | null;
+  portrait_area_id?: number | null;
+}
+
 export interface LayoutAreaDto {
   id: number;
+  stage_category_id: number;
   name: string;
   sort_order: number;
   anchor_vertical: 'top' | 'middle' | 'bottom';
@@ -317,6 +348,7 @@ export interface LayoutSettingsResponse {
 export interface BrowserSourceStatusResponse {
   connected_clients: number;
   clients_by_mode: Record<string, number>;
+  clients_by_stage_category?: Record<string, number>;
   overlay_paths: Record<string, string>;
   active_todo_list_id?: number | null;
 }
@@ -358,6 +390,8 @@ export interface ClipDetail {
   video_height?: number | null;
   video_orientation?: VideoOrientation | null;
   default_layout_area_id?: number | null;
+  stage_category_id?: number | null;
+  mirror?: number;
   video_crop?: VideoCropRect | null;
 }
 
@@ -452,8 +486,14 @@ export const TWITCH_STREAM_LANGUAGES = [
   { code: 'other', label: 'Other' },
 ] as const;
 
+/** API GETs must never reuse cached JSON (e.g. old versioned thumbnail URLs). */
+function withoutGetCache(init?: RequestInit): RequestInit | undefined {
+  const method = (init?.method ?? 'GET').toUpperCase();
+  return method === 'GET' ? { cache: 'no-store', ...init } : init;
+}
+
 async function request<T>(input: RequestInfo, init?: RequestInit): Promise<T> {
-  const res = await fetch(input, init);
+  const res = await fetch(input, withoutGetCache(init));
   if (!res.ok) {
     let detail = '';
     try {
@@ -470,7 +510,7 @@ async function request<T>(input: RequestInfo, init?: RequestInit): Promise<T> {
 }
 
 async function requestBlob(input: RequestInfo, init?: RequestInit): Promise<Blob> {
-  const res = await fetch(input, init);
+  const res = await fetch(input, withoutGetCache(init));
   if (!res.ok) {
     let detail = '';
     try {
@@ -672,7 +712,31 @@ export const api = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body ?? {}),
     }),
-  getLayoutAreas: () => request<{ areas: LayoutAreaDto[] }>('/api/layout-areas'),
+  getStageCategories: () =>
+    request<{ categories: StageCategoryDto[] }>('/api/stage-categories'),
+  getStageCategoryByKey: (key: string) =>
+    request<StageCategoryDto>(`/api/stage-categories/by-key/${encodeURIComponent(key)}`),
+  createStageCategory: (body: { name: string; copy_from_id?: number | null }) =>
+    request<StageCategoryDto>('/api/stage-categories', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    }),
+  updateStageCategory: (id: number, body: StageCategoryPatch) =>
+    request<StageCategoryDto>(`/api/stage-categories/${id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    }),
+  deleteStageCategory: (id: number) =>
+    request<{ status: string; id: number }>(`/api/stage-categories/${id}`, {
+      method: 'DELETE',
+    }),
+  getLayoutAreas: (stageCategoryId?: number) =>
+    request<{ areas: LayoutAreaDto[] }>(
+      '/api/layout-areas' +
+        (stageCategoryId != null ? `?stage_category_id=${stageCategoryId}` : ''),
+    ),
   getLayoutSettings: () => request<LayoutSettingsResponse>('/api/layout-areas/settings'),
   updateLayoutSettings: (body: {
     layout_area_id_landscape?: number | null;
@@ -699,9 +763,13 @@ export const api = {
     request<{ status: string; id: number }>(`/api/layout-areas/${id}`, {
       method: 'DELETE',
     }),
-  restoreLayoutAreaDefaults: () =>
+  restoreLayoutAreaDefaults: (stageCategoryId?: number) =>
     request<{ areas: LayoutAreaDto[] }>('/api/layout-areas/restore-defaults', {
       method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(
+        stageCategoryId != null ? { stage_category_id: stageCategoryId } : {},
+      ),
     }),
   getBrowserSourceStatus: () =>
     request<BrowserSourceStatusResponse>('/api/browser-source/status'),
@@ -733,6 +801,7 @@ export const api = {
       categories: string[];
       tags: string;
       default_layout_area_id?: number | null;
+      stage_category_id?: number;
     },
   ) =>
     request<{ id: number; message: string }>(`/api/clips/${id}/metadata`, {

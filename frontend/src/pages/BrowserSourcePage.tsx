@@ -1,7 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { useSearchParams } from 'react-router-dom';
+import { api, type StageCategoryDto } from '../lib/api';
 import { getBrowserSourceEventsUrl } from '../lib/overlay';
+import {
+  parseFadeOverride,
+  resolvePlaybackFade,
+  type PlaybackFade,
+} from '../lib/stageFade';
 import { parseBrowserSourceMode } from '../lib/videoOrientation';
 import { effectiveVolumeToElement } from '../lib/volume';
 import { computeVideoSlotLayout, type LayoutAreaDto, type VideoSlotLayout } from '../lib/layoutSlot';
@@ -31,6 +37,11 @@ interface BrowserSourcePlayEvent {
   width?: number;
   height?: number;
   orientation?: 'landscape' | 'portrait';
+  stageCategoryId?: number;
+  stageCategoryKey?: string;
+  fadeInMs?: number;
+  fadeOutMs?: number;
+  mirror?: boolean;
   layoutArea?: LayoutAreaDto;
   videoCrop?: { x: number; y: number; width: number; height: number };
   displayDurationSec?: number;
@@ -67,9 +78,6 @@ type BrowserSourceSseEvent =
   | BrowserSourceTodoSyncEvent;
 
 type TodoPhase = 'hidden' | 'entering' | 'visible' | 'exiting';
-
-const FADE_MS = 400;
-const FADE_OUT_LEAD_SEC = FADE_MS / 1000 + 0.1;
 
 function waitForVideoMetadata(video: HTMLVideoElement): Promise<void> {
   return new Promise((resolve) => {
@@ -254,6 +262,49 @@ export default function BrowserSourcePage() {
     () => parseBrowserSourceMode(searchParams.get('mode')),
     [searchParams],
   );
+  const stageCategoryKey = useMemo(
+    () =>
+      mode === 'stage'
+        ? searchParams.get('category')?.trim() || 'default'
+        : null,
+    [mode, searchParams],
+  );
+  const urlFadeInMs = useMemo(
+    () => parseFadeOverride(searchParams.get('fade_in_ms')),
+    [searchParams],
+  );
+  const urlFadeOutMs = useMemo(
+    () => parseFadeOverride(searchParams.get('fade_out_ms')),
+    [searchParams],
+  );
+  const [stageCategory, setStageCategory] = useState<StageCategoryDto | null>(null);
+  const [stageCategoryError, setStageCategoryError] = useState<string | null>(null);
+  const [activeFade, setActiveFade] = useState<PlaybackFade>({ inMs: 400, outMs: 400 });
+  const fadeRef = useRef<PlaybackFade>({ inMs: 400, outMs: 400 });
+
+  useEffect(() => {
+    if (mode !== 'stage' || !stageCategoryKey) {
+      setStageCategory(null);
+      setStageCategoryError(null);
+      return;
+    }
+    let cancelled = false;
+    setStageCategory(null);
+    setStageCategoryError(null);
+    void api
+      .getStageCategoryByKey(stageCategoryKey)
+      .then((category) => {
+        if (!cancelled) setStageCategory(category);
+      })
+      .catch((err: unknown) => {
+        if (!cancelled) {
+          setStageCategoryError(err instanceof Error ? err.message : String(err));
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [mode, stageCategoryKey]);
 
   const videoRef = useRef<HTMLVideoElement>(null);
   const imageRef = useRef<HTMLImageElement>(null);
@@ -262,6 +313,7 @@ export default function BrowserSourcePage() {
   const [visible, setVisible] = useState(false);
   const [slotFrameReady, setSlotFrameReady] = useState(false);
   const [showingImage, setShowingImage] = useState(false);
+  const [mirrored, setMirrored] = useState(false);
   const [videoSlotLayout, setVideoSlotLayout] = useState<VideoSlotLayout | null>(null);
   const [videoCropStyles, setVideoCropStyles] = useState<CroppedVideoStyles | null>(null);
   const [slotMediaUrl, setSlotMediaUrl] = useState<string | null>(null);
@@ -289,7 +341,7 @@ export default function BrowserSourcePage() {
   }, []);
 
   const beginMediaFadeIn = useCallback(
-    (gen: number, onReveal?: () => void) => {
+    (gen: number, fadeInMs: number, onReveal?: () => void) => {
       void (async () => {
         await waitForNextPaint();
         if (gen !== generationRef.current) return;
@@ -297,9 +349,14 @@ export default function BrowserSourcePage() {
         setSlotFrameReady(true);
         onReveal?.();
 
+        if (fadeInMs <= 0) {
+          flushSync(() => setVisible(true));
+          return;
+        }
+
         const { finished, cancel } = runBrowserSourceFadeIn(
           mediaFadeTargetRef.current,
-          FADE_MS,
+          fadeInMs,
         );
         fadeInCancelRef.current = cancel;
 
@@ -381,6 +438,7 @@ export default function BrowserSourcePage() {
     fadeOutStartedRef.current = false;
     useMinDisplayTimerRef.current = false;
     setVisible(false);
+    setMirrored(false);
     setSlotFrameReady(false);
     clearVideo();
     clearImage();
@@ -516,6 +574,7 @@ export default function BrowserSourcePage() {
     clearFadeOutFallback();
     clearImageEndTimer();
     setSlotFrameReady(false);
+    setMirrored(false);
     setVideoSlotLayout(null);
     setVideoCropStyles(null);
     setSlotMediaUrl(null);
@@ -539,7 +598,12 @@ export default function BrowserSourcePage() {
       releaseBrowserSourceFadeInHandoff(fadeEl);
     }
     setVisible(false);
-    fadeOutFallbackRef.current = setTimeout(finishFadeOut, FADE_MS + 50);
+    const outMs = fadeRef.current.outMs;
+    if (outMs <= 0) {
+      finishFadeOut();
+      return;
+    }
+    fadeOutFallbackRef.current = setTimeout(finishFadeOut, outMs + 50);
   }, [cancelFadeIn, clearFadeOutFallback, detachEndWatch, finishFadeOut]);
 
   const attachFadeOutWatch = useCallback(
@@ -552,21 +616,28 @@ export default function BrowserSourcePage() {
       const hasMinimum = Number.isFinite(minSec) && minSec > 0;
       useMinDisplayTimerRef.current = hasMinimum;
 
+      const outMs = fadeRef.current.outMs;
+      const fadeLeadSec = outMs > 0 ? outMs / 1000 + 0.1 : 0;
+
       if (hasMinimum) {
         const naturalSec =
           Number.isFinite(video.duration) && video.duration > 0 ? video.duration : 0;
         const totalSec = Math.max(minSec, naturalSec);
-        const fadeLeadMs = Math.max(0, (totalSec - FADE_OUT_LEAD_SEC) * 1000);
+        const fadeLeadMs = Math.max(0, (totalSec - fadeLeadSec) * 1000);
         imageEndTimerRef.current = setTimeout(() => {
           startFadeOut();
         }, fadeLeadMs);
         return;
       }
 
+      // A disabled fade-out must not end the clip early. With no minimum
+      // display time the video's `ended` event performs the hard cut.
+      if (outMs <= 0) return;
+
       const onTimeUpdate = () => {
         const dur = video.duration;
         if (!Number.isFinite(dur) || dur <= 0) return;
-        if (dur - video.currentTime > FADE_OUT_LEAD_SEC) return;
+        if (dur - video.currentTime > fadeLeadSec) return;
         startFadeOut();
       };
 
@@ -578,11 +649,32 @@ export default function BrowserSourcePage() {
     [clearImageEndTimer, detachEndWatch, startFadeOut],
   );
 
+  const commitFade = useCallback((fade: PlaybackFade) => {
+    fadeRef.current = fade;
+    setActiveFade(fade);
+  }, []);
+
+  const resolveFadeForEvent = useCallback(
+    (event: BrowserSourcePlayEvent): PlaybackFade =>
+      resolvePlaybackFade({
+        eventFadeInMs: event.fadeInMs,
+        eventFadeOutMs: event.fadeOutMs,
+        category: stageCategory,
+        urlFadeInMs,
+        urlFadeOutMs,
+        legacyMode: mode !== 'stage',
+      }),
+    [mode, stageCategory, urlFadeInMs, urlFadeOutMs],
+  );
+
   const playVideoClip = useCallback(
     async (event: BrowserSourcePlayEvent) => {
       const video = videoRef.current;
       if (!video) return;
 
+      const fade = resolveFadeForEvent(event);
+      commitFade(fade);
+      setMirrored(event.mirror === true);
       const gen = ++generationRef.current;
       clearAudio();
       clearImage();
@@ -633,7 +725,7 @@ export default function BrowserSourcePage() {
         video.loop = resolveMinimumDisplayLoop(video, event.minimumDisplaySec);
         video.pause();
         video.currentTime = 0;
-        beginMediaFadeIn(gen, () => {
+        beginMediaFadeIn(gen, fade.inMs, () => {
           void video.play().catch(() => {
             if (gen === generationRef.current) {
               startFadeOut();
@@ -646,7 +738,7 @@ export default function BrowserSourcePage() {
         }
       }
     },
-    [attachFadeOutWatch, beginMediaFadeIn, cancelFadeIn, clearAudio, clearFadeOutFallback, clearImage, clearImageEndTimer, detachEndWatch, startFadeOut, mode],
+    [attachFadeOutWatch, beginMediaFadeIn, cancelFadeIn, clearAudio, clearFadeOutFallback, clearImage, clearImageEndTimer, commitFade, detachEndWatch, resolveFadeForEvent, startFadeOut, mode],
   );
 
   const playImageClip = useCallback(
@@ -654,6 +746,9 @@ export default function BrowserSourcePage() {
       const image = imageRef.current;
       if (!image) return;
 
+      const fade = resolveFadeForEvent(event);
+      commitFade(fade);
+      setMirrored(false);
       const gen = ++generationRef.current;
       clearAudio();
       clearVideo();
@@ -695,9 +790,10 @@ export default function BrowserSourcePage() {
           setVideoCropStyles,
         );
 
-        beginMediaFadeIn(gen);
+        beginMediaFadeIn(gen, fade.inMs);
 
-        const fadeLeadMs = Math.max(0, (safeDurationSec - FADE_OUT_LEAD_SEC) * 1000);
+        const fadeLeadSec = fade.outMs > 0 ? fade.outMs / 1000 + 0.1 : 0;
+        const fadeLeadMs = Math.max(0, (safeDurationSec - fadeLeadSec) * 1000);
         imageEndTimerRef.current = setTimeout(() => {
           if (gen !== generationRef.current) return;
           startFadeOut();
@@ -715,6 +811,8 @@ export default function BrowserSourcePage() {
       clearFadeOutFallback,
       clearImageEndTimer,
       clearVideo,
+      commitFade,
+      resolveFadeForEvent,
       detachEndWatch,
       mode,
       startFadeOut,
@@ -767,7 +865,10 @@ export default function BrowserSourcePage() {
   }, [clearFadeOutFallback, clearImageEndTimer, detachEndWatch]);
 
   useEffect(() => {
-    const source = new EventSource(getBrowserSourceEventsUrl(mode));
+    if (mode === 'stage' && !stageCategory) return;
+    const source = new EventSource(
+      getBrowserSourceEventsUrl(mode, stageCategory?.key),
+    );
 
     source.onmessage = (message) => {
       let event: BrowserSourceSseEvent;
@@ -823,11 +924,19 @@ export default function BrowserSourcePage() {
       void playVideoClip(event);
     };
 
+    source.onerror = () => {
+      if (mode === 'stage' && source.readyState === EventSource.CLOSED) {
+        setStageCategoryError(
+          'The stage browser source connection was rejected. Check that the category still exists and reload the source in OBS.',
+        );
+      }
+    };
+
     return () => {
       source.close();
       detachEndWatch();
     };
-  }, [mode, playAudioClip, playImageClip, playVideoClip, showTodoList, startTodoHide, stopAllPlayback, detachEndWatch, queueHighlights, resolveEventHighlight]);
+  }, [mode, stageCategory, playAudioClip, playImageClip, playVideoClip, showTodoList, startTodoHide, stopAllPlayback, detachEndWatch, queueHighlights, resolveEventHighlight]);
 
   const handleVideoEnded = () => {
     if (fadeOutStartedRef.current || useMinDisplayTimerRef.current) return;
@@ -844,6 +953,38 @@ export default function BrowserSourcePage() {
     if (!fadeOutStartedRef.current) return;
     finishFadeOut();
   };
+
+  if (mode === 'stage' && stageCategoryError) {
+    return (
+      <div className="browser-source-stage browser-source-mode-stage">
+        <div
+          style={{
+            maxWidth: 760,
+            padding: '24px 28px',
+            borderRadius: 10,
+            border: '1px solid rgba(248,113,113,0.55)',
+            background: 'rgba(20,20,24,0.92)',
+            color: '#fecaca',
+            fontFamily: 'system-ui, sans-serif',
+          }}
+        >
+          <strong style={{ display: 'block', marginBottom: 8, fontSize: 18 }}>
+            Stage category not found
+          </strong>
+          <span>
+            The OBS browser source URL points to category <code>{stageCategoryKey}</code>, which
+            does not exist. Fix the <code>category</code> parameter or create that stage category
+            in Settings → Layout areas. Playback will not fall back to the default stage.
+          </span>
+          <span style={{ display: 'block', marginTop: 8, opacity: 0.75 }}>{stageCategoryError}</span>
+        </div>
+      </div>
+    );
+  }
+
+  if (mode === 'stage' && !stageCategory) {
+    return <div className="browser-source-stage browser-source-mode-stage" />;
+  }
 
   return (
     <div className={`browser-source-stage browser-source-mode-${mode}`}>
@@ -862,7 +1003,11 @@ export default function BrowserSourcePage() {
         <div
           ref={mediaFadeTargetRef}
           className={browserSourceMediaFadeClass(visible)}
-          style={{ ['--browser-source-fade-duration' as string]: `${FADE_MS}ms` }}
+          style={{
+            ['--browser-source-fade-in-duration' as string]: `${activeFade.inMs}ms`,
+            ['--browser-source-fade-out-duration' as string]: `${activeFade.outMs}ms`,
+            transform: mirrored ? 'scaleX(-1)' : undefined,
+          }}
           onTransitionEnd={handleTransitionEnd}
         >
           <div style={{ position: 'absolute', inset: 0, overflow: 'hidden' }}>

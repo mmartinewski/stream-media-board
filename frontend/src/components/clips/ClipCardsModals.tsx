@@ -34,6 +34,9 @@ export default function ClipCardsModals({
     metadataTagSuggestions,
     metadataDefaultLayoutAreaId,
     setMetadataDefaultLayoutAreaId,
+    metadataStageCategoryId,
+    setMetadataStageCategoryId,
+    stageCategories,
     metadataSaving,
     metadataError,
     metadataTitleRef,
@@ -46,6 +49,11 @@ export default function ClipCardsModals({
     confirmDelete,
     deletingId,
   } = cards;
+
+  const metadataStageAreas =
+    metadataStageCategoryId === ''
+      ? []
+      : layoutAreas.filter((area) => area.stage_category_id === metadataStageCategoryId);
 
   return (
     <>
@@ -144,7 +152,36 @@ export default function ClipCardsModals({
                   </div>
                 ) : null}
               </div>
-              {clipToEditMetadata.clip_type === 'video' && layoutAreas.length > 0 ? (
+              {clipToEditMetadata.clip_type === 'video' && stageCategories.length > 0 ? (
+                <div>
+                  <label htmlFor="metadata-stage-category" className="block text-sm font-medium">
+                    Stage category
+                  </label>
+                  <select
+                    id="metadata-stage-category"
+                    value={metadataStageCategoryId}
+                    onChange={(e) => {
+                      setMetadataStageCategoryId(
+                        e.target.value === '' ? '' : Number(e.target.value),
+                      );
+                      setMetadataDefaultLayoutAreaId('');
+                    }}
+                    disabled={metadataSaving}
+                    className="form-select mt-1 w-full rounded-md border border-surface bg-bg-soft pl-3 pr-9 py-2 text-sm outline-none focus:border-accent disabled:opacity-50"
+                  >
+                    {stageCategories.map((category) => (
+                      <option key={category.id} value={category.id}>
+                        {category.name}
+                        {category.is_default === 1 ? ' (default)' : ''}
+                      </option>
+                    ))}
+                  </select>
+                  <p className="mt-1 text-xs text-text-muted">
+                    The clip only plays on this category's stage browser source.
+                  </p>
+                </div>
+              ) : null}
+              {clipToEditMetadata.clip_type === 'video' && metadataStageAreas.length > 0 ? (
                 <div>
                   <label htmlFor="metadata-layout-area" className="block text-sm font-medium">
                     Default layout area
@@ -160,8 +197,8 @@ export default function ClipCardsModals({
                     disabled={metadataSaving}
                     className="form-select mt-1 w-full rounded-md border border-surface bg-bg-soft pl-3 pr-9 py-2 text-sm outline-none focus:border-accent disabled:opacity-50"
                   >
-                    <option value="">By orientation (global default)</option>
-                    {layoutAreas.map((area) => (
+                    <option value="">By category orientation defaults</option>
+                    {metadataStageAreas.map((area) => (
                       <option key={area.id} value={area.id}>
                         {area.name}
                       </option>

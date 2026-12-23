@@ -2,7 +2,11 @@ import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import type { ClipDto } from '../../lib/api';
 import { formatClipCategories, layoutAreaName } from '../../lib/clipLabels';
-import { resolvePlayLayoutAreaId } from '../../lib/clipPlaybackLayout';
+import {
+  layoutAreasForStageCategory,
+  resolveClipStageCategory,
+  resolvePlayLayoutAreaId,
+} from '../../lib/clipPlaybackLayout';
 import { clipVolumeMax } from '../../lib/volume';
 import type { useClipCards } from '../../hooks/useClipCards';
 import {
@@ -40,7 +44,7 @@ export default function ClipCard({ clip, menuKey, gridMode, cards }: Props) {
     setVolumeFlyoutKey,
     volumeSavingId,
     layoutAreas,
-    layoutSettings,
+    stageCategories,
     gridPopoverStyle,
     gridPopoverMenuRef,
     closeClipCardMenus,
@@ -53,9 +57,12 @@ export default function ClipCard({ clip, menuKey, gridMode, cards }: Props) {
     requestDelete,
   } = cards;
 
+  const clipStageCategory = resolveClipStageCategory(clip, stageCategories);
+  const clipLayoutAreas = layoutAreasForStageCategory(layoutAreas, clipStageCategory);
+
   const clipMenuPanel = (
     <>
-      {clip.clip_type === 'video' && layoutAreas.length > 0 ? (
+      {clip.clip_type === 'video' && clipLayoutAreas.length > 0 ? (
         <div className="border-b border-surface">
           <button
             type="button"
@@ -82,8 +89,8 @@ export default function ClipCard({ clip, menuKey, gridMode, cards }: Props) {
             >
               <PlayInAreaList
                 clip={clip}
-                areas={layoutAreas}
-                settings={layoutSettings}
+                areas={clipLayoutAreas}
+                stageCategory={clipStageCategory}
                 playingId={playingId}
                 onSelect={(areaId) => {
                   closeClipCardMenus();
@@ -210,8 +217,8 @@ export default function ClipCard({ clip, menuKey, gridMode, cards }: Props) {
       <div className="max-h-48 overflow-y-auto py-1" role="menu" aria-label="Layout areas">
         <PlayInAreaList
           clip={clip}
-          areas={layoutAreas}
-          settings={layoutSettings}
+          areas={clipLayoutAreas}
+          stageCategory={clipStageCategory}
           playingId={playingId}
           itemClassName="flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-surface-soft disabled:cursor-not-allowed disabled:opacity-50"
           onSelect={(areaId) => {
@@ -256,7 +263,7 @@ export default function ClipCard({ clip, menuKey, gridMode, cards }: Props) {
         >
           {clip.is_favorite === 1 ? '★' : '☆'}
         </button>
-        {clip.clip_type === 'video' && layoutAreas.length > 0 ? (
+        {clip.clip_type === 'video' && clipLayoutAreas.length > 0 ? (
           <>
             <button
               type="button"
@@ -375,6 +382,21 @@ export default function ClipCard({ clip, menuKey, gridMode, cards }: Props) {
             <p className="truncate text-[10px] leading-tight text-white/75">
               {formatClipCategories(clip)}
             </p>
+            {clip.clip_type === 'video' &&
+            clipStageCategory &&
+            clipStageCategory.is_default !== 1 ? (
+              <p
+                className="flex items-center gap-1 truncate text-[10px] font-medium leading-tight"
+                style={{ color: clipStageCategory.color }}
+              >
+                <span
+                  aria-hidden="true"
+                  className="h-1.5 w-1.5 shrink-0 rounded-full"
+                  style={{ backgroundColor: clipStageCategory.color }}
+                />
+                {clipStageCategory.name} stage
+              </p>
+            ) : null}
           </div>
         ) : null}
       </div>
@@ -386,12 +408,26 @@ export default function ClipCard({ clip, menuKey, gridMode, cards }: Props) {
           <p className="truncate text-[10px] leading-tight text-text-muted">
             {formatClipCategories(clip)}
           </p>
-          {clip.clip_type === 'video' && layoutAreas.length > 0 ? (
+          {clip.clip_type === 'video' &&
+          clipStageCategory &&
+          clipStageCategory.is_default !== 1 ? (
+            <p className="mt-0.5 flex items-center gap-1 truncate text-[9px] font-medium">
+              <span
+                aria-hidden="true"
+                className="h-1.5 w-1.5 shrink-0 rounded-full"
+                style={{ backgroundColor: clipStageCategory.color }}
+              />
+              <span className="truncate" style={{ color: clipStageCategory.color }}>
+                {clipStageCategory.name} stage
+              </span>
+            </p>
+          ) : null}
+          {clip.clip_type === 'video' && clipLayoutAreas.length > 0 ? (
             <p className="mt-0.5 truncate text-[9px] text-text-muted">
               Play →{' '}
               {layoutAreaName(
-                resolvePlayLayoutAreaId(clip, layoutSettings, layoutAreas),
-                layoutAreas,
+                resolvePlayLayoutAreaId(clip, clipStageCategory, clipLayoutAreas),
+                clipLayoutAreas,
               ) ?? 'default area'}
             </p>
           ) : clip.clip_type === 'audio' ? (

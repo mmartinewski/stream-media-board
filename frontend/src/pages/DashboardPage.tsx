@@ -13,36 +13,17 @@ import {
   type ClipDto,
   type ClipsResponse,
   type LayoutAreaDto,
-  type LayoutSettingsResponse,
+  type StageCategoryDto,
 } from '../lib/api';
 import { useDashboardView } from '../contexts/DashboardViewContext';
 import CategoryEditModal from '../components/CategoryEditModal';
 import { useDismissOnOutsidePointerDown } from '../hooks/useDismissOnOutsidePointerDown';
 import { clampClipVolume, clipVolumeMax } from '../lib/volume';
-
-function resolvePlayLayoutAreaId(
-  clip: ClipDto,
-  settings: LayoutSettingsResponse | null,
-  areas: LayoutAreaDto[],
-): number | undefined {
-  if (areas.length === 0) return undefined;
-  if (
-    clip.default_layout_area_id != null &&
-    areas.some((a) => a.id === clip.default_layout_area_id)
-  ) {
-    return clip.default_layout_area_id;
-  }
-  if (!settings) return areas[0]?.id;
-  const orient = clip.video_orientation ?? 'landscape';
-  const fromSettings =
-    orient === 'portrait'
-      ? settings.layout_area_id_portrait
-      : settings.layout_area_id_landscape;
-  if (fromSettings != null && areas.some((a) => a.id === fromSettings)) {
-    return fromSettings;
-  }
-  return areas[0]?.id;
-}
+import {
+  layoutAreasForStageCategory,
+  resolveClipStageCategory,
+  resolvePlayLayoutAreaId,
+} from '../lib/clipPlaybackLayout';
 
 function layoutAreaName(
   areaId: number | undefined,
@@ -155,13 +136,14 @@ export default function DashboardPage() {
   const [metadataDefaultLayoutAreaId, setMetadataDefaultLayoutAreaId] = useState<number | ''>(
     '',
   );
+  const [metadataStageCategoryId, setMetadataStageCategoryId] = useState<number | ''>('');
   const [metadataSaving, setMetadataSaving] = useState(false);
   const [metadataError, setMetadataError] = useState<string | null>(null);
   const metadataTitleRef = useRef<HTMLInputElement>(null);
   const [volumeSavingId, setVolumeSavingId] = useState<number | null>(null);
   const clipVolumeTimersRef = useRef<Map<number, ReturnType<typeof setTimeout>>>(new Map());
   const [layoutAreas, setLayoutAreas] = useState<LayoutAreaDto[]>([]);
-  const [layoutSettings, setLayoutSettings] = useState<LayoutSettingsResponse | null>(null);
+  const [stageCategories, setStageCategories] = useState<StageCategoryDto[]>([]);
   const [playAtFlyoutKey, setPlayAtFlyoutKey] = useState<string | null>(null);
   const [editFlyoutKey, setEditFlyoutKey] = useState<string | null>(null);
   const [volumeFlyoutKey, setVolumeFlyoutKey] = useState<string | null>(null);
@@ -339,11 +321,11 @@ export default function DashboardPage() {
 
   useEffect(() => {
     let cancelled = false;
-    void Promise.all([api.getLayoutAreas(), api.getLayoutSettings()])
-      .then(([areasRes, settingsRes]) => {
+    void Promise.all([api.getLayoutAreas(), api.getStageCategories()])
+      .then(([areasRes, categoriesRes]) => {
         if (!cancelled) {
           setLayoutAreas(areasRes.areas);
-          setLayoutSettings(settingsRes);
+          setStageCategories(categoriesRes.categories);
         }
       })
       .catch(() => {
@@ -413,23 +395,33 @@ export default function DashboardPage() {
     setCardErrors((prev) => ({ ...prev, [id]: '' }));
     setPlayingId(id);
     try {
-      const layoutAreaId =
-        clip.clip_type === 'video'
-          ? (explicitLayoutAreaId ?? resolvePlayLayoutAreaId(clip, layoutSettings, layoutAreas))
-          : undefined;
+      const stageCategory = resolveClipStageCategory(clip, stageCategories);
+      // Only "Play in…" pins an area. The main Play must let the backend resolve
+      // from fresh data, otherwise a stale dashboard can send an area that now
+      // belongs to another category and get rejected.
       const result = await api.playClip(
         id,
-        layoutAreaId != null ? { layout_area_id: layoutAreaId } : undefined,
+        clip.clip_type === 'video' && explicitLayoutAreaId != null
+          ? { layout_area_id: explicitLayoutAreaId }
+          : undefined,
       );
       if (
         result.playback === 'browser_source' &&
         (result.connected_clients ?? 0) === 0
       ) {
+        const categoryName = result.stage_category_name ?? stageCategory?.name;
+        const categoryKey = result.stage_category_key ?? stageCategory?.key;
+        const isCustomStage =
+          clip.clip_type === 'video' &&
+          stageCategory != null &&
+          stageCategory.is_default !== 1;
         setCardErrors((prev) => ({
           ...prev,
           [id]:
             clip.clip_type === 'video'
-              ? 'No stage browser source — use ?mode=stage in OBS (Layout areas)'
+              ? isCustomStage
+                ? `No “${categoryName}” stage browser source — use ?mode=stage&category=${categoryKey} in OBS`
+                : 'No stage browser source — use ?mode=stage in OBS (Layout areas)'
               : 'No audio browser source — add ?mode=audio or universal in OBS',
         }));
         scheduleCardErrorDismiss(id);
@@ -450,6 +442,7 @@ export default function DashboardPage() {
     setMetadataError(null);
     setMetadataTagInput('');
     setMetadataDefaultLayoutAreaId('');
+    setMetadataStageCategoryId('');
   }, [metadataSaving]);
 
   const openCategoryEdit = (category: { id: number; name: string }) => {
@@ -478,6 +471,11 @@ export default function DashboardPage() {
         ? clip.default_layout_area_id
         : '',
     );
+    setMetadataStageCategoryId(
+      clip.clip_type === 'video'
+        ? (resolveClipStageCategory(clip, stageCategories)?.id ?? '')
+        : '',
+    );
     setMetadataTagInput('');
     setMetadataError(null);
   };
@@ -500,6 +498,9 @@ export default function DashboardPage() {
         tags: metadataTags.join(', '),
         ...(clipToEditMetadata.clip_type === 'video'
           ? {
+              ...(metadataStageCategoryId !== ''
+                ? { stage_category_id: metadataStageCategoryId }
+                : {}),
               default_layout_area_id:
                 metadataDefaultLayoutAreaId === '' ? null : metadataDefaultLayoutAreaId,
             }
@@ -519,6 +520,7 @@ export default function DashboardPage() {
     metadataCategories,
     metadataTags,
     metadataDefaultLayoutAreaId,
+    metadataStageCategoryId,
     metadataSaving,
   ]);
 
@@ -856,9 +858,14 @@ export default function DashboardPage() {
                 const menuKey = gridMode
                   ? `grid-${clip.id}`
                   : `${section.type}-${section.type === 'category' ? section.category.id ?? 'none' : section.type}-${clip.id}`;
+                const clipStageCategory = resolveClipStageCategory(clip, stageCategories);
+                const clipLayoutAreas = layoutAreasForStageCategory(
+                  layoutAreas,
+                  clipStageCategory,
+                );
                 const clipMenuPanel = (
                   <>
-                    {clip.clip_type === 'video' && layoutAreas.length > 0 ? (
+                    {clip.clip_type === 'video' && clipLayoutAreas.length > 0 ? (
                       <div className="border-b border-surface">
                         <button
                           type="button"
@@ -887,8 +894,8 @@ export default function DashboardPage() {
                           >
                             <PlayInAreaList
                               clip={clip}
-                              areas={layoutAreas}
-                              settings={layoutSettings}
+                              areas={clipLayoutAreas}
+                              stageCategory={clipStageCategory}
                               playingId={playingId}
                               onSelect={(areaId) => {
                                 closeClipCardMenus();
@@ -1030,8 +1037,8 @@ export default function DashboardPage() {
                     >
                       <PlayInAreaList
                         clip={clip}
-                        areas={layoutAreas}
-                        settings={layoutSettings}
+                        areas={clipLayoutAreas}
+                        stageCategory={clipStageCategory}
                         playingId={playingId}
                         itemClassName="flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-surface-soft disabled:cursor-not-allowed disabled:opacity-50"
                         onSelect={(areaId) => {
@@ -1076,7 +1083,7 @@ export default function DashboardPage() {
                     >
                       {clip.is_favorite === 1 ? '★' : '☆'}
                     </button>
-                    {clip.clip_type === 'video' && layoutAreas.length > 0 ? (
+                    {clip.clip_type === 'video' && clipLayoutAreas.length > 0 ? (
                       <>
                         <button
                           type="button"
@@ -1204,6 +1211,21 @@ export default function DashboardPage() {
                         <p className="truncate text-[10px] leading-tight text-white/75">
                           {formatClipCategories(clip)}
                         </p>
+                        {clip.clip_type === 'video' &&
+                        clipStageCategory &&
+                        clipStageCategory.is_default !== 1 ? (
+                          <p
+                            className="flex items-center gap-1 truncate text-[10px] font-medium leading-tight"
+                            style={{ color: clipStageCategory.color }}
+                          >
+                            <span
+                              aria-hidden="true"
+                              className="h-1.5 w-1.5 shrink-0 rounded-full"
+                              style={{ backgroundColor: clipStageCategory.color }}
+                            />
+                            {clipStageCategory.name} stage
+                          </p>
+                        ) : null}
                       </div>
                     ) : null}
                   </div>
@@ -1218,12 +1240,26 @@ export default function DashboardPage() {
                     <p className="truncate text-[10px] leading-tight text-text-muted">
                       {formatClipCategories(clip)}
                     </p>
-                    {clip.clip_type === 'video' && layoutAreas.length > 0 ? (
+                    {clip.clip_type === 'video' &&
+                    clipStageCategory &&
+                    clipStageCategory.is_default !== 1 ? (
+                      <p className="mt-0.5 flex items-center gap-1 truncate text-[9px] font-medium">
+                        <span
+                          aria-hidden="true"
+                          className="h-1.5 w-1.5 shrink-0 rounded-full"
+                          style={{ backgroundColor: clipStageCategory.color }}
+                        />
+                        <span className="truncate" style={{ color: clipStageCategory.color }}>
+                          {clipStageCategory.name} stage
+                        </span>
+                      </p>
+                    ) : null}
+                    {clip.clip_type === 'video' && clipLayoutAreas.length > 0 ? (
                       <p className="mt-0.5 truncate text-[9px] text-text-muted">
                         Play →{' '}
                         {layoutAreaName(
-                          resolvePlayLayoutAreaId(clip, layoutSettings, layoutAreas),
-                          layoutAreas,
+                          resolvePlayLayoutAreaId(clip, clipStageCategory, clipLayoutAreas),
+                          clipLayoutAreas,
                         ) ?? 'default area'}
                       </p>
                     ) : clip.clip_type === 'audio' ? (
@@ -1348,7 +1384,38 @@ export default function DashboardPage() {
                   </div>
                 ) : null}
               </div>
-              {clipToEditMetadata.clip_type === 'video' && layoutAreas.length > 0 ? (
+              {clipToEditMetadata.clip_type === 'video' && stageCategories.length > 0 ? (
+                <div>
+                  <label htmlFor="metadata-stage-category" className="block text-sm font-medium">
+                    Stage category
+                  </label>
+                  <select
+                    id="metadata-stage-category"
+                    value={metadataStageCategoryId}
+                    onChange={(e) => {
+                      setMetadataStageCategoryId(
+                        e.target.value === '' ? '' : Number(e.target.value),
+                      );
+                      setMetadataDefaultLayoutAreaId('');
+                    }}
+                    disabled={metadataSaving}
+                    className="form-select mt-1 w-full rounded-md border border-surface bg-bg-soft pl-3 pr-9 py-2 text-sm outline-none focus:border-accent disabled:opacity-50"
+                  >
+                    {stageCategories.map((category) => (
+                      <option key={category.id} value={category.id}>
+                        {category.name}
+                        {category.is_default === 1 ? ' (default)' : ''}
+                      </option>
+                    ))}
+                  </select>
+                  <p className="mt-1 text-xs text-text-muted">
+                    The clip only plays on this category's stage browser source.
+                  </p>
+                </div>
+              ) : null}
+              {clipToEditMetadata.clip_type === 'video' &&
+              metadataStageCategoryId !== '' &&
+              layoutAreas.some((area) => area.stage_category_id === metadataStageCategoryId) ? (
                 <div>
                   <label htmlFor="metadata-layout-area" className="block text-sm font-medium">
                     Default layout area
@@ -1364,12 +1431,14 @@ export default function DashboardPage() {
                     disabled={metadataSaving}
                     className="form-select mt-1 w-full rounded-md border border-surface bg-bg-soft pl-3 pr-9 py-2 text-sm outline-none focus:border-accent disabled:opacity-50"
                   >
-                    <option value="">By orientation (global default)</option>
-                    {layoutAreas.map((area) => (
-                      <option key={area.id} value={area.id}>
-                        {area.name}
-                      </option>
-                    ))}
+                    <option value="">By category orientation defaults</option>
+                    {layoutAreas
+                      .filter((area) => area.stage_category_id === metadataStageCategoryId)
+                      .map((area) => (
+                        <option key={area.id} value={area.id}>
+                          {area.name}
+                        </option>
+                      ))}
                   </select>
                   <p className="mt-1 text-xs text-text-muted">
                     Used when you press ▶ on the Media Board. Override once via Play in… in the
@@ -1557,21 +1626,31 @@ function toDownloadFilename(title: string): string {
 function PlayInAreaList({
   clip,
   areas,
-  settings,
+  stageCategory,
   playingId,
   onSelect,
   itemClassName = 'flex w-full items-center gap-2 py-2 pl-8 pr-3 text-left text-sm hover:bg-surface-soft disabled:cursor-not-allowed disabled:opacity-50',
 }: {
   clip: ClipDto;
   areas: LayoutAreaDto[];
-  settings: LayoutSettingsResponse | null;
+  stageCategory: StageCategoryDto | null;
   playingId: number | null;
   onSelect: (areaId: number) => void;
   itemClassName?: string;
 }) {
-  const defaultAreaId = resolvePlayLayoutAreaId(clip, settings, areas);
+  const defaultAreaId = resolvePlayLayoutAreaId(clip, stageCategory, areas);
   return (
     <>
+      {stageCategory && stageCategory.is_default !== 1 ? (
+        <div className="flex items-center gap-1.5 px-3 pb-1 pt-2 text-[10px] font-medium uppercase tracking-wide text-text-muted">
+          <span
+            aria-hidden="true"
+            className="h-1.5 w-1.5 rounded-full"
+            style={{ backgroundColor: stageCategory.color }}
+          />
+          {stageCategory.name} stage
+        </div>
+      ) : null}
       {areas.map((area) => {
         const isDefault = defaultAreaId === area.id;
         return (

@@ -1,6 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { api, type LayoutAreaDto, type PrefetchResponse } from '../lib/api';
+import {
+  api,
+  type LayoutAreaDto,
+  type PrefetchResponse,
+  type StageCategoryDto,
+} from '../lib/api';
+import {
+  layoutAreasForStageCategory,
+  resolveClipStageCategory,
+} from '../lib/clipPlaybackLayout';
 import { getBrowserOverlayUrl } from '../lib/overlay';
 import type { VideoOrientation } from '../lib/api';
 import {
@@ -764,7 +773,10 @@ export default function ClipFormPage({ mode }: Props) {
     null,
   );
   const [layoutAreas, setLayoutAreas] = useState<LayoutAreaDto[]>([]);
+  const [stageCategories, setStageCategories] = useState<StageCategoryDto[]>([]);
+  const [stageCategoryId, setStageCategoryId] = useState<number | ''>('');
   const [defaultLayoutAreaId, setDefaultLayoutAreaId] = useState<number | ''>('');
+  const [mirrorVideo, setMirrorVideo] = useState(false);
 
   const [editorKind, setEditorKind] = useState<EditorKind>('audio');
   const [youtubeUrl, setYoutubeUrl] = useState('');
@@ -826,6 +838,12 @@ export default function ClipFormPage({ mode }: Props) {
     !timesOk ||
     (timeStringToSeconds(endTime) <= durationSeconds + 0.05 &&
       timeStringToSeconds(startTime) >= -0.001);
+
+  const editorStageCategory = resolveClipStageCategory(
+    { stage_category_id: stageCategoryId === '' ? null : stageCategoryId },
+    stageCategories,
+  );
+  const editorLayoutAreas = layoutAreasForStageCategory(layoutAreas, editorStageCategory);
 
   const canPrefetchAudio =
     !prefetching &&
@@ -923,13 +941,18 @@ export default function ClipFormPage({ mode }: Props) {
   useEffect(() => {
     if (editorKind !== 'video') return;
     let cancelled = false;
-    void api
-      .getLayoutAreas()
-      .then((res) => {
-        if (!cancelled) setLayoutAreas(res.areas);
+    void Promise.all([api.getLayoutAreas(), api.getStageCategories()])
+      .then(([areasRes, categoriesRes]) => {
+        if (!cancelled) {
+          setLayoutAreas(areasRes.areas);
+          setStageCategories(categoriesRes.categories);
+        }
       })
       .catch(() => {
-        if (!cancelled) setLayoutAreas([]);
+        if (!cancelled) {
+          setLayoutAreas([]);
+          setStageCategories([]);
+        }
       });
     return () => {
       cancelled = true;
@@ -989,9 +1012,11 @@ export default function ClipFormPage({ mode }: Props) {
           setVideoOrientation(normalizeVideoOrientation(c.video_orientation));
         }
         if (isVideoClip) {
+          setStageCategoryId(c.stage_category_id ?? '');
           setDefaultLayoutAreaId(
             c.default_layout_area_id != null ? c.default_layout_area_id : '',
           );
+          setMirrorVideo(c.mirror === 1);
         }
         if (isVideoClip && c.video_width && c.video_height) {
           setVideoDimensions({ width: c.video_width, height: c.video_height });
@@ -1524,10 +1549,14 @@ export default function ClipFormPage({ mode }: Props) {
     fd.append('clip_type', editorKind);
     if (editorKind === 'video') {
       fd.append('video_orientation', videoOrientation);
+      if (editorStageCategory) {
+        fd.append('stage_category_id', String(editorStageCategory.id));
+      }
       fd.append(
         'default_layout_area_id',
         defaultLayoutAreaId === '' ? '' : String(defaultLayoutAreaId),
       );
+      fd.append('mirror', mirrorVideo ? '1' : '0');
     }
     if (crop) {
       fd.append('thumbnail_crop_meta', JSON.stringify(crop));
@@ -1933,6 +1962,7 @@ export default function ClipFormPage({ mode }: Props) {
               videoCrop={videoCrop}
               onVideoCropChange={handleVideoCropChange}
               previewVolume={volume}
+              mirror={mirrorVideo}
               durationSeconds={durationSeconds}
               startTime={startTime}
               endTime={endTime}
@@ -2048,10 +2078,59 @@ export default function ClipFormPage({ mode }: Props) {
               </span>
             </p>
           ) : null}
-          {editorKind === 'video' && layoutAreas.length > 0 ? (
+          {editorKind === 'video' && stageCategories.length > 0 ? (
+            <p className="sm:col-span-2">
+              <label htmlFor="stage-category" className="block text-sm font-medium">
+                Stage category
+              </label>
+              <select
+                id="stage-category"
+                value={editorStageCategory?.id ?? ''}
+                onChange={(e) => {
+                  setStageCategoryId(e.target.value === '' ? '' : Number(e.target.value));
+                  setDefaultLayoutAreaId('');
+                }}
+                className="form-select mt-1 rounded-md border border-surface bg-bg pl-3 pr-9 py-2 text-sm outline-none focus:border-accent"
+              >
+                {stageCategories.map((category) => (
+                  <option key={category.id} value={category.id}>
+                    {category.name}
+                    {category.is_default === 1 ? ' (default)' : ''}
+                  </option>
+                ))}
+              </select>
+              <span className="mt-1 block text-xs text-text-muted">
+                The clip only plays on this category's stage browser source. Changing it uses the
+                new category's areas and clears the fixed default area below.
+              </span>
+            </p>
+          ) : null}
+          {editorKind === 'video' ? (
+            <label className="flex items-start gap-2 rounded-md border border-surface bg-bg/40 p-3 text-sm sm:col-span-2">
+              <input
+                type="checkbox"
+                checked={mirrorVideo}
+                onChange={(e) => setMirrorVideo(e.target.checked)}
+                className="mt-0.5 accent-accent"
+              />
+              <span>
+                <span className="block font-medium">Mirror video horizontally</span>
+                <span className="mt-0.5 block text-xs text-text-muted">
+                  Applied during playback and in the trimmer preview on the right. The video file
+                  itself is not changed; without the option the clip keeps its original side.
+                </span>
+              </span>
+            </label>
+          ) : null}
+          {editorKind === 'video' && editorLayoutAreas.length > 0 ? (
             <p className="sm:col-span-2">
               <label htmlFor="default-layout-area" className="block text-sm font-medium">
                 Default layout area
+                {editorStageCategory ? (
+                  <span className="ml-2 rounded-full bg-surface px-2 py-0.5 text-xs font-normal text-text-muted">
+                    {editorStageCategory.name}
+                  </span>
+                ) : null}
               </label>
               <select
                 id="default-layout-area"
@@ -2061,8 +2140,8 @@ export default function ClipFormPage({ mode }: Props) {
                 }
                 className="form-select mt-1 rounded-md border border-surface bg-bg pl-3 pr-9 py-2 text-sm outline-none focus:border-accent"
               >
-                <option value="">By orientation (global default)</option>
-                {layoutAreas.map((area) => (
+                <option value="">By category orientation defaults</option>
+                {editorLayoutAreas.map((area) => (
                   <option key={area.id} value={area.id}>
                     {area.name}
                   </option>
@@ -2117,6 +2196,7 @@ export default function ClipFormPage({ mode }: Props) {
               </button>
               <span className="text-xs text-text-muted">
                 Scrub the timeline to choose a frame, then capture it and adjust the crop below.
+                If mirror is enabled, the captured thumbnail is mirrored as well.
               </span>
             </div>
           ) : null}

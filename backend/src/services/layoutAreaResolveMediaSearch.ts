@@ -5,6 +5,7 @@ import {
   listLayoutAreas,
   parseOptionalLayoutAreaId,
 } from '../db/repositories/layoutAreas.js';
+import { getDefaultStageCategory } from '../db/repositories/stageCategories.js';
 import type { LayoutAreaDto } from './layoutAreaTypes.js';
 import { SYSTEM_LAYOUT_AREA } from './systemLayoutArea.js';
 import { deriveVideoOrientation } from './videoOrientation.js';
@@ -28,10 +29,11 @@ function resolveMediaSearchLayoutAreaId(
   width: number,
   height: number,
 ): number {
+  const defaultCategory = getDefaultStageCategory(db);
   const parsedRequest = parseOptionalLayoutAreaId(requestedId);
   if (parsedRequest !== null) {
     const area = getLayoutAreaById(db, parsedRequest);
-    if (area) return area.id;
+    if (area && area.stage_category_id === defaultCategory.id) return area.id;
   }
 
   const orientation = deriveVideoOrientation(width, height);
@@ -41,7 +43,7 @@ function resolveMediaSearchLayoutAreaId(
       : getLayoutAreaIdSetting(db, 'layout_area_id_landscape');
   if (mappedId) return mappedId;
 
-  const areas = listLayoutAreas(db);
+  const areas = listLayoutAreas(db, defaultCategory.id);
   const fullscreen = areas.find((a) => a.is_fullscreen === 1);
   if (fullscreen) return fullscreen.id;
   if (areas[0]) return areas[0].id;

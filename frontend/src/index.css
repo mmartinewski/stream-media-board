@@ -76,7 +76,8 @@ body.browser-source-root #root {
 }
 
 .browser-source-media {
-  --browser-source-fade-duration: 400ms;
+  --browser-source-fade-in-duration: 400ms;
+  --browser-source-fade-out-duration: 400ms;
   position: relative;
   width: 100%;
   height: 100%;
@@ -84,8 +85,8 @@ body.browser-source-root #root {
   visibility: hidden;
   pointer-events: none;
   transition:
-    opacity var(--browser-source-fade-duration) ease-in-out,
-    visibility 0s linear var(--browser-source-fade-duration);
+    opacity var(--browser-source-fade-out-duration) ease-in-out,
+    visibility 0s linear var(--browser-source-fade-out-duration);
 }
 
 .browser-source-media.is-visible {
@@ -93,7 +94,7 @@ body.browser-source-root #root {
   visibility: visible;
   pointer-events: none;
   transition:
-    opacity var(--browser-source-fade-duration) ease-in-out,
+    opacity var(--browser-source-fade-in-duration) ease-in-out,
     visibility 0s linear 0s;
 }
 

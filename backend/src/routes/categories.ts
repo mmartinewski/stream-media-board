@@ -13,6 +13,7 @@ import {
   type CategoryWithClipCount,
 } from '../db/repositories/clipCategories.js';
 import { listClipsInCategory } from '../db/repositories/clips.js';
+import { resolveStageCategoryForClip } from '../db/repositories/stageCategories.js';
 import { getPlaybackVolume } from '../db/repositories/settings.js';
 import { HttpError } from '../middleware/errorHandler.js';
 import { clipMultipart } from '../middleware/multipart.js';
@@ -20,6 +21,8 @@ import {
   applyCategoryThumbnailUpdate,
   categoryThumbnailUrls,
 } from '../services/categoryThumbnail.js';
+import { clipThumbnailUrls } from '../services/clipThumbnail.js';
+import { parseVideoCropMeta } from '../services/videoCrop.js';
 
 export function categoriesRouter(paths: AppPaths): Router {
   const router = Router();
@@ -56,7 +59,7 @@ export function categoriesRouter(paths: AppPaths): Router {
         category: { id: row.section_category_id, name: row.category_name },
         categories: categoriesByClip.get(row.id) ?? [],
         tags: row.tags ?? '',
-        thumbnail_cropped_url: `/api/thumbnails/${row.id}/cropped`,
+        ...clipThumbnailUrls(paths, row),
         volume: row.volume,
         audio_normalize: row.audio_normalize,
         audio_fade: row.audio_fade,
@@ -70,6 +73,15 @@ export function categoriesRouter(paths: AppPaths): Router {
             : undefined,
         default_layout_area_id:
           row.clip_type === 'video' ? row.default_layout_area_id : undefined,
+        stage_category_id:
+          row.clip_type === 'video'
+            ? resolveStageCategoryForClip(db, row.stage_category_id).id
+            : undefined,
+        mirror: row.clip_type === 'video' ? row.mirror : undefined,
+        video_crop:
+          row.clip_type === 'video'
+            ? (parseVideoCropMeta(row.video_crop_meta) ?? null)
+            : undefined,
       }));
 
       res.json({

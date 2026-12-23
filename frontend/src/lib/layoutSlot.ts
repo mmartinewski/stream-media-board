@@ -5,6 +5,7 @@ export type AnchorHorizontal = 'left' | 'center' | 'right';
 
 export interface LayoutAreaDto {
   id: number;
+  stage_category_id?: number;
   name: string;
   sort_order: number;
   anchor_vertical: AnchorVertical;
@@ -34,10 +35,14 @@ export const LAYOUT_PREVIEW_ASPECTS = {
 export type LayoutPreviewSlotVariant = 'edit-landscape' | 'edit-portrait' | 'map-landscape' | 'map-portrait';
 
 export function toPreviewLayoutArea(
-  form: Omit<LayoutAreaDto, 'id' | 'created_at' | 'sort_order'> & { id?: number },
+  form: Omit<LayoutAreaDto, 'id' | 'created_at' | 'sort_order' | 'stage_category_id'> & {
+    id?: number;
+    stage_category_id?: number;
+  },
 ): LayoutAreaDto {
   return {
     id: form.id ?? 0,
+    stage_category_id: form.stage_category_id ?? 0,
     name: form.name,
     sort_order: 0,
     anchor_vertical: form.anchor_vertical,

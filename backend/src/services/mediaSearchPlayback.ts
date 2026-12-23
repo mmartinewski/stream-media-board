@@ -15,7 +15,7 @@ import {
 import {
   browserSourceClientsForEvent,
   publishBrowserSourceEvent,
-  publishBrowserSourceStopAll,
+  publishBrowserSourceStopForEvent,
   type BrowserSourcePlayEvent,
 } from './browserSourceHub.js';
 import { resolveLayoutAreaForMediaSearch } from './layoutAreaResolveMediaSearch.js';
@@ -135,8 +135,6 @@ export async function playMediaSearchById(
   );
   const orientation = deriveVideoOrientation(gif.width, gif.height);
 
-  publishBrowserSourceStopAll();
-
   const playEvent = buildMediaSearchPlayEvent(
     gif,
     cacheRow,
@@ -146,6 +144,7 @@ export async function playMediaSearchById(
     orientation,
   );
 
+  publishBrowserSourceStopForEvent(playEvent);
   publishBrowserSourceEvent(playEvent);
 
   return {

@@ -7,6 +7,7 @@ import {
 } from './videoOrientation.js';
 
 import type { LayoutAreaDto } from './layoutAreaTypes.js';
+import { DEFAULT_STAGE_CATEGORY_KEY } from './stageCategoryTypes.js';
 import type { TodoListOverlayDto } from './todoListTypes.js';
 import type { VideoCropRect } from './videoCrop.js';
 
@@ -19,6 +20,11 @@ export interface BrowserSourcePlayEvent {
   width?: number;
   height?: number;
   orientation?: VideoOrientation;
+  stageCategoryId?: number;
+  stageCategoryKey?: string;
+  fadeInMs?: number;
+  fadeOutMs?: number;
+  mirror?: boolean;
   layoutArea?: LayoutAreaDto;
   /** Optional display-area crop; omitted for uncropped clips and non-video events. */
   videoCrop?: VideoCropRect;
@@ -58,6 +64,8 @@ export type BrowserSourceSseEvent =
 interface SseClient {
   id: number;
   mode: BrowserSourceMode;
+  /** Only set for mode=stage: the stage category this browser source renders. */
+  stageCategoryKey: string | null;
   res: Response;
 }
 
@@ -91,6 +99,34 @@ export function browserSourceModeAcceptsTodo(mode: BrowserSourceMode): boolean {
   return mode === 'stage' || mode === 'universal';
 }
 
+function clientAcceptsTodo(client: SseClient): boolean {
+  if (client.mode === 'universal') return true;
+  return (
+    client.mode === 'stage' &&
+    (client.stageCategoryKey ?? DEFAULT_STAGE_CATEGORY_KEY) === DEFAULT_STAGE_CATEGORY_KEY
+  );
+}
+
+/** A category stage only receives video clips bound to that category. */
+function clientAcceptsPlayEvent(client: SseClient, event: BrowserSourcePlayEvent): boolean {
+  if (client.mode === 'stage') {
+    const clientCategory = client.stageCategoryKey ?? DEFAULT_STAGE_CATEGORY_KEY;
+    if (event.mediaKind === 'video') {
+      return clientCategory === (event.stageCategoryKey ?? DEFAULT_STAGE_CATEGORY_KEY);
+    }
+    // Audio, images and legacy ad-hoc plays stay on the default stage.
+    return clientCategory === DEFAULT_STAGE_CATEGORY_KEY;
+  }
+
+  // Non-default categories are exclusive to their own stage browser source.
+  // Legacy universal/landscape/portrait sources must never receive them.
+  const eventCategory = event.stageCategoryKey ?? DEFAULT_STAGE_CATEGORY_KEY;
+  if (event.mediaKind === 'video' && eventCategory !== DEFAULT_STAGE_CATEGORY_KEY) {
+    return false;
+  }
+  return browserSourceModeAcceptsClip(client.mode, event.orientation, event.mediaKind);
+}
+
 export function getActiveTodoListId(): number | null {
   return activeTodoListId;
 }
@@ -99,10 +135,21 @@ export function setActiveTodoListId(id: number | null): void {
   activeTodoListId = id;
 }
 
-export function subscribeBrowserSource(res: Response, modeRaw: unknown): void {
+export function subscribeBrowserSource(
+  res: Response,
+  modeRaw: unknown,
+  stageCategoryKeyRaw?: unknown,
+): void {
   const mode = parseBrowserSourceMode(modeRaw);
   const id = nextClientId++;
-  clients.set(id, { id, mode, res });
+  const stageCategoryKey =
+    mode === 'stage'
+      ? typeof stageCategoryKeyRaw === 'string' && stageCategoryKeyRaw.trim()
+        ? stageCategoryKeyRaw.trim()
+        : DEFAULT_STAGE_CATEGORY_KEY
+      : null;
+  const client: SseClient = { id, mode, stageCategoryKey, res };
+  clients.set(id, client);
 
   res.writeHead(200, {
     'Content-Type': 'text/event-stream',
@@ -111,7 +158,7 @@ export function subscribeBrowserSource(res: Response, modeRaw: unknown): void {
   });
   res.write(': connected\n\n');
 
-  if (activeTodoListSnapshot && browserSourceModeAcceptsTodo(mode)) {
+  if (activeTodoListSnapshot && clientAcceptsTodo(client)) {
     const replay = JSON.stringify({
       type: 'todo_show',
       list: activeTodoListSnapshot,
@@ -131,7 +178,7 @@ export function subscribeBrowserSource(res: Response, modeRaw: unknown): void {
 
 function writeToTodoClients(payload: string): void {
   for (const client of clients.values()) {
-    if (!browserSourceModeAcceptsTodo(client.mode)) continue;
+    if (!clientAcceptsTodo(client)) continue;
     client.res.write(`data: ${payload}\n\n`);
   }
 }
@@ -143,12 +190,19 @@ export function publishBrowserSourceStopAll(): void {
   }
 }
 
+/** Stop only the surfaces that would receive this play event. */
+export function publishBrowserSourceStopForEvent(event: BrowserSourcePlayEvent): void {
+  const payload = JSON.stringify({ type: 'stop' } satisfies BrowserSourceStopEvent);
+  for (const client of clients.values()) {
+    if (!clientAcceptsPlayEvent(client, event)) continue;
+    client.res.write(`data: ${payload}\n\n`);
+  }
+}
+
 export function publishBrowserSourceEvent(event: BrowserSourcePlayEvent): void {
   const payload = JSON.stringify(event);
   for (const client of clients.values()) {
-    if (!browserSourceModeAcceptsClip(client.mode, event.orientation, event.mediaKind)) {
-      continue;
-    }
+    if (!clientAcceptsPlayEvent(client, event)) continue;
     client.res.write(`data: ${payload}\n\n`);
   }
 }
@@ -198,11 +252,19 @@ export function publishBrowserSourceTodoSync(
 export function browserSourceClientsForEvent(event: BrowserSourcePlayEvent): number {
   let count = 0;
   for (const client of clients.values()) {
-    if (browserSourceModeAcceptsClip(client.mode, event.orientation, event.mediaKind)) {
-      count += 1;
-    }
+    if (clientAcceptsPlayEvent(client, event)) count += 1;
   }
   return count;
+}
+
+export function browserSourceStageClientCounts(): Record<string, number> {
+  const counts: Record<string, number> = {};
+  for (const client of clients.values()) {
+    if (client.mode !== 'stage') continue;
+    const key = client.stageCategoryKey ?? DEFAULT_STAGE_CATEGORY_KEY;
+    counts[key] = (counts[key] ?? 0) + 1;
+  }
+  return counts;
 }
 
 export function browserSourceClientCount(): number {

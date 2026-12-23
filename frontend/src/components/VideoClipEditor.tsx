@@ -154,6 +154,8 @@ const VideoClipEditor = forwardRef<
     onVideoCropChange?: (crop: VideoCropRect | null) => void;
     /** Clip volume (0-100), applied live to the player. */
     previewVolume?: number;
+    /** Mirrors the preview display only; the source video is untouched. */
+    mirror?: boolean;
   }
 >(function VideoClipEditor(
   {
@@ -168,6 +170,7 @@ const VideoClipEditor = forwardRef<
     videoCrop = null,
     onVideoCropChange,
     previewVolume = 100,
+    mirror = false,
   },
   ref,
 ) {
@@ -731,7 +734,9 @@ const VideoClipEditor = forwardRef<
           });
         }
 
-        const file = await captureVideoFrameFile(video);
+        const file = await captureVideoFrameFile(video, 'video-frame.jpg', {
+          mirror,
+        });
         const activeRange = rangeRef.current;
         const currentFps = fpsRef.current;
         const capturedTime =
@@ -745,7 +750,7 @@ const VideoClipEditor = forwardRef<
         return file;
       },
     }),
-    [setPlaybackFrame, videoUrl],
+    [mirror, setPlaybackFrame, videoUrl],
   );
 
   // Reset transient playback state when the staged source changes. The actual
@@ -1088,6 +1093,11 @@ const VideoClipEditor = forwardRef<
     videoStyle = presentation.videoStyle;
   }
 
+  // Mirror the composed preview (after crop), never the crop handles. Cropping
+  // stays in source coordinates while crop mode is open.
+  const displayContentStyle: CSSProperties =
+    mirror && !cropMode ? { ...contentStyle, transform: 'scaleX(-1)' } : contentStyle;
+
   const frameRect = computeContainedFrameRect(
     stageSize.width,
     stageSize.height,
@@ -1198,7 +1208,7 @@ const VideoClipEditor = forwardRef<
         ref={stageRef}
         className="relative mt-3 h-[min(31rem,70vh)] min-h-64 w-full overflow-visible rounded-md border border-surface bg-black"
       >
-        <div style={contentStyle}>
+        <div style={displayContentStyle}>
           <video
             ref={videoRef}
             src={videoUrl}

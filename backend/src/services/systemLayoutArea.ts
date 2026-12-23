@@ -3,6 +3,7 @@ import type { LayoutAreaDto } from './layoutAreaTypes.js';
 /** Built-in fallback when no rows exist in layout_areas (id 0 is not stored in SQLite). */
 export const SYSTEM_LAYOUT_AREA: LayoutAreaDto = {
   id: 0,
+  stage_category_id: 0,
   name: 'Fullscreen (system default)',
   sort_order: 0,
   anchor_vertical: 'middle',

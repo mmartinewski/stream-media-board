@@ -11,6 +11,7 @@ import {
   setLayoutAreaIdSetting,
   updateLayoutArea,
 } from '../db/repositories/layoutAreas.js';
+import { getDefaultStageCategory } from '../db/repositories/stageCategories.js';
 import type { LayoutAreaInput } from '../services/layoutAreaTypes.js';
 import { HttpError } from '../middleware/errorHandler.js';
 
@@ -18,17 +19,26 @@ export function layoutAreasRouter(): Router {
   const router = Router();
   const paths = resolvePaths();
 
-  router.get('/', (_req: Request, res: Response) => {
-    const db = getDb(paths.databaseFile);
-    res.json({ areas: listLayoutAreas(db) });
+  router.get('/', (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const db = getDb(paths.databaseFile);
+      const raw = req.query.stage_category_id;
+      const categoryId =
+        raw === undefined || raw === '' ? undefined : parseAreaId(String(raw));
+      res.json({ areas: listLayoutAreas(db, categoryId) });
+    } catch (err) {
+      next(err);
+    }
   });
 
   router.get('/settings', (_req: Request, res: Response) => {
     const db = getDb(paths.databaseFile);
+    const defaultCategory = getDefaultStageCategory(db);
     res.json({
       layout_area_id_landscape: getLayoutAreaIdSetting(db, 'layout_area_id_landscape'),
       layout_area_id_portrait: getLayoutAreaIdSetting(db, 'layout_area_id_portrait'),
-      areas: listLayoutAreas(db).map((a) => ({ id: a.id, name: a.name })),
+      stage_category_id: defaultCategory.id,
+      areas: listLayoutAreas(db, defaultCategory.id).map((a) => ({ id: a.id, name: a.name })),
     });
   });
 
@@ -53,20 +63,35 @@ export function layoutAreasRouter(): Router {
           parseNullableAreaId(body.layout_area_id_portrait),
         );
       }
+      const defaultCategory = getDefaultStageCategory(db);
       res.json({
         layout_area_id_landscape: getLayoutAreaIdSetting(db, 'layout_area_id_landscape'),
         layout_area_id_portrait: getLayoutAreaIdSetting(db, 'layout_area_id_portrait'),
-        areas: listLayoutAreas(db).map((a) => ({ id: a.id, name: a.name })),
+        stage_category_id: defaultCategory.id,
+        areas: listLayoutAreas(db, defaultCategory.id).map((a) => ({ id: a.id, name: a.name })),
       });
     } catch (err) {
       next(err);
     }
   });
 
-  router.post('/restore-defaults', (_req: Request, res: Response) => {
-    const db = getDb(paths.databaseFile);
-    restoreDefaultLayoutAreas(db);
-    res.json({ areas: listLayoutAreas(db) });
+  router.post('/restore-defaults', (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const db = getDb(paths.databaseFile);
+      const body = (req.body ?? {}) as { stage_category_id?: unknown };
+      const raw =
+        body.stage_category_id !== undefined
+          ? body.stage_category_id
+          : req.query.stage_category_id;
+      const categoryId =
+        raw === undefined || raw === null || raw === ''
+          ? undefined
+          : parseAreaId(String(raw));
+      restoreDefaultLayoutAreas(db, categoryId);
+      res.json({ areas: listLayoutAreas(db, categoryId) });
+    } catch (err) {
+      next(err);
+    }
   });
 
   router.get('/:id', (req: Request, res: Response, next: NextFunction) => {
@@ -141,6 +166,7 @@ function parseAreaInput(body: unknown): LayoutAreaInput {
     throw new HttpError(400, 'Area name is required.', 'layout_area_name_required');
   }
   return {
+    stage_category_id: Number(raw.stage_category_id),
     name: raw.name,
     sort_order: typeof raw.sort_order === 'number' ? raw.sort_order : Number(raw.sort_order),
     anchor_vertical: raw.anchor_vertical as LayoutAreaInput['anchor_vertical'],

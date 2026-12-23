@@ -12,6 +12,7 @@ async function encodeFrameUnderLimit(
   video: HTMLVideoElement,
   width: number,
   height: number,
+  mirror: boolean,
 ): Promise<Blob> {
   const canvas = document.createElement('canvas');
   const ctx = canvas.getContext('2d');
@@ -27,7 +28,15 @@ async function encodeFrameUnderLimit(
   for (let scaleAttempt = 0; scaleAttempt < 8; scaleAttempt++) {
     canvas.width = w;
     canvas.height = h;
+    ctx.save();
+    if (mirror) {
+      // Compose the playback mirror into the captured thumbnail only. The
+      // source video element and the clip file remain untouched.
+      ctx.translate(w, 0);
+      ctx.scale(-1, 1);
+    }
     ctx.drawImage(video, 0, 0, w, h);
+    ctx.restore();
 
     let quality = 0.92;
     for (let qualityAttempt = 0; qualityAttempt < 8; qualityAttempt++) {
@@ -81,6 +90,7 @@ function waitForVideoFrame(video: HTMLVideoElement): Promise<void> {
 export async function captureVideoFrameFile(
   video: HTMLVideoElement,
   filename = 'video-frame.jpg',
+  options?: { mirror?: boolean },
 ): Promise<File> {
   await waitForVideoFrame(video);
 
@@ -99,6 +109,6 @@ export async function captureVideoFrameFile(
     h = Math.round(h * scale);
   }
 
-  const blob = await encodeFrameUnderLimit(video, w, h);
+  const blob = await encodeFrameUnderLimit(video, w, h, options?.mirror === true);
   return new File([blob], filename, { type: 'image/jpeg' });
 }

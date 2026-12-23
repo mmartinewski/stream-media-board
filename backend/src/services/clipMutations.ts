@@ -7,6 +7,7 @@ import {
   setClipCategories,
 } from '../db/repositories/clipCategories.js';
 import { updateClipDefaultLayoutAreaId } from '../db/repositories/clips.js';
+import { getDefaultStageCategory } from '../db/repositories/stageCategories.js';
 import { HttpError } from '../middleware/errorHandler.js';
 import { cutToMp3, cutToMp4 } from './ffmpeg.js';
 import {
@@ -52,6 +53,9 @@ export interface NewClipInput {
   clipType: ClipType;
   videoOrientation?: string;
   defaultLayoutAreaId?: number | null;
+  stageCategoryId?: number;
+  /** Horizontal mirror applied only during playback; the file is never altered. */
+  mirror?: number;
   /** Display-area crop for video clips. Null/undefined means full frame. */
   videoCrop?: VideoCropRect | null;
 }
@@ -290,14 +294,15 @@ async function createVideoClipFromUpload(
     clipId = db.transaction(() => {
       const categories = resolveCategoriesOrThrow(db, input.categoryNames);
       const tagsNorm = input.tags.trim().length ? input.tags.trim() : null;
+      const defaultStageCategory = getDefaultStageCategory(db);
       const info = db
         .prepare(
           `INSERT INTO clips (
             title, youtube_url, start_time, end_time, category_id, tags,
             thumbnail_original_path, thumbnail_cropped_path, thumbnail_crop_meta,
-            audio_path, clip_type, video_path, default_layout_area_id, video_crop_meta,
-            volume, audio_normalize, audio_fade, is_favorite
-          ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+            audio_path, clip_type, video_path, default_layout_area_id, stage_category_id,
+            video_crop_meta, mirror, volume, audio_normalize, audio_fade, is_favorite
+          ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
         )
         .run(
           input.title.trim(),
@@ -313,7 +318,9 @@ async function createVideoClipFromUpload(
           'video',
           tmpMp4,
           input.defaultLayoutAreaId ?? null,
+          input.stageCategoryId ?? defaultStageCategory.id,
           serializeVideoCrop(input.videoCrop ?? null),
+          input.mirror === 1 ? 1 : 0,
           clampVolume(input.volume),
           0,
           0,
@@ -385,6 +392,7 @@ export interface UpdateClipMetadataInput {
   categoryNames: string[];
   tags: string;
   defaultLayoutAreaId?: number | null;
+  stageCategoryId?: number;
 }
 
 export function updateClipMetadata(
@@ -417,6 +425,12 @@ export function updateClipMetadata(
     clipId,
     categories.map((category) => category.id),
   );
+  if (input.stageCategoryId !== undefined) {
+    db.prepare('UPDATE clips SET stage_category_id = ? WHERE id = ?').run(
+      input.stageCategoryId,
+      clipId,
+    );
+  }
   if (input.defaultLayoutAreaId !== undefined) {
     updateClipDefaultLayoutAreaId(db, clipId, input.defaultLayoutAreaId);
   }
@@ -440,6 +454,8 @@ export interface UpdateClipInput {
   clipType: ClipType;
   videoOrientation?: string;
   defaultLayoutAreaId?: number | null;
+  stageCategoryId?: number;
+  mirror?: number;
   /** Undefined preserves the stored crop; null explicitly removes it. */
   videoCrop?: VideoCropRect | null;
   /**
@@ -466,7 +482,9 @@ export async function updateClipFromUpload(
         audio_path: string;
         video_path: string | null;
         default_layout_area_id: number | null;
+        stage_category_id: number | null;
         video_crop_meta: string | null;
+        mirror: number;
       }
     | undefined;
   if (!row) {
@@ -493,7 +511,9 @@ export async function updateClipFromUpload(
       thumbnail_crop_meta: row.thumbnail_crop_meta,
       video_path: existingVideo,
       default_layout_area_id: row.default_layout_area_id,
+      stage_category_id: row.stage_category_id,
       video_crop_meta: row.video_crop_meta,
+      mirror: row.mirror,
     });
     return;
   }
@@ -639,7 +659,9 @@ async function updateVideoClipFromUpload(
     thumbnail_crop_meta: string | null;
     video_path: string | null;
     default_layout_area_id: number | null;
+    stage_category_id: number | null;
     video_crop_meta: string | null;
+    mirror: number;
   },
 ): Promise<void> {
   // Quick-edit stages the already-cut MP4: the cut happens in local clip time,
@@ -741,10 +763,17 @@ async function updateVideoClipFromUpload(
 
   const categories = resolveCategoriesOrThrow(db, input.categoryNames);
   const tagsNorm = input.tags.trim().length ? input.tags.trim() : null;
+  const defaultStageCategory = getDefaultStageCategory(db);
+  const stageCategoryId =
+    input.stageCategoryId ?? row.stage_category_id ?? defaultStageCategory.id;
+  const stageCategoryChanged = stageCategoryId !== row.stage_category_id;
   const defaultLayoutAreaId =
     input.defaultLayoutAreaId !== undefined
       ? input.defaultLayoutAreaId
-      : row.default_layout_area_id;
+      : stageCategoryChanged
+        ? null
+        : row.default_layout_area_id;
+  const mirror = input.mirror !== undefined ? (input.mirror === 1 ? 1 : 0) : row.mirror;
   const videoCropMeta =
     input.videoCrop === undefined
       ? row.video_crop_meta
@@ -754,7 +783,8 @@ async function updateVideoClipFromUpload(
       title = ?, youtube_url = ?, start_time = ?, end_time = ?,
       tags = ?,
       thumbnail_original_path = ?, thumbnail_cropped_path = ?, thumbnail_crop_meta = ?,
-      video_path = ?, default_layout_area_id = ?, video_crop_meta = ?,
+      video_path = ?, default_layout_area_id = ?, stage_category_id = ?,
+      video_crop_meta = ?, mirror = ?,
       volume = ?, audio_normalize = ?, audio_fade = ?, is_favorite = ?
     WHERE id = ?`,
   ).run(
@@ -768,7 +798,9 @@ async function updateVideoClipFromUpload(
     cropMetaOut || null,
     toStoredMediaPath(paths, finalMp4),
     defaultLayoutAreaId,
+    stageCategoryId,
     videoCropMeta,
+    mirror,
     clampVolume(input.volume),
     0,
     0,

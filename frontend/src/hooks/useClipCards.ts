@@ -12,11 +12,15 @@ import {
   api,
   type ClipDto,
   type LayoutAreaDto,
-  type LayoutSettingsResponse,
+  type StageCategoryDto,
 } from '../lib/api';
 import { computeGridPopoverStyle } from '../lib/clipCardPopover';
 import { parseTags, toDownloadFilename } from '../lib/clipLabels';
-import { resolvePlayLayoutAreaId } from '../lib/clipPlaybackLayout';
+import {
+  layoutAreasForStageCategory,
+  resolveClipStageCategory,
+  resolvePlayLayoutAreaId,
+} from '../lib/clipPlaybackLayout';
 import { clampClipVolume } from '../lib/volume';
 import { useDismissOnOutsidePointerDown } from './useDismissOnOutsidePointerDown';
 
@@ -47,13 +51,14 @@ export function useClipCards({ reloadClips, updateClipVolume }: UseClipCardsOpti
   const [metadataCategorySuggestions, setMetadataCategorySuggestions] = useState<string[]>([]);
   const [metadataTagSuggestions, setMetadataTagSuggestions] = useState<string[]>([]);
   const [metadataDefaultLayoutAreaId, setMetadataDefaultLayoutAreaId] = useState<number | ''>('');
+  const [metadataStageCategoryId, setMetadataStageCategoryId] = useState<number | ''>('');
   const [metadataSaving, setMetadataSaving] = useState(false);
   const [metadataError, setMetadataError] = useState<string | null>(null);
   const metadataTitleRef = useRef<HTMLInputElement>(null);
   const [volumeSavingId, setVolumeSavingId] = useState<number | null>(null);
   const clipVolumeTimersRef = useRef<Map<number, ReturnType<typeof setTimeout>>>(new Map());
   const [layoutAreas, setLayoutAreas] = useState<LayoutAreaDto[]>([]);
-  const [layoutSettings, setLayoutSettings] = useState<LayoutSettingsResponse | null>(null);
+  const [stageCategories, setStageCategories] = useState<StageCategoryDto[]>([]);
   const [playAtFlyoutKey, setPlayAtFlyoutKey] = useState<string | null>(null);
   const [editFlyoutKey, setEditFlyoutKey] = useState<string | null>(null);
   const [volumeFlyoutKey, setVolumeFlyoutKey] = useState<string | null>(null);
@@ -147,11 +152,11 @@ export function useClipCards({ reloadClips, updateClipVolume }: UseClipCardsOpti
 
   useEffect(() => {
     let cancelled = false;
-    void Promise.all([api.getLayoutAreas(), api.getLayoutSettings()])
-      .then(([areasRes, settingsRes]) => {
+    void Promise.all([api.getLayoutAreas(), api.getStageCategories()])
+      .then(([areasRes, categoriesRes]) => {
         if (!cancelled) {
           setLayoutAreas(areasRes.areas);
-          setLayoutSettings(settingsRes);
+          setStageCategories(categoriesRes.categories);
         }
       })
       .catch(() => {});
@@ -185,24 +190,32 @@ export function useClipCards({ reloadClips, updateClipVolume }: UseClipCardsOpti
       setCardErrors((prev) => ({ ...prev, [id]: '' }));
       setPlayingId(id);
       try {
-        const layoutAreaId =
-          clip.clip_type === 'video'
-            ? (explicitLayoutAreaId ??
-              resolvePlayLayoutAreaId(clip, layoutSettings, layoutAreas))
-            : undefined;
+        const stageCategory = resolveClipStageCategory(clip, stageCategories);
+        // Main Play omits the area so the backend always resolves with fresh
+        // category data. Only "Play in…" sends an explicit area override.
         const result = await api.playClip(
           id,
-          layoutAreaId != null ? { layout_area_id: layoutAreaId } : undefined,
+          clip.clip_type === 'video' && explicitLayoutAreaId != null
+            ? { layout_area_id: explicitLayoutAreaId }
+            : undefined,
         );
         if (
           result.playback === 'browser_source' &&
           (result.connected_clients ?? 0) === 0
         ) {
+          const categoryName = result.stage_category_name ?? stageCategory?.name;
+          const categoryKey = result.stage_category_key ?? stageCategory?.key;
+          const isCustomStage =
+            clip.clip_type === 'video' &&
+            stageCategory != null &&
+            stageCategory.is_default !== 1;
           setCardErrors((prev) => ({
             ...prev,
             [id]:
               clip.clip_type === 'video'
-                ? 'No stage browser source — use ?mode=stage in OBS (Layout areas)'
+                ? isCustomStage
+                  ? `No “${categoryName}” stage browser source — use ?mode=stage&category=${categoryKey} in OBS`
+                  : 'No stage browser source — use ?mode=stage in OBS (Layout areas)'
                 : 'No audio browser source — add ?mode=audio or universal in OBS',
           }));
           scheduleCardErrorDismiss(id);
@@ -216,7 +229,7 @@ export function useClipCards({ reloadClips, updateClipVolume }: UseClipCardsOpti
         setPlayingId(null);
       }
     },
-    [clearCardErrorTimer, layoutAreas, layoutSettings, scheduleCardErrorDismiss],
+    [clearCardErrorTimer, layoutAreas, stageCategories, scheduleCardErrorDismiss],
   );
 
   const handleToggleFavorite = useCallback(
@@ -326,10 +339,15 @@ export function useClipCards({ reloadClips, updateClipVolume }: UseClipCardsOpti
           ? clip.default_layout_area_id
           : '',
       );
+      setMetadataStageCategoryId(
+        clip.clip_type === 'video'
+          ? (resolveClipStageCategory(clip, stageCategories)?.id ?? '')
+          : '',
+      );
       setMetadataTagInput('');
       setMetadataError(null);
     },
-    [closeClipCardMenus],
+    [closeClipCardMenus, stageCategories],
   );
 
   const closeMetadataModal = useCallback(() => {
@@ -338,6 +356,7 @@ export function useClipCards({ reloadClips, updateClipVolume }: UseClipCardsOpti
     setMetadataError(null);
     setMetadataTagInput('');
     setMetadataDefaultLayoutAreaId('');
+    setMetadataStageCategoryId('');
   }, [metadataSaving]);
 
   const saveMetadata = useCallback(async () => {
@@ -358,6 +377,9 @@ export function useClipCards({ reloadClips, updateClipVolume }: UseClipCardsOpti
         tags: metadataTags.join(', '),
         ...(clipToEditMetadata.clip_type === 'video'
           ? {
+              ...(metadataStageCategoryId !== ''
+                ? { stage_category_id: metadataStageCategoryId }
+                : {}),
               default_layout_area_id:
                 metadataDefaultLayoutAreaId === '' ? null : metadataDefaultLayoutAreaId,
             }
@@ -377,6 +399,7 @@ export function useClipCards({ reloadClips, updateClipVolume }: UseClipCardsOpti
     metadataCategories,
     metadataTags,
     metadataDefaultLayoutAreaId,
+    metadataStageCategoryId,
     metadataSaving,
     reloadClips,
   ]);
@@ -498,7 +521,7 @@ export function useClipCards({ reloadClips, updateClipVolume }: UseClipCardsOpti
     setVolumeFlyoutKey,
     volumeSavingId,
     layoutAreas,
-    layoutSettings,
+    stageCategories,
     gridPopoverStyle,
     gridPopoverMenuRef,
     closeClipCardMenus,
@@ -527,6 +550,8 @@ export function useClipCards({ reloadClips, updateClipVolume }: UseClipCardsOpti
     metadataTagSuggestions,
     metadataDefaultLayoutAreaId,
     setMetadataDefaultLayoutAreaId,
+    metadataStageCategoryId,
+    setMetadataStageCategoryId,
     metadataSaving,
     metadataError,
     metadataTitleRef,

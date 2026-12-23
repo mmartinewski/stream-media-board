@@ -19,7 +19,9 @@ function sendImageFile(res: Response, resolved: string): void {
       ? 'image/webp'
       : 'image/jpeg';
   res.setHeader('Content-Type', mime);
-  res.setHeader('Cache-Control', 'public, max-age=86400');
+  // Thumbnail files keep the same URL when replaced by a clip edit.
+  // Never cache them, or the Media Board keeps showing the old image.
+  res.setHeader('Cache-Control', 'no-store');
   // root + relative name avoids Windows absolute-path/space quirks with sendFile.
   res.sendFile(basename(resolved), { root: dirname(resolved) });
 }

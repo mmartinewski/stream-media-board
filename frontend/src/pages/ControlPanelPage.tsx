@@ -407,7 +407,12 @@ export default function ControlPanelPage() {
     try {
       const result = await api.playClip(widget.clip_id);
       if (result.playback === 'browser_source' && (result.connected_clients ?? 0) === 0) {
-        showToast('Nenhum browser source conectado.', 'error');
+        showToast(
+          result.stage_category_name
+            ? `Nenhum browser source do palco “${result.stage_category_name}” conectado.`
+            : 'Nenhum browser source conectado.',
+          'error',
+        );
       }
     } catch (err) {
       showToast(err instanceof Error ? err.message : String(err), 'error');

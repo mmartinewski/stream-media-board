@@ -28,10 +28,17 @@ import { isValidYoutubeUrl } from '../services/youtube.js';
 import { parseVideoOrientation } from '../services/videoOrientation.js';
 import {
   assertLayoutAreaExists,
+  getLayoutAreaById,
   parseOptionalLayoutAreaId,
 } from '../db/repositories/layoutAreas.js';
+import {
+  getDefaultStageCategory,
+  getStageCategoryById,
+  resolveStageCategoryForClip,
+} from '../db/repositories/stageCategories.js';
 import { stageExistingAudio, stageExistingVideo } from './prefetch.js';
 import { resolveStoredMediaPath } from '../services/storedMediaPaths.js';
+import { clipThumbnailUrls } from '../services/clipThumbnail.js';
 import {
   parseVideoCropMeta,
   readVideoCropField,
@@ -69,12 +76,20 @@ interface ClipDto {
   created_at: string;
   video_orientation?: 'landscape' | 'portrait' | null;
   default_layout_area_id?: number | null;
+  stage_category_id?: number | null;
+  mirror?: number;
   video_crop?: VideoCropRect | null;
 }
 
 export function clipsRouter(): Router {
   const router = Router();
   const paths = resolvePaths();
+
+  // Clip JSON carries versioned thumbnail URLs and other mutable metadata.
+  router.use((_req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store');
+    next();
+  });
 
   const listHandler = (req: Request, res: Response) => {
     const db = getDb(paths.databaseFile);
@@ -88,7 +103,7 @@ export function clipsRouter(): Router {
     const byCategory = new Map<string, SectionCategory>();
 
     for (const row of rows) {
-      const dto = toClipDto(row, categoriesByClip.get(row.id) ?? []);
+      const dto = toClipDto(paths, row, categoriesByClip.get(row.id) ?? []);
 
       if (row.is_favorite === 1 && !favoriteIds.has(row.id)) {
         favoriteIds.add(row.id);
@@ -196,7 +211,18 @@ export function clipsRouter(): Router {
           const isFavorite = favRaw === '1' || favRaw === 'true' ? 1 : 0;
           const clipType = parseClipTypeField(field(body, 'clip_type'));
           const videoOrientation = parseVideoOrientationField(body, clipType);
-          const defaultLayoutAreaId = parseClipDefaultLayoutAreaField(db, body, clipType);
+          const stageCategoryId =
+            clipType === 'video'
+              ? (parseClipStageCategoryField(db, body, clipType) ??
+                getDefaultStageCategory(db).id)
+              : undefined;
+          const defaultLayoutAreaId = parseClipDefaultLayoutAreaField(
+            db,
+            body,
+            clipType,
+            stageCategoryId,
+          );
+          const mirror = parseClipMirrorField(body, clipType) ?? 0;
           const videoCropField = clipType === 'video' ? readVideoCropField(body) : null;
 
           if (!title) {
@@ -230,6 +256,8 @@ export function clipsRouter(): Router {
             clipType,
             videoOrientation,
             defaultLayoutAreaId,
+            stageCategoryId,
+            mirror: clipType === 'video' ? mirror : undefined,
             videoCrop: videoCropField?.value ?? null,
           });
           res.status(201).json({ id, message: 'Clip created.' });
@@ -323,8 +351,7 @@ export function clipsRouter(): Router {
         category: categories[0] ?? { id: null, name: null },
         tags: row.tags ?? '',
         thumbnail_crop_meta: row.thumbnail_crop_meta,
-        thumbnail_original_url: `/api/thumbnails/${row.id}/original`,
-        thumbnail_cropped_url: `/api/thumbnails/${row.id}/cropped`,
+        ...clipThumbnailUrls(paths, row),
         volume: row.volume,
         audio_normalize: row.audio_normalize,
         audio_fade: row.audio_fade,
@@ -335,6 +362,11 @@ export function clipsRouter(): Router {
         video_orientation: row.video_orientation,
         default_layout_area_id:
           row.clip_type === 'video' ? row.default_layout_area_id : undefined,
+        stage_category_id:
+          row.clip_type === 'video'
+            ? resolveStageCategoryForClip(db, row.stage_category_id).id
+            : undefined,
+        mirror: row.clip_type === 'video' ? row.mirror : undefined,
         video_crop:
           row.clip_type === 'video'
             ? (parseVideoCropMeta(row.video_crop_meta) ?? null)
@@ -368,7 +400,28 @@ export function clipsRouter(): Router {
           const isFavorite = favRaw === '1' || favRaw === 'true' ? 1 : 0;
           const clipType = parseClipTypeField(field(body, 'clip_type'));
           const videoOrientation = parseVideoOrientationField(body, clipType);
-          const defaultLayoutAreaId = parseClipDefaultLayoutAreaField(db, body, clipType);
+          const trackedRow = getClipById(db, id);
+          const currentStageCategoryId =
+            clipType === 'video'
+              ? (trackedRow?.stage_category_id ?? getDefaultStageCategory(db).id)
+              : undefined;
+          const requestedStageCategoryId = parseClipStageCategoryField(db, body, clipType);
+          const targetStageCategoryId = requestedStageCategoryId ?? currentStageCategoryId;
+          const stageCategoryChanged =
+            clipType === 'video' &&
+            requestedStageCategoryId !== undefined &&
+            requestedStageCategoryId !== currentStageCategoryId;
+          const parsedDefaultLayoutAreaId = parseClipDefaultLayoutAreaField(
+            db,
+            body,
+            clipType,
+            targetStageCategoryId,
+          );
+          const defaultLayoutAreaId =
+            parsedDefaultLayoutAreaId === undefined && stageCategoryChanged
+              ? null
+              : parsedDefaultLayoutAreaId;
+          const mirror = parseClipMirrorField(body, clipType);
           const videoCropField = clipType === 'video' ? readVideoCropField(body) : null;
           const cutStartTime = clipType === 'video' ? field(body, 'cut_start_time') : '';
           const cutEndTime = clipType === 'video' ? field(body, 'cut_end_time') : '';
@@ -405,6 +458,8 @@ export function clipsRouter(): Router {
             clipType,
             videoOrientation,
             defaultLayoutAreaId,
+            stageCategoryId: targetStageCategoryId,
+            mirror,
             // Missing field preserves the stored crop (older clients stay safe).
             videoCrop: videoCropField?.provided ? videoCropField.value : undefined,
             cutStartTime: cutStartTime || undefined,
@@ -432,6 +487,7 @@ export function clipsRouter(): Router {
         categories?: unknown;
         tags?: unknown;
         default_layout_area_id?: unknown;
+        stage_category_id?: unknown;
       };
       const title = typeof body.title === 'string' ? body.title.trim() : '';
       const categoryNames = parseCategoryNamesFromJson(body);
@@ -441,10 +497,43 @@ export function clipsRouter(): Router {
         categoryNames,
         tags,
       };
-      if (row.clip_type === 'video' && 'default_layout_area_id' in body) {
-        const areaId = parseOptionalLayoutAreaId(body.default_layout_area_id);
-        if (areaId != null) assertLayoutAreaExists(db, areaId);
-        metadataInput.defaultLayoutAreaId = areaId;
+      if (row.clip_type === 'video') {
+        let targetStageCategoryId = resolveStageCategoryForClip(
+          db,
+          row.stage_category_id,
+        ).id;
+        let stageCategoryChanged = false;
+        if ('stage_category_id' in body) {
+          const raw = Number(body.stage_category_id);
+          if (!Number.isInteger(raw) || raw < 1) {
+            throw new HttpError(400, 'Invalid stage category ID.', 'invalid_stage_category_id');
+          }
+          if (!getStageCategoryById(db, raw)) {
+            throw new HttpError(400, 'Stage category not found.', 'stage_category_not_found');
+          }
+          targetStageCategoryId = raw;
+          stageCategoryChanged = raw !== row.stage_category_id;
+          metadataInput.stageCategoryId = raw;
+          // Moving to another category invalidates an area chosen for the old one.
+          if (stageCategoryChanged && !('default_layout_area_id' in body)) {
+            metadataInput.defaultLayoutAreaId = null;
+          }
+        }
+        if ('default_layout_area_id' in body) {
+          const areaId = parseOptionalLayoutAreaId(body.default_layout_area_id);
+          if (areaId != null) {
+            assertLayoutAreaExists(db, areaId);
+            const area = getLayoutAreaById(db, areaId);
+            if (!area || area.stage_category_id !== targetStageCategoryId) {
+              throw new HttpError(
+                400,
+                'Layout area does not belong to the clip stage category.',
+                'layout_area_wrong_stage_category',
+              );
+            }
+          }
+          metadataInput.defaultLayoutAreaId = areaId;
+        }
       }
       updateClipMetadata(db, id, metadataInput);
       res.json({ id, message: 'Metadata updated.' });
@@ -564,6 +653,7 @@ export function clipsRouter(): Router {
 }
 
 function toClipDto(
+  paths: ReturnType<typeof resolvePaths>,
   row: ClipListRow,
   categories: CategoryRef[],
 ): ClipDto {
@@ -574,7 +664,7 @@ function toClipDto(
     category: { id: row.section_category_id, name: row.category_name },
     categories,
     tags: row.tags ?? '',
-    thumbnail_cropped_url: `/api/thumbnails/${row.id}/cropped`,
+    ...clipThumbnailUrls(paths, row),
     volume: row.volume,
     audio_normalize: row.audio_normalize,
     audio_fade: row.audio_fade,
@@ -588,6 +678,8 @@ function toClipDto(
         : undefined,
     default_layout_area_id:
       row.clip_type === 'video' ? row.default_layout_area_id : undefined,
+    stage_category_id: row.clip_type === 'video' ? row.stage_category_id : undefined,
+    mirror: row.clip_type === 'video' ? row.mirror : undefined,
     video_crop:
       row.clip_type === 'video'
         ? (parseVideoCropMeta(row.video_crop_meta) ?? null)
@@ -695,12 +787,49 @@ function parseClipDefaultLayoutAreaField(
   db: ReturnType<typeof getDb>,
   body: Record<string, unknown>,
   clipType: 'audio' | 'video',
+  stageCategoryId?: number,
 ): number | null | undefined {
   if (clipType !== 'video') return undefined;
   if (!('default_layout_area_id' in body)) return undefined;
   const areaId = parseOptionalLayoutAreaId(body.default_layout_area_id);
-  if (areaId != null) assertLayoutAreaExists(db, areaId);
+  if (areaId != null) {
+    assertLayoutAreaExists(db, areaId);
+    const area = getLayoutAreaById(db, areaId);
+    if (stageCategoryId != null && area?.stage_category_id !== stageCategoryId) {
+      throw new HttpError(
+        400,
+        'Layout area does not belong to the clip stage category.',
+        'layout_area_wrong_stage_category',
+      );
+    }
+  }
   return areaId;
+}
+
+function parseClipStageCategoryField(
+  db: ReturnType<typeof getDb>,
+  body: Record<string, unknown>,
+  clipType: 'audio' | 'video',
+): number | undefined {
+  if (clipType !== 'video') return undefined;
+  if (!('stage_category_id' in body)) return undefined;
+  const raw = Number(body.stage_category_id);
+  if (!Number.isInteger(raw) || raw < 1) {
+    throw new HttpError(400, 'Invalid stage category ID.', 'invalid_stage_category_id');
+  }
+  if (!getStageCategoryById(db, raw)) {
+    throw new HttpError(400, 'Stage category not found.', 'stage_category_not_found');
+  }
+  return raw;
+}
+
+function parseClipMirrorField(
+  body: Record<string, unknown>,
+  clipType: 'audio' | 'video',
+): number | undefined {
+  if (clipType !== 'video') return undefined;
+  if (!('mirror' in body)) return undefined;
+  return parseBooleanish(body.mirror) ? 1 : 0;
 }
 
 function isValidSourceUrl(value: string): boolean {

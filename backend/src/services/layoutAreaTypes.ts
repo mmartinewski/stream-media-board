@@ -3,6 +3,7 @@ export type AnchorHorizontal = 'left' | 'center' | 'right';
 
 export interface LayoutAreaDto {
   id: number;
+  stage_category_id: number;
   name: string;
   sort_order: number;
   anchor_vertical: AnchorVertical;
@@ -18,6 +19,7 @@ export interface LayoutAreaDto {
 }
 
 export interface LayoutAreaInput {
+  stage_category_id: number;
   name: string;
   sort_order?: number;
   anchor_vertical: AnchorVertical;
