@@ -442,6 +442,12 @@ export interface UpdateClipInput {
   defaultLayoutAreaId?: number | null;
   /** Undefined preserves the stored crop; null explicitly removes it. */
   videoCrop?: VideoCropRect | null;
+  /**
+   * Optional cut range relative to the staged source when editing a saved
+   * local clip. startTime/endTime remain the original source coordinates.
+   */
+  cutStartTime?: string;
+  cutEndTime?: string;
 }
 
 export async function updateClipFromUpload(
@@ -636,10 +642,14 @@ async function updateVideoClipFromUpload(
     video_crop_meta: string | null;
   },
 ): Promise<void> {
+  // Quick-edit stages the already-cut MP4: the cut happens in local clip time,
+  // while start_time/end_time keep the original source coordinates.
+  const cutStartTime = input.cutStartTime ?? input.startTime;
+  const cutEndTime = input.cutEndTime ?? input.endTime;
   const { startSec, durationSec } = validateTimesAgainstStaging(
     meta,
-    input.startTime,
-    input.endTime,
+    cutStartTime,
+    cutEndTime,
   );
 
   const tmpMp4 = join(paths.mediaVideo, `tmp_put_${input.processId}.mp4`);

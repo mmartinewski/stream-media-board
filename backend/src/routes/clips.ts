@@ -370,6 +370,8 @@ export function clipsRouter(): Router {
           const videoOrientation = parseVideoOrientationField(body, clipType);
           const defaultLayoutAreaId = parseClipDefaultLayoutAreaField(db, body, clipType);
           const videoCropField = clipType === 'video' ? readVideoCropField(body) : null;
+          const cutStartTime = clipType === 'video' ? field(body, 'cut_start_time') : '';
+          const cutEndTime = clipType === 'video' ? field(body, 'cut_end_time') : '';
           const file = req.file;
 
           if (!title) {
@@ -405,6 +407,8 @@ export function clipsRouter(): Router {
             defaultLayoutAreaId,
             // Missing field preserves the stored crop (older clients stay safe).
             videoCrop: videoCropField?.provided ? videoCropField.value : undefined,
+            cutStartTime: cutStartTime || undefined,
+            cutEndTime: cutEndTime || undefined,
           });
           res.json({ id, message: 'Clip updated.' });
         } catch (err) {

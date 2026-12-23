@@ -752,6 +752,12 @@ export default function ClipFormPage({ mode }: Props) {
   const [videoFps, setVideoFps] = useState<number | null>(null);
   const [videoFrameCount, setVideoFrameCount] = useState<number | null>(null);
   const [videoCrop, setVideoCrop] = useState<VideoCropRect | null>(null);
+  const [videoQuickEditLocal, setVideoQuickEditLocal] = useState(false);
+  const savedVideoSourceRef = useRef<{
+    startTime: string;
+    endTime: string;
+    youtubeUrl: string | null;
+  } | null>(null);
   const [audioPlayheadSec, setAudioPlayheadSec] = useState<number | null>(null);
   const [videoOrientation, setVideoOrientation] = useState<VideoOrientation>('landscape');
   const [videoDimensions, setVideoDimensions] = useState<{ width: number; height: number } | null>(
@@ -873,7 +879,7 @@ export default function ClipFormPage({ mode }: Props) {
       setStartTime('00:00:00.000');
       setEndTime(secondsToTimeString(endSec));
     }
-    if (kind === 'video' && pf.suggested_orientation) {
+    if (kind === 'video' && pf.suggested_orientation && !options?.preserveTimes) {
       setVideoOrientation(pf.suggested_orientation);
     }
     if (kind === 'video' && pf.video_width && pf.video_height) {
@@ -883,6 +889,7 @@ export default function ClipFormPage({ mode }: Props) {
     // restores the saved crop separately from the clip detail.
     if (kind === 'video' && !options?.preserveTimes) {
       setVideoCrop(null);
+      setVideoQuickEditLocal(false);
     }
   }, []);
 
@@ -894,6 +901,8 @@ export default function ClipFormPage({ mode }: Props) {
     setVideoFps(null);
     setVideoFrameCount(null);
     setVideoCrop(null);
+    setVideoQuickEditLocal(false);
+    savedVideoSourceRef.current = null;
     setSuggestedThumbnailUrl('');
     setSourceReference('');
   };
@@ -948,6 +957,13 @@ export default function ClipFormPage({ mode }: Props) {
         setTags(parseTags(c.tags ?? ''));
         setIsFavorite(c.is_favorite === 1);
         const isVideoClip = c.clip_type === 'video';
+        savedVideoSourceRef.current = isVideoClip
+          ? {
+              startTime: c.start_time,
+              endTime: c.end_time,
+              youtubeUrl: isValidYoutubeUrl(c.youtube_url) ? c.youtube_url : null,
+            }
+          : null;
         setVolume(isVideoClip ? Math.min(100, c.volume) : c.volume);
         setSourceReference(c.youtube_url);
         setEditorKind(isVideoClip ? 'video' : 'audio');
@@ -985,10 +1001,10 @@ export default function ClipFormPage({ mode }: Props) {
         setThumbPreviewSrc(c.thumbnail_original_url);
         setCrop(null);
         setVideoCrop(isVideoClip ? normalizeVideoCrop(c.video_crop) : null);
+        // Video edits open immediately from the saved local MP4. Downloading the
+        // original YouTube source is an explicit action in the editor.
         const pf = isVideoClip
-          ? isValidYoutubeUrl(c.youtube_url)
-            ? await api.prefetchYoutubeVideo(c.youtube_url)
-            : await api.stageClipVideo(clipId)
+          ? await api.stageClipVideo(clipId)
           : isValidYoutubeUrl(c.youtube_url)
             ? await api.prefetchYoutube(c.youtube_url)
             : await api.stageClipAudio(clipId);
@@ -998,9 +1014,10 @@ export default function ClipFormPage({ mode }: Props) {
           preserveTimes: true,
           mediaKind: isVideoClip ? 'video' : 'audio',
         });
+        if (isVideoClip) setVideoQuickEditLocal(true);
         const clamped = clampTrimTimesToDuration(
-          c.start_time,
-          c.end_time,
+          isVideoClip ? '00:00:00.000' : c.start_time,
+          isVideoClip ? secondsToTimeString(pf.duration_seconds) : c.end_time,
           pf.duration_seconds,
         );
         setStartTime(clamped.startTime);
@@ -1200,13 +1217,51 @@ export default function ClipFormPage({ mode }: Props) {
     [pendingServerCrop],
   );
 
+  const loadSavedYoutubeOriginal = async () => {
+    const saved = savedVideoSourceRef.current;
+    if (!saved?.youtubeUrl) return;
+    setPrefetching(true);
+    setError(null);
+    try {
+      const source = saved.youtubeUrl;
+      const pf = await api.prefetchYoutubeVideo(source);
+      applyPrefetchResult(pf, {
+        sourceReference: source,
+        mediaKind: 'video',
+        preserveTimes: true,
+      });
+      const clamped = clampTrimTimesToDuration(
+        saved.startTime,
+        saved.endTime,
+        pf.duration_seconds,
+      );
+      setStartTime(clamped.startTime);
+      setEndTime(clamped.endTime);
+      setVideoQuickEditLocal(false);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setPrefetching(false);
+    }
+  };
+
   const handleLoadVideo = async () => {
     if (!canPrefetchVideo) return;
+    const source = youtubeUrl.trim();
+    const saved = savedVideoSourceRef.current;
+    if (
+      videoSourceType === 'youtube' &&
+      mode === 'edit' &&
+      videoQuickEditLocal &&
+      saved?.youtubeUrl === source
+    ) {
+      await loadSavedYoutubeOriginal();
+      return;
+    }
     setPrefetching(true);
     setError(null);
     try {
       if (videoSourceType === 'youtube') {
-        const source = youtubeUrl.trim();
         const pf = await api.prefetchYoutubeVideo(source);
         applyPrefetchResult(pf, { sourceReference: source, mediaKind: 'video' });
       } else if (
@@ -1219,7 +1274,11 @@ export default function ClipFormPage({ mode }: Props) {
         applyPrefetchResult(pf, {
           sourceReference: `existing-clip://${title.trim() || 'clip'}`,
           mediaKind: 'video',
+          preserveTimes: true,
         });
+        setVideoQuickEditLocal(true);
+        setStartTime('00:00:00.000');
+        setEndTime(secondsToTimeString(pf.duration_seconds));
       } else if (localVideoFile) {
         const pf = await api.prefetchVideoFile(localVideoFile);
         applyPrefetchResult(pf, {
@@ -1436,9 +1495,25 @@ export default function ClipFormPage({ mode }: Props) {
 
   const buildFormData = (): FormData => {
     const fd = new FormData();
+    let submitStart = startTime.trim();
+    let submitEnd = endTime.trim();
+    const quickLocalVideo = editorKind === 'video' && mode === 'edit' && videoQuickEditLocal;
+    if (quickLocalVideo) {
+      const saved = savedVideoSourceRef.current;
+      const offsetSec =
+        saved && isValidTimeString(saved.startTime) ? timeStringToSeconds(saved.startTime) : 0;
+      if (isValidTimeString(startTime) && isValidTimeString(endTime)) {
+        // The local timeline is relative to the saved MP4; keep background
+        // metadata in original source coordinates while cutting local time.
+        submitStart = secondsToTimeString(offsetSec + timeStringToSeconds(startTime));
+        submitEnd = secondsToTimeString(offsetSec + timeStringToSeconds(endTime));
+        fd.append('cut_start_time', startTime.trim());
+        fd.append('cut_end_time', endTime.trim());
+      }
+    }
     fd.append('youtube_url', sourceReference.trim());
-    fd.append('start_time', startTime.trim());
-    fd.append('end_time', endTime.trim());
+    fd.append('start_time', submitStart);
+    fd.append('end_time', submitEnd);
     fd.append('title', title.trim());
     fd.append('categories', categories.join(', '));
     fd.append('tags', tags.join(', '));
@@ -1772,13 +1847,34 @@ export default function ClipFormPage({ mode }: Props) {
           {audioSourceType === 'mp3-url' && !validMp3Url && mp3Url.length > 0 && (
             <p className="mt-2 text-sm text-red-300">Invalid MP3 URL.</p>
           )}
-          {mode === 'edit' && (
+          {mode === 'edit' && editorKind === 'video' ? (
+            <div className="mt-2 rounded-md border border-surface bg-bg/60 p-3">
+              <p className="text-xs text-text-muted">
+                {videoQuickEditLocal
+                  ? 'Editing the saved clip locally. The timeline is limited to the saved video.'
+                  : 'Editing the original video from YouTube. The timeline covers the full source.'}
+              </p>
+              {videoQuickEditLocal && savedVideoSourceRef.current?.youtubeUrl ? (
+                <div className="mt-2 flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={prefetching}
+                    onClick={() => void loadSavedYoutubeOriginal()}
+                    className="rounded-md border border-surface bg-bg px-3 py-1.5 text-sm font-medium hover:border-accent disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    {prefetching ? 'Downloading original...' : 'Load original from YouTube'}
+                  </button>
+                  <span className="text-xs text-text-muted">
+                    Use this only to extend the selection beyond the saved clip.
+                  </span>
+                </div>
+              ) : null}
+            </div>
+          ) : mode === 'edit' ? (
             <p className="mt-2 text-xs text-text-muted">
-              {editorKind === 'video'
-                ? 'The saved video is reloaded automatically so the trim can be updated.'
-                : 'The saved audio is reloaded automatically so the trim can be updated.'}
+              The saved audio is reloaded automatically so the trim can be updated.
             </p>
-          )}
+          ) : null}
           {((editorKind === 'video' && videoSourceType === 'youtube') ||
             (editorKind === 'audio' && audioSourceType === 'youtube')) && (
             <div
