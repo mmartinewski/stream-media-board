@@ -14,7 +14,11 @@ import {
   normalizeYoutubeUrl,
   YoutubeDownloadError,
 } from '../services/youtube.js';
-import { probeDurationSeconds, probeVideoDimensions } from '../services/ffprobe.js';
+import {
+  probeDurationSeconds,
+  probeVideoDimensions,
+  probeVideoFrameInfo,
+} from '../services/ffprobe.js';
 import {
   deriveVideoOrientation,
 } from '../services/videoOrientation.js';
@@ -346,6 +350,8 @@ async function stageVideoFile(paths: AppPaths, options: StageVideoOptions) {
 
   let videoWidth: number | undefined;
   let videoHeight: number | undefined;
+  let videoFps: number | undefined;
+  let videoFrameCount: number | undefined;
   let suggestedOrientation: ReturnType<typeof deriveVideoOrientation> | undefined;
   try {
     const dims = await probeVideoDimensions(paths.ffprobeExe, options.videoPath);
@@ -354,6 +360,13 @@ async function stageVideoFile(paths: AppPaths, options: StageVideoOptions) {
     suggestedOrientation = deriveVideoOrientation(dims.width, dims.height);
   } catch {
     /* optional for staging */
+  }
+  try {
+    const frameInfo = await probeVideoFrameInfo(paths.ffprobeExe, options.videoPath);
+    videoFps = frameInfo?.frameRate;
+    videoFrameCount = frameInfo?.frameCount ?? undefined;
+  } catch {
+    /* optional for staging; the editor falls back to duration x 30 fps */
   }
 
   const meta: StagingMeta = {
@@ -379,6 +392,8 @@ async function stageVideoFile(paths: AppPaths, options: StageVideoOptions) {
     media_kind: 'video' as const,
     video_width: videoWidth,
     video_height: videoHeight,
+    video_fps: videoFps,
+    video_frame_count: videoFrameCount,
     suggested_orientation: suggestedOrientation,
   };
 }

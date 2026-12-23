@@ -4,7 +4,7 @@ import { api, type LayoutAreaDto, type PrefetchResponse } from '../lib/api';
 import { getBrowserOverlayUrl } from '../lib/overlay';
 import type { VideoOrientation } from '../lib/api';
 import { normalizeVideoOrientation, videoOrientationLabel, type BrowserSourceMode } from '../lib/videoOrientation';
-import VideoRangeTrimmer, { type VideoRangeTrimmerHandle } from '../components/VideoRangeTrimmer';
+import VideoClipEditor, { type VideoClipEditorHandle } from '../components/VideoClipEditor';
 import { isValidYoutubeUrl } from '../lib/youtube';
 import { isValidTimeString, secondsToTimeString, timeStringToSeconds } from '../lib/time';
 import { bindDocumentPointerDrag } from '../lib/documentPointerDrag';
@@ -740,11 +740,11 @@ export default function ClipFormPage({ mode }: Props) {
   const params = useParams();
   const clipId = mode === 'edit' ? Number(params.id) : NaN;
   const previewAudioRef = useRef<HTMLAudioElement>(null);
-  const videoTrimmerRef = useRef<VideoRangeTrimmerHandle>(null);
+  const videoClipEditorRef = useRef<VideoClipEditorHandle>(null);
   const loopTrimPreviewTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const previewSessionActiveRef = useRef(false);
-  const [videoPreviewNonce, setVideoPreviewNonce] = useState(0);
-  const [videoPreviewCutUrl, setVideoPreviewCutUrl] = useState<string | null>(null);
+  const [videoFps, setVideoFps] = useState<number | null>(null);
+  const [videoFrameCount, setVideoFrameCount] = useState<number | null>(null);
   const [audioPlayheadSec, setAudioPlayheadSec] = useState<number | null>(null);
   const [videoOrientation, setVideoOrientation] = useState<VideoOrientation>('landscape');
   const [videoDimensions, setVideoDimensions] = useState<{ width: number; height: number } | null>(
@@ -854,6 +854,8 @@ export default function ClipFormPage({ mode }: Props) {
     setDurationSeconds(pf.duration_seconds);
     setAudioUrl(kind === 'audio' ? pf.audio_url : '');
     setVideoUrl(kind === 'video' ? (pf.video_url ?? '') : '');
+    setVideoFps(kind === 'video' ? (pf.video_fps ?? null) : null);
+    setVideoFrameCount(kind === 'video' ? (pf.video_frame_count ?? null) : null);
     setSuggestedThumbnailUrl(pf.thumbnail_url);
     if (options?.sourceReference) setSourceReference(options.sourceReference);
     if (options?.updateTitle !== false && pf.title?.trim()) {
@@ -877,6 +879,8 @@ export default function ClipFormPage({ mode }: Props) {
     setDurationSeconds(null);
     setAudioUrl('');
     setVideoUrl('');
+    setVideoFps(null);
+    setVideoFrameCount(null);
     setSuggestedThumbnailUrl('');
     setSourceReference('');
   };
@@ -892,16 +896,6 @@ export default function ClipFormPage({ mode }: Props) {
     }
     setPreviewing(false);
     setAudioPlayheadSec(null);
-  }, []);
-
-  const stopVideoPreview = useCallback(() => {
-    previewSessionActiveRef.current = false;
-    setPreviewing(false);
-  }, []);
-
-  const pauseVideoPreview = useCallback(() => {
-    setVideoPreviewCutUrl(null);
-    setPreviewing(false);
   }, []);
 
   useEffect(() => {
@@ -1023,8 +1017,7 @@ export default function ClipFormPage({ mode }: Props) {
 
   useEffect(() => {
     stopClientPreview();
-    stopVideoPreview();
-  }, [audioUrl, videoUrl, stopClientPreview, stopVideoPreview]);
+  }, [audioUrl, videoUrl, stopClientPreview]);
 
   useEffect(() => {
     const audio = previewAudioRef.current;
@@ -1287,34 +1280,16 @@ export default function ClipFormPage({ mode }: Props) {
     volume,
   ]);
 
-  const startVideoSegmentPreview = useCallback(() => {
-    if (!processId || !videoUrl || !timesOk || !clipLenOk || !durationOk) return;
-    previewSessionActiveRef.current = true;
-    setPreviewing(true);
-    setVideoPreviewCutUrl(
-      `${api.getStagingVideoPreviewUrl({
-        process_id: processId,
-        start_time: startTime.trim(),
-        end_time: endTime.trim(),
-      })}&_=${Date.now()}`,
-    );
-    setVideoPreviewNonce((n) => n + 1);
-  }, [processId, videoUrl, timesOk, clipLenOk, durationOk, startTime, endTime]);
-
   const scheduleLoopPreviewAfterTrim = useCallback(() => {
-    if (!previewSessionActiveRef.current) return;
+    if (!previewSessionActiveRef.current || editorKind !== 'audio') return;
     if (loopTrimPreviewTimerRef.current) {
       clearTimeout(loopTrimPreviewTimerRef.current);
     }
     loopTrimPreviewTimerRef.current = setTimeout(() => {
       loopTrimPreviewTimerRef.current = null;
-      if (editorKind === 'video') {
-        startVideoSegmentPreview();
-      } else {
-        void startAudioSegmentPreview();
-      }
+      void startAudioSegmentPreview();
     }, 350);
-  }, [editorKind, startVideoSegmentPreview, startAudioSegmentPreview]);
+  }, [editorKind, startAudioSegmentPreview]);
 
   useEffect(() => {
     return () => {
@@ -1325,20 +1300,10 @@ export default function ClipFormPage({ mode }: Props) {
   }, []);
 
   const handleClientPreview = async () => {
+    if (editorKind !== 'audio') return;
     if (!processId || !timesOk || !clipLenOk || !durationOk) return;
     setError(null);
     try {
-      if (editorKind === 'video') {
-        if (!videoUrl) return;
-        if (previewing) {
-          setVideoPreviewNonce(0);
-          setVideoPreviewCutUrl(null);
-          stopVideoPreview();
-          return;
-        }
-        startVideoSegmentPreview();
-        return;
-      }
       if (!audioUrl) return;
       if (previewing) {
         stopClientPreview();
@@ -1372,11 +1337,11 @@ export default function ClipFormPage({ mode }: Props) {
   };
 
   const handleUseVideoFrame = async () => {
-    if (!videoTrimmerRef.current) return;
+    if (!videoClipEditorRef.current) return;
     setLoadingVideoFrameThumbnail(true);
     setError(null);
     try {
-      const file = await videoTrimmerRef.current.captureCurrentFrame();
+      const file = await videoClipEditorRef.current.captureCurrentFrame();
       onThumbFile(file);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -1571,7 +1536,6 @@ export default function ClipFormPage({ mode }: Props) {
                 setEditorKind(key);
                 clearLoadedMedia();
                 stopClientPreview();
-                stopVideoPreview();
               }}
               className={
                 'rounded-md px-3 py-1.5 text-sm font-medium disabled:cursor-not-allowed disabled:opacity-60 ' +
@@ -1815,24 +1779,17 @@ export default function ClipFormPage({ mode }: Props) {
         <div className="grid gap-4 rounded-md border border-surface bg-surface-soft p-4 sm:grid-cols-2">
           <audio ref={previewAudioRef} preload="none" className="hidden" />
           {editorKind === 'video' ? (
-            <VideoRangeTrimmer
-              ref={videoTrimmerRef}
+            <VideoClipEditor
+              ref={videoClipEditorRef}
               videoUrl={videoUrl}
-              previewNonce={videoPreviewNonce}
-              previewCutUrl={videoPreviewCutUrl}
+              frameRate={videoFps}
+              frameCount={videoFrameCount}
               previewVolume={volume}
               durationSeconds={durationSeconds}
               startTime={startTime}
               endTime={endTime}
               onStartChange={setStartTime}
               onEndChange={setEndTime}
-              onPreviewEnd={pauseVideoPreview}
-              onPreviewError={(message) => {
-                setVideoPreviewCutUrl(null);
-                setError(message);
-                stopVideoPreview();
-              }}
-              onLoopTrimPreview={scheduleLoopPreviewAfterTrim}
             />
           ) : (
             <WaveformTrimmer
@@ -1847,20 +1804,18 @@ export default function ClipFormPage({ mode }: Props) {
             />
           )}
           <div className="sm:col-span-2 flex flex-wrap items-center gap-3">
-            <button
-              type="button"
-              disabled={
-                !processId ||
-                !timesOk ||
-                !clipLenOk ||
-                !durationOk ||
-                (editorKind === 'video' ? !videoUrl : !audioUrl)
-              }
-              onClick={() => void handleClientPreview()}
-              className="rounded-md border border-surface bg-bg px-4 py-2 text-sm font-medium hover:border-accent disabled:cursor-not-allowed disabled:opacity-40"
-            >
-              {previewing ? 'Stop preview' : 'Preview'}
-            </button>
+            {editorKind === 'audio' ? (
+              <button
+                type="button"
+                disabled={
+                  !processId || !timesOk || !clipLenOk || !durationOk || !audioUrl
+                }
+                onClick={() => void handleClientPreview()}
+                className="rounded-md border border-surface bg-bg px-4 py-2 text-sm font-medium hover:border-accent disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                {previewing ? 'Stop preview' : 'Preview'}
+              </button>
+            ) : null}
             {timesOk && (
               <span className="text-xs text-text-muted">
                 Segment duration: {clipLen.toFixed(3)}s
@@ -1912,8 +1867,9 @@ export default function ClipFormPage({ mode }: Props) {
           </div>
           {editorKind === 'video' ? (
             <p className="sm:col-span-2 text-xs text-text-muted">
-              The player shows the start of the trim. Preview encodes the segment with FFmpeg
-              (same as save) so playback matches the cut. Saving writes the final MP4 for OBS.
+              Playback, loop, scrubbing and frame stepping run directly on the loaded video, so
+              they are immediate and never re-encode the preview. Saving still cuts the selected
+              range with FFmpeg and writes the final MP4 for OBS.
             </p>
           ) : null}
           {editorKind === 'video' ? (

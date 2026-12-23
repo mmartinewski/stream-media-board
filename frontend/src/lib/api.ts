@@ -329,6 +329,8 @@ export interface PrefetchResponse {
   media_kind?: ClipType;
   video_width?: number;
   video_height?: number;
+  video_fps?: number;
+  video_frame_count?: number;
   suggested_orientation?: VideoOrientation;
 }
 
@@ -646,17 +648,6 @@ export const api = {
       start_time: body.start_time,
       end_time: body.end_time,
       audio_normalize: body.audio_normalize === false ? '0' : '1',
-    });
-    return `/api/staging/${encodeURIComponent(body.process_id)}/preview?${params.toString()}`;
-  },
-  getStagingVideoPreviewUrl: (body: {
-    process_id: string;
-    start_time: string;
-    end_time: string;
-  }) => {
-    const params = new URLSearchParams({
-      start_time: body.start_time,
-      end_time: body.end_time,
     });
     return `/api/staging/${encodeURIComponent(body.process_id)}/preview?${params.toString()}`;
   },
