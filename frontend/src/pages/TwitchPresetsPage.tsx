@@ -45,6 +45,7 @@ export default function TwitchPresetsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const [status, setStatus] = useState<TwitchIntegrationStatus | null>(null);
   const [presets, setPresets] = useState<TwitchStreamPreset[]>([]);
+  const [search, setSearch] = useState('');
   const [contentLabels, setContentLabels] = useState<TwitchContentClassificationLabel[]>([]);
   const [lockedContentLabels, setLockedContentLabels] = useState<string[]>([]);
   const [lockedLabelsLoading, setLockedLabelsLoading] = useState(false);
@@ -472,6 +473,17 @@ export default function TwitchPresetsPage() {
   const canEdit = editingId !== null;
 
   const sortedPresets = useMemo(() => [...presets].sort(sortPresets), [presets]);
+  const filteredPresets = useMemo(() => {
+    const query = normalizeSearch(search);
+    if (!query) return sortedPresets;
+    return sortedPresets.filter((preset) => {
+      const haystack = normalizeSearch(
+        [preset.name, preset.title, preset.game_name, ...preset.tags].join('\n'),
+      );
+      return haystack.includes(query);
+    });
+  }, [sortedPresets, search]);
+  const trimmedSearch = search.trim();
 
   return (
     <div className="mx-auto max-w-6xl space-y-4">
@@ -641,8 +653,21 @@ export default function TwitchPresetsPage() {
               + Novo
             </button>
           </div>
+          <div className="relative">
+            <span className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-text-muted">
+              <SearchIcon />
+            </span>
+            <input
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Buscar presets…"
+              aria-label="Buscar presets"
+              className="w-full rounded-md border border-surface bg-bg-soft py-2 pl-8 pr-2 text-sm outline-none focus:border-accent"
+            />
+          </div>
           <ul className="space-y-1">
-            {sortedPresets.map((preset) => (
+            {filteredPresets.map((preset) => (
               <li key={preset.id}>
                 <div
                   className={
@@ -694,6 +719,10 @@ export default function TwitchPresetsPage() {
             {sortedPresets.length === 0 ? (
               <p className="px-2 py-4 text-center text-sm text-text-muted">
                 Nenhum preset ainda.
+              </p>
+            ) : filteredPresets.length === 0 ? (
+              <p className="px-2 py-4 text-center text-sm text-text-muted">
+                Nenhum preset corresponde a &quot;{trimmedSearch}&quot;.
               </p>
             ) : null}
           </ul>
@@ -969,9 +998,30 @@ export default function TwitchPresetsPage() {
   );
 }
 
+function normalizeSearch(value: string): string {
+  return value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+}
+
 function sortPresets(a: TwitchStreamPreset, b: TwitchStreamPreset): number {
   if (a.sort_order !== b.sort_order) return a.sort_order - b.sort_order;
   return a.name.localeCompare(b.name, undefined, { sensitivity: 'base' });
+}
+
+function SearchIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path
+        d="M10.5 18a7.5 7.5 0 1 1 0-15 7.5 7.5 0 0 1 0 15Z"
+        stroke="currentColor"
+        strokeWidth="2"
+      />
+      <path d="M16.5 16.5 21 21" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+    </svg>
+  );
 }
 
 function EditIcon({ className }: { className?: string }) {
