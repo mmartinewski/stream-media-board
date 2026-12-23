@@ -21,6 +21,7 @@ import {
   type StagingMeta,
 } from './stagingRegistry.js';
 import { generateSquareThumbnail, parseCropMeta } from './thumbnail.js';
+import { serializeVideoCrop, type VideoCropRect } from './videoCrop.js';
 import { isValidTimeString, timeStringToSeconds } from './timeFormat.js';
 import {
   assertStoredPathUnderDir,
@@ -51,6 +52,8 @@ export interface NewClipInput {
   clipType: ClipType;
   videoOrientation?: string;
   defaultLayoutAreaId?: number | null;
+  /** Display-area crop for video clips. Null/undefined means full frame. */
+  videoCrop?: VideoCropRect | null;
 }
 
 function assertPathUnderDir(dir: string, filePath: string): void {
@@ -292,9 +295,9 @@ async function createVideoClipFromUpload(
           `INSERT INTO clips (
             title, youtube_url, start_time, end_time, category_id, tags,
             thumbnail_original_path, thumbnail_cropped_path, thumbnail_crop_meta,
-            audio_path, clip_type, video_path, default_layout_area_id,
+            audio_path, clip_type, video_path, default_layout_area_id, video_crop_meta,
             volume, audio_normalize, audio_fade, is_favorite
-          ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+          ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
         )
         .run(
           input.title.trim(),
@@ -310,6 +313,7 @@ async function createVideoClipFromUpload(
           'video',
           tmpMp4,
           input.defaultLayoutAreaId ?? null,
+          serializeVideoCrop(input.videoCrop ?? null),
           clampVolume(input.volume),
           0,
           0,
@@ -436,6 +440,8 @@ export interface UpdateClipInput {
   clipType: ClipType;
   videoOrientation?: string;
   defaultLayoutAreaId?: number | null;
+  /** Undefined preserves the stored crop; null explicitly removes it. */
+  videoCrop?: VideoCropRect | null;
 }
 
 export async function updateClipFromUpload(
@@ -454,6 +460,7 @@ export async function updateClipFromUpload(
         audio_path: string;
         video_path: string | null;
         default_layout_area_id: number | null;
+        video_crop_meta: string | null;
       }
     | undefined;
   if (!row) {
@@ -480,6 +487,7 @@ export async function updateClipFromUpload(
       thumbnail_crop_meta: row.thumbnail_crop_meta,
       video_path: existingVideo,
       default_layout_area_id: row.default_layout_area_id,
+      video_crop_meta: row.video_crop_meta,
     });
     return;
   }
@@ -625,6 +633,7 @@ async function updateVideoClipFromUpload(
     thumbnail_crop_meta: string | null;
     video_path: string | null;
     default_layout_area_id: number | null;
+    video_crop_meta: string | null;
   },
 ): Promise<void> {
   const { startSec, durationSec } = validateTimesAgainstStaging(
@@ -726,12 +735,17 @@ async function updateVideoClipFromUpload(
     input.defaultLayoutAreaId !== undefined
       ? input.defaultLayoutAreaId
       : row.default_layout_area_id;
+  const videoCropMeta =
+    input.videoCrop === undefined
+      ? row.video_crop_meta
+      : serializeVideoCrop(input.videoCrop);
   db.prepare(
     `UPDATE clips SET
       title = ?, youtube_url = ?, start_time = ?, end_time = ?,
       tags = ?,
       thumbnail_original_path = ?, thumbnail_cropped_path = ?, thumbnail_crop_meta = ?,
-      video_path = ?, default_layout_area_id = ?, volume = ?, audio_normalize = ?, audio_fade = ?, is_favorite = ?
+      video_path = ?, default_layout_area_id = ?, video_crop_meta = ?,
+      volume = ?, audio_normalize = ?, audio_fade = ?, is_favorite = ?
     WHERE id = ?`,
   ).run(
     input.title.trim(),
@@ -744,6 +758,7 @@ async function updateVideoClipFromUpload(
     cropMetaOut || null,
     toStoredMediaPath(paths, finalMp4),
     defaultLayoutAreaId,
+    videoCropMeta,
     clampVolume(input.volume),
     0,
     0,

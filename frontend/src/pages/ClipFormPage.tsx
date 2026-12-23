@@ -3,7 +3,13 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { api, type LayoutAreaDto, type PrefetchResponse } from '../lib/api';
 import { getBrowserOverlayUrl } from '../lib/overlay';
 import type { VideoOrientation } from '../lib/api';
-import { normalizeVideoOrientation, videoOrientationLabel, type BrowserSourceMode } from '../lib/videoOrientation';
+import {
+  deriveVideoOrientation,
+  normalizeVideoOrientation,
+  videoOrientationLabel,
+  type BrowserSourceMode,
+} from '../lib/videoOrientation';
+import { normalizeVideoCrop, type VideoCropRect } from '../lib/videoCrop';
 import VideoClipEditor, { type VideoClipEditorHandle } from '../components/VideoClipEditor';
 import { isValidYoutubeUrl } from '../lib/youtube';
 import { isValidTimeString, secondsToTimeString, timeStringToSeconds } from '../lib/time';
@@ -745,6 +751,7 @@ export default function ClipFormPage({ mode }: Props) {
   const previewSessionActiveRef = useRef(false);
   const [videoFps, setVideoFps] = useState<number | null>(null);
   const [videoFrameCount, setVideoFrameCount] = useState<number | null>(null);
+  const [videoCrop, setVideoCrop] = useState<VideoCropRect | null>(null);
   const [audioPlayheadSec, setAudioPlayheadSec] = useState<number | null>(null);
   const [videoOrientation, setVideoOrientation] = useState<VideoOrientation>('landscape');
   const [videoDimensions, setVideoDimensions] = useState<{ width: number; height: number } | null>(
@@ -872,6 +879,11 @@ export default function ClipFormPage({ mode }: Props) {
     if (kind === 'video' && pf.video_width && pf.video_height) {
       setVideoDimensions({ width: pf.video_width, height: pf.video_height });
     }
+    // A newly loaded source starts uncropped. Edit mode passes preserveTimes and
+    // restores the saved crop separately from the clip detail.
+    if (kind === 'video' && !options?.preserveTimes) {
+      setVideoCrop(null);
+    }
   }, []);
 
   const clearLoadedMedia = () => {
@@ -881,6 +893,7 @@ export default function ClipFormPage({ mode }: Props) {
     setVideoUrl('');
     setVideoFps(null);
     setVideoFrameCount(null);
+    setVideoCrop(null);
     setSuggestedThumbnailUrl('');
     setSourceReference('');
   };
@@ -971,6 +984,7 @@ export default function ClipFormPage({ mode }: Props) {
         setThumbFile(null);
         setThumbPreviewSrc(c.thumbnail_original_url);
         setCrop(null);
+        setVideoCrop(isVideoClip ? normalizeVideoCrop(c.video_crop) : null);
         const pf = isVideoClip
           ? isValidYoutubeUrl(c.youtube_url)
             ? await api.prefetchYoutubeVideo(c.youtube_url)
@@ -1336,6 +1350,37 @@ export default function ClipFormPage({ mode }: Props) {
     }
   };
 
+  const handleVideoCropChange = useCallback(
+    (nextCrop: VideoCropRect | null) => {
+      const normalized = normalizeVideoCrop(nextCrop);
+      const unchanged =
+        videoCrop == null && normalized == null
+          ? true
+          : videoCrop != null &&
+            normalized != null &&
+            Math.abs(videoCrop.x - normalized.x) < 0.000001 &&
+            Math.abs(videoCrop.y - normalized.y) < 0.000001 &&
+            Math.abs(videoCrop.width - normalized.width) < 0.000001 &&
+            Math.abs(videoCrop.height - normalized.height) < 0.000001;
+      if (unchanged) return;
+      const hadCrop = videoCrop != null;
+      setVideoCrop(normalized);
+      if (!videoDimensions) return;
+      if (normalized) {
+        const visible = {
+          width: videoDimensions.width * normalized.width,
+          height: videoDimensions.height * normalized.height,
+        };
+        setVideoOrientation(deriveVideoOrientation(visible.width, visible.height));
+      } else if (hadCrop) {
+        setVideoOrientation(
+          deriveVideoOrientation(videoDimensions.width, videoDimensions.height),
+        );
+      }
+    },
+    [videoCrop, videoDimensions],
+  );
+
   const handleUseVideoFrame = async () => {
     if (!videoClipEditorRef.current) return;
     setLoadingVideoFrameThumbnail(true);
@@ -1411,6 +1456,11 @@ export default function ClipFormPage({ mode }: Props) {
     }
     if (crop) {
       fd.append('thumbnail_crop_meta', JSON.stringify(crop));
+    }
+    if (editorKind === 'video') {
+      // Always send the field from this UI: JSON applies a crop, empty clears it.
+      // Older clients omit it, and the backend then preserves the stored crop.
+      fd.append('video_crop_meta', videoCrop ? JSON.stringify(videoCrop) : '');
     }
     if (thumbFile) {
       fd.append('thumbnail', thumbFile);
@@ -1784,6 +1834,8 @@ export default function ClipFormPage({ mode }: Props) {
               videoUrl={videoUrl}
               frameRate={videoFps}
               frameCount={videoFrameCount}
+              videoCrop={videoCrop}
+              onVideoCropChange={handleVideoCropChange}
               previewVolume={volume}
               durationSeconds={durationSeconds}
               startTime={startTime}

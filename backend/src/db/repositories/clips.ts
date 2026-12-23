@@ -18,6 +18,7 @@ export interface ClipRow {
   video_height: number | null;
   video_orientation: string | null;
   default_layout_area_id: number | null;
+  video_crop_meta: string | null;
   volume: number;
   audio_normalize: number;
   audio_fade: number;

@@ -8,6 +8,7 @@ import {
 
 import type { LayoutAreaDto } from './layoutAreaTypes.js';
 import type { TodoListOverlayDto } from './todoListTypes.js';
+import type { VideoCropRect } from './videoCrop.js';
 
 export interface BrowserSourcePlayEvent {
   type: 'play';
@@ -19,6 +20,8 @@ export interface BrowserSourcePlayEvent {
   height?: number;
   orientation?: VideoOrientation;
   layoutArea?: LayoutAreaDto;
+  /** Optional display-area crop; omitted for uncropped clips and non-video events. */
+  videoCrop?: VideoCropRect;
   displayDurationSec?: number;
   minimumDisplaySec?: number;
 }

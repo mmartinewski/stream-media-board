@@ -74,6 +74,9 @@ export function migrate(db: BetterDatabase, paths: AppPaths): number {
   ensureColumn(db, 'clips', 'video_height', 'INTEGER');
   ensureColumn(db, 'clips', 'video_orientation', 'TEXT');
   ensureColumn(db, 'clips', 'default_layout_area_id', 'INTEGER');
+  // Nullable on purpose: existing clips (and clips saved by older versions)
+  // keep NULL and are displayed without any display-area crop.
+  ensureColumn(db, 'clips', 'video_crop_meta', 'TEXT');
   db.prepare(
     `UPDATE clips SET video_orientation = 'landscape' WHERE video_orientation = 'square'`,
   ).run();

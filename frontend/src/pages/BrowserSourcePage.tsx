@@ -5,6 +5,12 @@ import { getBrowserSourceEventsUrl } from '../lib/overlay';
 import { parseBrowserSourceMode } from '../lib/videoOrientation';
 import { effectiveVolumeToElement } from '../lib/volume';
 import { computeVideoSlotLayout, type LayoutAreaDto, type VideoSlotLayout } from '../lib/layoutSlot';
+import {
+  computeCroppedVideoStyles,
+  effectiveVideoDimensions,
+  normalizeVideoCrop,
+  type CroppedVideoStyles,
+} from '../lib/videoCrop';
 import { waitForVideoElementReady } from '../lib/mediaPreload';
 import { runBrowserSourceFadeIn, waitForNextPaint, handoffBrowserSourceFadeInToCssVisible, releaseBrowserSourceFadeInHandoff } from '../lib/browserSourceFadeIn';
 import TodoOverlayLayer from '../components/TodoOverlayLayer';
@@ -26,6 +32,7 @@ interface BrowserSourcePlayEvent {
   height?: number;
   orientation?: 'landscape' | 'portrait';
   layoutArea?: LayoutAreaDto;
+  videoCrop?: { x: number; y: number; width: number; height: number };
   displayDurationSec?: number;
   minimumDisplaySec?: number;
 }
@@ -137,6 +144,47 @@ function resolveMinimumDisplayLoop(
   return naturalSec < minSec;
 }
 
+function resolveVideoCropStyles(
+  event: BrowserSourcePlayEvent,
+  fullWidth: number,
+  fullHeight: number,
+  layout: VideoSlotLayout | null,
+): CroppedVideoStyles | null {
+  if (event.mediaKind !== 'video') return null;
+  const crop = normalizeVideoCrop(event.videoCrop);
+  if (!crop || fullWidth <= 0 || fullHeight <= 0) return null;
+
+  if (layout) {
+    if (event.layoutArea?.is_fullscreen === 1) {
+      return computeCroppedVideoStyles({
+        naturalWidth: fullWidth,
+        naturalHeight: fullHeight,
+        crop,
+        containerWidth: window.innerWidth,
+        containerHeight: window.innerHeight,
+        fit: 'cover',
+      });
+    }
+    return computeCroppedVideoStyles({
+      naturalWidth: fullWidth,
+      naturalHeight: fullHeight,
+      crop,
+      containerWidth: layout.slotWidth,
+      containerHeight: layout.slotHeight,
+      fit: 'fill',
+    });
+  }
+
+  return computeCroppedVideoStyles({
+    naturalWidth: fullWidth,
+    naturalHeight: fullHeight,
+    crop,
+    containerWidth: window.innerWidth,
+    containerHeight: window.innerHeight,
+    fit: 'cover',
+  });
+}
+
 function commitVideoSlotLayout(
   mode: ReturnType<typeof parseBrowserSourceMode>,
   event: BrowserSourcePlayEvent,
@@ -145,25 +193,34 @@ function commitVideoSlotLayout(
   naturalHeight: number,
   setSlotMediaUrl: (url: string | null) => void,
   setVideoSlotLayout: (layout: VideoSlotLayout | null) => void,
+  setVideoCropStyles: (styles: CroppedVideoStyles | null) => void,
 ): void {
+  const fullDims = resolveSlotMediaDimensions(mediaUrl, event, naturalWidth, naturalHeight);
   if (mode === 'stage' && event.layoutArea) {
-    const dims = resolveSlotMediaDimensions(mediaUrl, event, naturalWidth, naturalHeight);
+    const crop = event.mediaKind === 'video' ? normalizeVideoCrop(event.videoCrop) : null;
+    const layoutDims = crop
+      ? effectiveVideoDimensions(fullDims.width, fullDims.height, crop)
+      : fullDims;
     const layout = computeVideoSlotLayout(
       window.innerWidth,
       window.innerHeight,
       event.layoutArea,
-      dims.width,
-      dims.height,
+      layoutDims.width,
+      layoutDims.height,
     );
+    const cropStyles = resolveVideoCropStyles(event, fullDims.width, fullDims.height, layout);
     flushSync(() => {
       setSlotMediaUrl(mediaUrl);
       setVideoSlotLayout(layout);
+      setVideoCropStyles(cropStyles);
     });
     return;
   }
+  const cropStyles = resolveVideoCropStyles(event, fullDims.width, fullDims.height, null);
   flushSync(() => {
     setSlotMediaUrl(null);
     setVideoSlotLayout(null);
+    setVideoCropStyles(cropStyles);
   });
 }
 
@@ -171,11 +228,13 @@ function clearVideoSlotLayout(
   setSlotMediaUrl: (url: string | null) => void,
   setVideoSlotLayout: (layout: VideoSlotLayout | null) => void,
   setSlotFrameReady: (ready: boolean) => void,
+  setVideoCropStyles: (styles: CroppedVideoStyles | null) => void,
 ): void {
   flushSync(() => {
     setSlotMediaUrl(null);
     setVideoSlotLayout(null);
     setSlotFrameReady(false);
+    setVideoCropStyles(null);
   });
 }
 
@@ -204,6 +263,7 @@ export default function BrowserSourcePage() {
   const [slotFrameReady, setSlotFrameReady] = useState(false);
   const [showingImage, setShowingImage] = useState(false);
   const [videoSlotLayout, setVideoSlotLayout] = useState<VideoSlotLayout | null>(null);
+  const [videoCropStyles, setVideoCropStyles] = useState<CroppedVideoStyles | null>(null);
   const [slotMediaUrl, setSlotMediaUrl] = useState<string | null>(null);
   const [todoList, setTodoList] = useState<TodoListOverlayDto | null>(null);
   const [todoEnterList, setTodoEnterList] = useState<TodoListOverlayDto | null>(null);
@@ -326,6 +386,7 @@ export default function BrowserSourcePage() {
     clearImage();
     clearAudio();
     setVideoSlotLayout(null);
+    setVideoCropStyles(null);
     setSlotMediaUrl(null);
   }, [cancelFadeIn, clearAudio, clearFadeOutFallback, clearImage, clearImageEndTimer, clearVideo, detachEndWatch]);
 
@@ -456,6 +517,7 @@ export default function BrowserSourcePage() {
     clearImageEndTimer();
     setSlotFrameReady(false);
     setVideoSlotLayout(null);
+    setVideoCropStyles(null);
     setSlotMediaUrl(null);
     const video = videoRef.current;
     const image = imageRef.current;
@@ -532,8 +594,14 @@ export default function BrowserSourcePage() {
       setVisible(false);
       setShowingImage(false);
       useMinDisplayTimerRef.current = false;
+      setVideoCropStyles(null);
       if (mode === 'stage') {
-        clearVideoSlotLayout(setSlotMediaUrl, setVideoSlotLayout, setSlotFrameReady);
+        clearVideoSlotLayout(
+          setSlotMediaUrl,
+          setVideoSlotLayout,
+          setSlotFrameReady,
+          setVideoCropStyles,
+        );
       }
       video.volume = effectiveVolumeToElement(event.volume, event.playbackVolume);
       const resolvedUrl = resolveMediaUrl(event.mediaUrl);
@@ -558,6 +626,7 @@ export default function BrowserSourcePage() {
           video.videoHeight,
           setSlotMediaUrl,
           setVideoSlotLayout,
+          setVideoCropStyles,
         );
 
         attachFadeOutWatch(video, event.minimumDisplaySec);
@@ -595,8 +664,14 @@ export default function BrowserSourcePage() {
       cancelFadeIn();
       setVisible(false);
       setShowingImage(true);
+      setVideoCropStyles(null);
       if (mode === 'stage') {
-        clearVideoSlotLayout(setSlotMediaUrl, setVideoSlotLayout, setSlotFrameReady);
+        clearVideoSlotLayout(
+          setSlotMediaUrl,
+          setVideoSlotLayout,
+          setSlotFrameReady,
+          setVideoCropStyles,
+        );
       }
 
       const durationSec = Number(event.displayDurationSec);
@@ -617,6 +692,7 @@ export default function BrowserSourcePage() {
           image.naturalHeight,
           setSlotMediaUrl,
           setVideoSlotLayout,
+          setVideoCropStyles,
         );
 
         beginMediaFadeIn(gen);
@@ -789,25 +865,37 @@ export default function BrowserSourcePage() {
           style={{ ['--browser-source-fade-duration' as string]: `${FADE_MS}ms` }}
           onTransitionEnd={handleTransitionEnd}
         >
-          <video
-            ref={videoRef}
-            className={'browser-source-video' + (slotFrameReady ? ' is-revealed' : '')}
-            playsInline
-            preload="auto"
-            onEnded={handleVideoEnded}
-            hidden={showingImage}
-            style={
-              videoSlotLayout && slotMediaUrl
-                ? {
-                    objectFit: resolveSlotObjectFit(videoSlotLayout, slotMediaUrl),
-                    width: '100%',
-                    height: '100%',
-                  }
-                : videoSlotLayout
-                  ? { objectFit: videoSlotLayout.videoObjectFit, width: '100%', height: '100%' }
-                  : undefined
-            }
-          />
+          <div style={{ position: 'absolute', inset: 0, overflow: 'hidden' }}>
+            <div
+              style={
+                videoCropStyles
+                  ? videoCropStyles.contentStyle
+                  : { position: 'absolute', inset: 0, overflow: 'hidden' }
+              }
+            >
+              <video
+                ref={videoRef}
+                className={'browser-source-video' + (slotFrameReady ? ' is-revealed' : '')}
+                playsInline
+                preload="auto"
+                onEnded={handleVideoEnded}
+                hidden={showingImage}
+                style={
+                  videoCropStyles
+                    ? videoCropStyles.videoStyle
+                    : videoSlotLayout && slotMediaUrl
+                      ? {
+                          objectFit: resolveSlotObjectFit(videoSlotLayout, slotMediaUrl),
+                          width: '100%',
+                          height: '100%',
+                        }
+                      : videoSlotLayout
+                        ? { objectFit: videoSlotLayout.videoObjectFit, width: '100%', height: '100%' }
+                        : undefined
+                }
+              />
+            </div>
+          </div>
           <img
             ref={imageRef}
             className={'browser-source-image' + (slotFrameReady ? ' is-revealed' : '')}

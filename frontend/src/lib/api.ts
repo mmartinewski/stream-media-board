@@ -1,3 +1,5 @@
+import type { VideoCropRect } from './videoCrop';
+
 export interface HealthResponse {
   status: 'ok';
   version: string;
@@ -86,6 +88,7 @@ export interface ClipDto {
   created_at: string;
   video_orientation?: VideoOrientation | null;
   default_layout_area_id?: number | null;
+  video_crop?: VideoCropRect | null;
 }
 
 export type ClipsSection =
@@ -355,6 +358,7 @@ export interface ClipDetail {
   video_height?: number | null;
   video_orientation?: VideoOrientation | null;
   default_layout_area_id?: number | null;
+  video_crop?: VideoCropRect | null;
 }
 
 export interface CategorySuggestion {

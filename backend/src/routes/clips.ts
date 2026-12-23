@@ -32,6 +32,11 @@ import {
 } from '../db/repositories/layoutAreas.js';
 import { stageExistingAudio, stageExistingVideo } from './prefetch.js';
 import { resolveStoredMediaPath } from '../services/storedMediaPaths.js';
+import {
+  parseVideoCropMeta,
+  readVideoCropField,
+  type VideoCropRect,
+} from '../services/videoCrop.js';
 
 interface SectionFavorites {
   type: 'favorites';
@@ -64,6 +69,7 @@ interface ClipDto {
   created_at: string;
   video_orientation?: 'landscape' | 'portrait' | null;
   default_layout_area_id?: number | null;
+  video_crop?: VideoCropRect | null;
 }
 
 export function clipsRouter(): Router {
@@ -191,6 +197,7 @@ export function clipsRouter(): Router {
           const clipType = parseClipTypeField(field(body, 'clip_type'));
           const videoOrientation = parseVideoOrientationField(body, clipType);
           const defaultLayoutAreaId = parseClipDefaultLayoutAreaField(db, body, clipType);
+          const videoCropField = clipType === 'video' ? readVideoCropField(body) : null;
 
           if (!title) {
             throw new HttpError(400, 'Title is required.', 'missing_title');
@@ -223,6 +230,7 @@ export function clipsRouter(): Router {
             clipType,
             videoOrientation,
             defaultLayoutAreaId,
+            videoCrop: videoCropField?.value ?? null,
           });
           res.status(201).json({ id, message: 'Clip created.' });
         } catch (err) {
@@ -327,6 +335,10 @@ export function clipsRouter(): Router {
         video_orientation: row.video_orientation,
         default_layout_area_id:
           row.clip_type === 'video' ? row.default_layout_area_id : undefined,
+        video_crop:
+          row.clip_type === 'video'
+            ? (parseVideoCropMeta(row.video_crop_meta) ?? null)
+            : undefined,
       });
     } catch (err) {
       next(err);
@@ -357,6 +369,7 @@ export function clipsRouter(): Router {
           const clipType = parseClipTypeField(field(body, 'clip_type'));
           const videoOrientation = parseVideoOrientationField(body, clipType);
           const defaultLayoutAreaId = parseClipDefaultLayoutAreaField(db, body, clipType);
+          const videoCropField = clipType === 'video' ? readVideoCropField(body) : null;
           const file = req.file;
 
           if (!title) {
@@ -390,6 +403,8 @@ export function clipsRouter(): Router {
             clipType,
             videoOrientation,
             defaultLayoutAreaId,
+            // Missing field preserves the stored crop (older clients stay safe).
+            videoCrop: videoCropField?.provided ? videoCropField.value : undefined,
           });
           res.json({ id, message: 'Clip updated.' });
         } catch (err) {
@@ -569,6 +584,10 @@ function toClipDto(
         : undefined,
     default_layout_area_id:
       row.clip_type === 'video' ? row.default_layout_area_id : undefined,
+    video_crop:
+      row.clip_type === 'video'
+        ? (parseVideoCropMeta(row.video_crop_meta) ?? null)
+        : undefined,
   };
 }
 

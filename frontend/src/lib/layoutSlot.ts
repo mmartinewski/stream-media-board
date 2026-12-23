@@ -21,6 +21,8 @@ export interface LayoutAreaDto {
 export interface VideoSlotLayout {
   slotStyle: CSSProperties;
   videoObjectFit: 'fill' | 'cover';
+  slotWidth: number;
+  slotHeight: number;
 }
 
 /** Sample aspects used in the layout areas editor preview. */
@@ -61,6 +63,8 @@ export function computeVideoSlotLayout(
     return {
       slotStyle: { position: 'absolute', inset: 0 },
       videoObjectFit: 'cover',
+      slotWidth: Math.max(0, stageW),
+      slotHeight: Math.max(0, stageH),
     };
   }
 
@@ -68,6 +72,8 @@ export function computeVideoSlotLayout(
     return {
       slotStyle: { position: 'absolute', inset: 0 },
       videoObjectFit: 'cover',
+      slotWidth: stageW,
+      slotHeight: stageH,
     };
   }
 
@@ -98,40 +104,46 @@ export function computeVideoSlotLayout(
 
   const { anchor_vertical: v, anchor_horizontal: h } = area;
 
+  const size = { slotWidth: slotW, slotHeight: slotH };
+
   if (v === 'top' && h === 'left') {
-    return { slotStyle: { ...base, top: mt, left: ml }, videoObjectFit: 'fill' };
+    return { slotStyle: { ...base, top: mt, left: ml }, videoObjectFit: 'fill', ...size };
   }
   if (v === 'top' && h === 'right') {
-    return { slotStyle: { ...base, top: mt, right: mr }, videoObjectFit: 'fill' };
+    return { slotStyle: { ...base, top: mt, right: mr }, videoObjectFit: 'fill', ...size };
   }
   if (v === 'top' && h === 'center') {
     return {
       slotStyle: { ...base, top: mt, left: '50%', transform: 'translateX(-50%)' },
       videoObjectFit: 'fill',
+      ...size,
     };
   }
   if (v === 'bottom' && h === 'left') {
-    return { slotStyle: { ...base, bottom: mb, left: ml }, videoObjectFit: 'fill' };
+    return { slotStyle: { ...base, bottom: mb, left: ml }, videoObjectFit: 'fill', ...size };
   }
   if (v === 'bottom' && h === 'right') {
-    return { slotStyle: { ...base, bottom: mb, right: mr }, videoObjectFit: 'fill' };
+    return { slotStyle: { ...base, bottom: mb, right: mr }, videoObjectFit: 'fill', ...size };
   }
   if (v === 'bottom' && h === 'center') {
     return {
       slotStyle: { ...base, bottom: mb, left: '50%', transform: 'translateX(-50%)' },
       videoObjectFit: 'fill',
+      ...size,
     };
   }
   if (v === 'middle' && h === 'left') {
     return {
       slotStyle: { ...base, top: '50%', left: ml, transform: 'translateY(-50%)' },
       videoObjectFit: 'fill',
+      ...size,
     };
   }
   if (v === 'middle' && h === 'right') {
     return {
       slotStyle: { ...base, top: '50%', right: mr, transform: 'translateY(-50%)' },
       videoObjectFit: 'fill',
+      ...size,
     };
   }
 
@@ -143,5 +155,6 @@ export function computeVideoSlotLayout(
       transform: 'translate(-50%, -50%)',
     },
     videoObjectFit: 'fill',
+    ...size,
   };
 }

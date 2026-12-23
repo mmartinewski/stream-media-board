@@ -3,14 +3,27 @@ import {
   useCallback,
   useEffect,
   useImperativeHandle,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
+  type CSSProperties,
 } from 'react';
 import { bindDocumentPointerDrag } from '../lib/documentPointerDrag';
 import { isValidTimeString, secondsToTimeString, timeStringToSeconds } from '../lib/time';
 import { effectiveVolumeToElement } from '../lib/volume';
 import { captureVideoFrameFile } from '../lib/videoFrameCapture';
+import {
+  FULL_VIDEO_CROP,
+  cloneVideoCrop,
+  computeContainedFrameRect,
+  computeCroppedVideoStyles,
+  dragVideoCrop,
+  effectiveVideoDimensions,
+  normalizeVideoCrop,
+  type CropDragHandle,
+  type VideoCropRect,
+} from '../lib/videoCrop';
 
 export type VideoClipEditorHandle = {
   captureCurrentFrame: () => Promise<File>;
@@ -136,6 +149,9 @@ const VideoClipEditor = forwardRef<
     endTime: string;
     onStartChange: (value: string) => void;
     onEndChange: (value: string) => void;
+    /** Committed display-area crop; null/undefined means full frame. */
+    videoCrop?: VideoCropRect | null;
+    onVideoCropChange?: (crop: VideoCropRect | null) => void;
     /** Clip volume (0-100), applied live to the player. */
     previewVolume?: number;
   }
@@ -149,6 +165,8 @@ const VideoClipEditor = forwardRef<
     endTime,
     onStartChange,
     onEndChange,
+    videoCrop = null,
+    onVideoCropChange,
     previewVolume = 100,
   },
   ref,
@@ -173,6 +191,7 @@ const VideoClipEditor = forwardRef<
   const rootRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const trackRef = useRef<HTMLDivElement>(null);
+  const stageRef = useRef<HTMLDivElement>(null);
 
   const [duration, setDuration] = useState(fallbackDuration);
   const [inSec, setInSec] = useState(initialIn);
@@ -183,6 +202,14 @@ const VideoClipEditor = forwardRef<
   const [loop, setLoop] = useState(false);
   const [dragHandle, setDragHandle] = useState<DragHandle | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  const [naturalSize, setNaturalSize] = useState<{ width: number; height: number } | null>(null);
+  const [stageSize, setStageSize] = useState({ width: 0, height: 0 });
+  const [cropMode, setCropMode] = useState(false);
+  const [draftCrop, setDraftCrop] = useState<VideoCropRect>(() =>
+    videoCrop ? cloneVideoCrop(videoCrop) : { ...FULL_VIDEO_CROP },
+  );
+  const [cropDragHandle, setCropDragHandle] = useState<CropDragHandle | null>(null);
 
   const durationRef = useRef(duration);
   const fallbackDurationRef = useRef(fallbackDuration);
@@ -203,6 +230,17 @@ const VideoClipEditor = forwardRef<
   const stepPromiseRef = useRef<Promise<void> | null>(null);
   const docDragCleanupRef = useRef<(() => void) | null>(null);
   const activePointerIdRef = useRef<number | null>(null);
+  const cropDragCleanupRef = useRef<(() => void) | null>(null);
+  const cropDragRef = useRef<{
+    handle: CropDragHandle;
+    startX: number;
+    startY: number;
+    startCrop: VideoCropRect;
+  } | null>(null);
+
+  const committedCrop = useMemo(() => normalizeVideoCrop(videoCrop), [videoCrop]);
+  const naturalWidth = naturalSize?.width ?? 0;
+  const naturalHeight = naturalSize?.height ?? 0;
 
   durationRef.current = duration;
   fallbackDurationRef.current = fallbackDuration;
@@ -718,6 +756,8 @@ const VideoClipEditor = forwardRef<
       mountedRef.current = false;
       docDragCleanupRef.current?.();
       docDragCleanupRef.current = null;
+      cropDragCleanupRef.current?.();
+      cropDragCleanupRef.current = null;
       videoRef.current?.pause();
     };
   }, []);
@@ -729,6 +769,12 @@ const VideoClipEditor = forwardRef<
     setReady(false);
     setError(null);
     setLoop(false);
+    setCropMode(false);
+    setNaturalSize(null);
+    cropDragCleanupRef.current?.();
+    cropDragCleanupRef.current = null;
+    cropDragRef.current = null;
+    setDraftCrop(committedCrop ? cloneVideoCrop(committedCrop) : { ...FULL_VIDEO_CROP });
     setDuration(fallbackDurationRef.current);
     const nextIn = parseTime(startTime, 0);
     const nextOut = parseTime(endTime, fallbackDurationRef.current);
@@ -755,6 +801,15 @@ const VideoClipEditor = forwardRef<
         durationRef.current = video.duration;
         setDuration((current) => (Math.abs(current - video.duration) < 0.0005 ? current : video.duration));
       }
+      if (video.videoWidth > 0 && video.videoHeight > 0) {
+        setNaturalSize((current) =>
+          current &&
+          current.width === video.videoWidth &&
+          current.height === video.videoHeight
+            ? current
+            : { width: video.videoWidth, height: video.videoHeight },
+        );
+      }
       if (video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA && video.videoWidth > 0) {
         setReady(true);
       }
@@ -779,6 +834,31 @@ const VideoClipEditor = forwardRef<
     raf = requestAnimationFrame(reconcile);
     return () => cancelAnimationFrame(raf);
   }, [videoUrl]);
+
+  useLayoutEffect(() => {
+    const stage = stageRef.current;
+    if (!stage) {
+      setStageSize({ width: 0, height: 0 });
+      return;
+    }
+    const update = () => {
+      const width = stage.clientWidth;
+      const height = stage.clientHeight;
+      setStageSize((current) =>
+        current.width === width && current.height === height ? current : { width, height },
+      );
+    };
+    update();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(update);
+    observer.observe(stage);
+    return () => observer.disconnect();
+  }, [videoUrl]);
+
+  useEffect(() => {
+    if (cropMode) return;
+    setDraftCrop(committedCrop ? cloneVideoCrop(committedCrop) : { ...FULL_VIDEO_CROP });
+  }, [committedCrop, cropMode]);
 
   // Apply edits made outside the timeline (initial load, edit mode, restored form).
   useEffect(() => {
@@ -906,6 +986,70 @@ const VideoClipEditor = forwardRef<
     return () => cancelAnimationFrame(raf);
   }, [playing, setPlaybackFrame]);
 
+  const pointerToFrame = (clientX: number, clientY: number): { x: number; y: number } | null => {
+    const stage = stageRef.current;
+    if (!stage || naturalWidth <= 0 || naturalHeight <= 0) return null;
+    const rect = stage.getBoundingClientRect();
+    const frame = computeContainedFrameRect(rect.width, rect.height, naturalWidth, naturalHeight);
+    if (frame.width <= 0 || frame.height <= 0) return null;
+    return {
+      x: clamp((clientX - rect.left - frame.left) / frame.width, 0, 1),
+      y: clamp((clientY - rect.top - frame.top) / frame.height, 0, 1),
+    };
+  };
+
+  const beginCropDrag = (
+    e: React.PointerEvent<HTMLElement>,
+    handle: CropDragHandle,
+  ) => {
+    if (e.button !== 0) return;
+    const startPoint = pointerToFrame(e.clientX, e.clientY);
+    if (!startPoint) return;
+    e.preventDefault();
+    e.stopPropagation();
+    rootRef.current?.focus({ preventScroll: true });
+
+    cropDragCleanupRef.current?.();
+    cropDragRef.current = {
+      handle,
+      startX: startPoint.x,
+      startY: startPoint.y,
+      startCrop: cloneVideoCrop(draftCrop),
+    };
+    setCropDragHandle(handle);
+
+    cropDragCleanupRef.current = bindDocumentPointerDrag({
+      pointerId: e.pointerId,
+      onMove: (clientX, clientY) => {
+        const drag = cropDragRef.current;
+        const point = pointerToFrame(clientX, clientY);
+        if (!drag || !point) return;
+        const dx = point.x - drag.startX;
+        const dy = point.y - drag.startY;
+        setDraftCrop(dragVideoCrop(drag.startCrop, drag.handle, dx, dy));
+      },
+      onEnd: () => {
+        cropDragRef.current = null;
+        cropDragCleanupRef.current = null;
+        setCropDragHandle(null);
+      },
+    });
+  };
+
+  const enterCropMode = () => {
+    if (!ready || naturalWidth <= 0 || naturalHeight <= 0) return;
+    setDraftCrop(committedCrop ? cloneVideoCrop(committedCrop) : { ...FULL_VIDEO_CROP });
+    setCropMode(true);
+    rootRef.current?.focus({ preventScroll: true });
+  };
+
+  const finishCropMode = () => {
+    const nextCrop = normalizeVideoCrop(draftCrop);
+    onVideoCropChange?.(nextCrop);
+    setDraftCrop(nextCrop ? cloneVideoCrop(nextCrop) : { ...FULL_VIDEO_CROP });
+    setCropMode(false);
+  };
+
   if (!videoUrl) return null;
 
   const currentFrame = displayFrameIndex;
@@ -916,6 +1060,76 @@ const VideoClipEditor = forwardRef<
   const atStart = currentFrame <= range.startIndex;
   const atEnd = currentFrame >= range.endIndex;
 
+  const showCropResult =
+    !cropMode && committedCrop != null && stageSize.width > 0 && stageSize.height > 0;
+  let contentStyle: CSSProperties = {
+    position: 'absolute',
+    inset: 0,
+    overflow: 'hidden',
+    borderRadius: 6,
+  };
+  let videoStyle: CSSProperties = {
+    position: 'absolute',
+    inset: 0,
+    width: '100%',
+    height: '100%',
+    objectFit: 'contain',
+  };
+  if (showCropResult && committedCrop && naturalWidth > 0 && naturalHeight > 0) {
+    const presentation = computeCroppedVideoStyles({
+      naturalWidth,
+      naturalHeight,
+      crop: committedCrop,
+      containerWidth: stageSize.width,
+      containerHeight: stageSize.height,
+      fit: 'contain',
+    });
+    contentStyle = { ...presentation.contentStyle, borderRadius: 6 };
+    videoStyle = presentation.videoStyle;
+  }
+
+  const frameRect = computeContainedFrameRect(
+    stageSize.width,
+    stageSize.height,
+    naturalWidth,
+    naturalHeight,
+  );
+  const cropPx = {
+    left: frameRect.left + draftCrop.x * frameRect.width,
+    top: frameRect.top + draftCrop.y * frameRect.height,
+    width: draftCrop.width * frameRect.width,
+    height: draftCrop.height * frameRect.height,
+  };
+  const cropRight = cropPx.left + cropPx.width;
+  const cropBottom = cropPx.top + cropPx.height;
+  const frameRight = frameRect.left + frameRect.width;
+  const frameBottom = frameRect.top + frameRect.height;
+  const cropOverlayReady = cropMode && ready && frameRect.width > 0 && frameRect.height > 0;
+  const cropHatchStyle: CSSProperties = {
+    backgroundImage:
+      'repeating-linear-gradient(135deg, rgba(2,6,23,0.82) 0px, rgba(2,6,23,0.82) 6px, rgba(30,41,59,0.55) 6px, rgba(30,41,59,0.55) 12px)',
+  };
+  const cropHandles: Array<{
+    key: CropDragHandle;
+    left: number;
+    top: number;
+    cursor: string;
+  }> = [
+    { key: 'nw', left: cropPx.left, top: cropPx.top, cursor: 'nwse-resize' },
+    { key: 'n', left: cropPx.left + cropPx.width / 2, top: cropPx.top, cursor: 'ns-resize' },
+    { key: 'ne', left: cropRight, top: cropPx.top, cursor: 'nesw-resize' },
+    { key: 'e', left: cropRight, top: cropPx.top + cropPx.height / 2, cursor: 'ew-resize' },
+    { key: 'se', left: cropRight, top: cropBottom, cursor: 'nwse-resize' },
+    { key: 's', left: cropPx.left + cropPx.width / 2, top: cropBottom, cursor: 'ns-resize' },
+    { key: 'sw', left: cropPx.left, top: cropBottom, cursor: 'nesw-resize' },
+    { key: 'w', left: cropPx.left, top: cropPx.top + cropPx.height / 2, cursor: 'ew-resize' },
+  ];
+  const cropLabel = cropMode ? draftCrop : committedCrop;
+  const cropLabelDims =
+    cropLabel && naturalWidth > 0 && naturalHeight > 0
+      ? effectiveVideoDimensions(naturalWidth, naturalHeight, cropLabel)
+      : null;
+
   return (
     <div
       ref={rootRef}
@@ -924,30 +1138,86 @@ const VideoClipEditor = forwardRef<
       className="sm:col-span-2 rounded-md border border-surface/70 bg-bg/40 p-3 outline-none focus-visible:ring-2 focus-visible:ring-accent/70"
       aria-label="Video clip editor"
     >
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-sm font-medium">Video trim</h3>
-        <span className="text-xs text-text-muted">
-          Drag trim handles or the frame caret (max. {MAX_CLIP_SEC / 60} min).
-        </span>
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div>
+          <h3 className="text-sm font-medium">Video trim</h3>
+          <span className="text-xs text-text-muted">
+            Drag trim handles or the frame caret (max. {MAX_CLIP_SEC / 60} min).
+          </span>
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5">
+          {cropLabelDims ? (
+            <span className="rounded-full border border-surface bg-bg px-2 py-1 text-[11px] text-text-muted tabular-nums">
+              Display {Math.round(cropLabelDims.width)} x {Math.round(cropLabelDims.height)}
+            </span>
+          ) : null}
+          {cropMode ? (
+            <>
+              <button
+                type="button"
+                onClick={() => setDraftCrop({ ...FULL_VIDEO_CROP })}
+                className="h-8 rounded-md border border-surface bg-bg px-3 text-xs font-medium text-text hover:border-accent"
+              >
+                Reset
+              </button>
+              <button
+                type="button"
+                onClick={finishCropMode}
+                className="h-8 rounded-md bg-accent px-3 text-xs font-medium text-white hover:brightness-110"
+              >
+                Done
+              </button>
+            </>
+          ) : (
+            <button
+              type="button"
+              onClick={enterCropMode}
+              disabled={!ready || naturalWidth <= 0 || naturalHeight <= 0}
+              className={
+                'h-8 rounded-md border px-3 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-40 ' +
+                (committedCrop
+                  ? 'border-accent bg-accent/20 text-white hover:brightness-110'
+                  : 'border-surface bg-bg text-text hover:border-accent')
+              }
+            >
+              {committedCrop ? 'Edit crop' : 'Crop display'}
+            </button>
+          )}
+        </div>
       </div>
 
-      <div className="relative mt-3 flex h-[min(31rem,70vh)] min-h-64 items-center justify-center overflow-hidden rounded-md border border-surface bg-black">
-        <video
-          ref={videoRef}
-          src={videoUrl}
-          className="h-full w-full object-contain"
-          playsInline
-          preload="auto"
-          draggable={false}
-          controls={false}
-          onClick={(e) => {
-            rootRef.current?.focus({ preventScroll: true });
-            if (!ready) return;
-            e.preventDefault();
-            togglePlayback();
-          }}
+      {cropMode ? (
+        <div className="mt-2 rounded-md border border-accent/40 bg-accent/10 px-3 py-2 text-xs text-text-muted">
+          <span className="font-medium text-text">Crop display area:</span> drag the handles or move
+          the selected area. Hatched regions stay visible here for reference but are hidden after
+          Done and in the overlay. Use Reset + Done to remove the crop.
+        </div>
+      ) : null}
+
+      <div
+        ref={stageRef}
+        className="relative mt-3 h-[min(31rem,70vh)] min-h-64 w-full overflow-visible rounded-md border border-surface bg-black"
+      >
+        <div style={contentStyle}>
+          <video
+            ref={videoRef}
+            src={videoUrl}
+            style={videoStyle}
+            playsInline
+            preload="auto"
+            draggable={false}
+            controls={false}
+            onClick={(e) => {
+              rootRef.current?.focus({ preventScroll: true });
+              if (!ready || cropMode) return;
+              e.preventDefault();
+              togglePlayback();
+            }}
           onLoadedMetadata={(e) => {
             const video = e.currentTarget;
+            if (video.videoWidth > 0 && video.videoHeight > 0) {
+              setNaturalSize({ width: video.videoWidth, height: video.videoHeight });
+            }
             const mediaDuration =
               Number.isFinite(video.duration) && video.duration > 0
                 ? video.duration
@@ -978,7 +1248,11 @@ const VideoClipEditor = forwardRef<
               }
             }
           }}
-          onLoadedData={() => {
+          onLoadedData={(e) => {
+            const video = e.currentTarget;
+            if (video.videoWidth > 0 && video.videoHeight > 0) {
+              setNaturalSize({ width: video.videoWidth, height: video.videoHeight });
+            }
             setReady(true);
             setError(null);
           }}
@@ -1017,14 +1291,94 @@ const VideoClipEditor = forwardRef<
               'Could not load this video in the editor. Check whether its codec is supported by the browser.',
             );
           }}
-        />
+          />
+        </div>
+
+        {cropOverlayReady ? (
+          <>
+            <div
+              className="pointer-events-none absolute z-20"
+              style={{
+                ...cropHatchStyle,
+                left: frameRect.left,
+                top: frameRect.top,
+                width: frameRect.width,
+                height: Math.max(0, cropPx.top - frameRect.top),
+              }}
+            />
+            <div
+              className="pointer-events-none absolute z-20"
+              style={{
+                ...cropHatchStyle,
+                left: frameRect.left,
+                top: cropBottom,
+                width: frameRect.width,
+                height: Math.max(0, frameBottom - cropBottom),
+              }}
+            />
+            <div
+              className="pointer-events-none absolute z-20"
+              style={{
+                ...cropHatchStyle,
+                left: frameRect.left,
+                top: cropPx.top,
+                width: Math.max(0, cropPx.left - frameRect.left),
+                height: cropPx.height,
+              }}
+            />
+            <div
+              className="pointer-events-none absolute z-20"
+              style={{
+                ...cropHatchStyle,
+                left: cropRight,
+                top: cropPx.top,
+                width: Math.max(0, frameRight - cropRight),
+                height: cropPx.height,
+              }}
+            />
+
+            <div
+              role="group"
+              aria-label="Crop display area"
+              onPointerDown={(e) => beginCropDrag(e, 'move')}
+              className={
+                'absolute z-30 touch-none border-2 border-sky-200 shadow-[0_0_0_1px_rgba(0,0,0,0.65)] ' +
+                (cropDragHandle === 'move' ? 'bg-sky-200/10' : 'bg-transparent')
+              }
+              style={{
+                left: cropPx.left,
+                top: cropPx.top,
+                width: cropPx.width,
+                height: cropPx.height,
+                cursor: 'move',
+              }}
+            >
+              <span className="pointer-events-none absolute left-2 top-2 rounded bg-black/65 px-1.5 py-0.5 text-[10px] font-medium text-sky-100 tabular-nums">
+                {Math.round(draftCrop.width * 100)}% x {Math.round(draftCrop.height * 100)}%
+              </span>
+            </div>
+
+            {cropHandles.map((handle) => (
+              <button
+                key={handle.key}
+                type="button"
+                tabIndex={-1}
+                aria-label={`Crop handle ${handle.key}`}
+                onPointerDown={(e) => beginCropDrag(e, handle.key)}
+                className="absolute z-40 h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 touch-none rounded-sm border-2 border-sky-950 bg-sky-100 p-0 shadow"
+                style={{ left: handle.left, top: handle.top, cursor: handle.cursor }}
+              />
+            ))}
+          </>
+        ) : null}
+
         {!ready && !error ? (
-          <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/50 text-sm text-white/80">
+          <div className="pointer-events-none absolute inset-0 flex items-center justify-center rounded-md bg-black/50 text-sm text-white/80">
             Loading video...
           </div>
         ) : null}
         {error ? (
-          <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-black/80 p-4 text-center text-sm text-red-200">
+          <div className="absolute inset-0 z-50 flex flex-col items-center justify-center gap-3 rounded-md bg-black/80 p-4 text-center text-sm text-red-200">
             <p>{error}</p>
             <button
               type="button"

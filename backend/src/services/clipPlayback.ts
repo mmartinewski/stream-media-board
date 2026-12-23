@@ -14,6 +14,7 @@ import {
 import { resolveLayoutAreaForClip } from './layoutAreaResolve.js';
 import { resolveStoredMediaPath } from './storedMediaPaths.js';
 import { resolveClipVideoOrientation } from './videoOrientation.js';
+import { parseVideoCropMeta } from './videoCrop.js';
 
 export interface ClipPlaybackResult {
   status: 'playing';
@@ -44,6 +45,7 @@ export function playClipById(
       throw new HttpError(404, 'Video file not found.', 'video_missing');
     }
     const layoutArea = resolveLayoutAreaForClip(db, row, requestedLayoutAreaId ?? null);
+    const videoCrop = parseVideoCropMeta(row.video_crop_meta);
     playEvent = {
       type: 'play',
       mediaKind: 'video',
@@ -58,6 +60,7 @@ export function playClipById(
         row.video_height,
       ),
       layoutArea,
+      videoCrop: videoCrop ?? undefined,
     };
   } else {
     const audioPath = resolveStoredMediaPath(paths, row.audio_path);
