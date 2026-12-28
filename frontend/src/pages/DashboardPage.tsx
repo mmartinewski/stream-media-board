@@ -137,6 +137,7 @@ export default function DashboardPage() {
     '',
   );
   const [metadataStageCategoryId, setMetadataStageCategoryId] = useState<number | ''>('');
+  const [metadataLoop, setMetadataLoop] = useState(false);
   const [metadataSaving, setMetadataSaving] = useState(false);
   const [metadataError, setMetadataError] = useState<string | null>(null);
   const metadataTitleRef = useRef<HTMLInputElement>(null);
@@ -443,6 +444,7 @@ export default function DashboardPage() {
     setMetadataTagInput('');
     setMetadataDefaultLayoutAreaId('');
     setMetadataStageCategoryId('');
+    setMetadataLoop(false);
   }, [metadataSaving]);
 
   const openCategoryEdit = (category: { id: number; name: string }) => {
@@ -476,6 +478,7 @@ export default function DashboardPage() {
         ? (resolveClipStageCategory(clip, stageCategories)?.id ?? '')
         : '',
     );
+    setMetadataLoop(clip.clip_type === 'video' && clip.loop === 1);
     setMetadataTagInput('');
     setMetadataError(null);
   };
@@ -503,6 +506,7 @@ export default function DashboardPage() {
                 : {}),
               default_layout_area_id:
                 metadataDefaultLayoutAreaId === '' ? null : metadataDefaultLayoutAreaId,
+              loop: metadataLoop,
             }
           : {}),
       });
@@ -521,6 +525,7 @@ export default function DashboardPage() {
     metadataTags,
     metadataDefaultLayoutAreaId,
     metadataStageCategoryId,
+    metadataLoop,
     metadataSaving,
   ]);
 
@@ -1412,6 +1417,24 @@ export default function DashboardPage() {
                     The clip only plays on this category's stage browser source.
                   </p>
                 </div>
+              ) : null}
+              {clipToEditMetadata.clip_type === 'video' ? (
+                <label className="flex items-start gap-2 rounded-md border border-surface bg-bg-soft p-3 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={metadataLoop}
+                    onChange={(e) => setMetadataLoop(e.target.checked)}
+                    disabled={metadataSaving}
+                    className="mt-0.5 accent-accent disabled:opacity-50"
+                  />
+                  <span>
+                    <span className="block font-medium">Loop video until stopped</span>
+                    <span className="mt-0.5 block text-xs text-text-muted">
+                      Plays repeatedly in the browser source. It only stops when you press Stop
+                      all or when another clip plays in its place.
+                    </span>
+                  </span>
+                </label>
               ) : null}
               {clipToEditMetadata.clip_type === 'video' &&
               metadataStageCategoryId !== '' &&

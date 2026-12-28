@@ -69,6 +69,7 @@ export function playClipById(
       fadeInMs: stageCategory.fade_in_ms,
       fadeOutMs: stageCategory.fade_out_ms,
       mirror: row.mirror === 1,
+      loop: row.loop === 1,
       layoutArea,
       videoCrop: videoCrop ?? undefined,
     };

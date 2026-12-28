@@ -25,6 +25,8 @@ export interface BrowserSourcePlayEvent {
   fadeInMs?: number;
   fadeOutMs?: number;
   mirror?: boolean;
+  /** Repeat the clip until an explicit stop or another clip replaces it. */
+  loop?: boolean;
   layoutArea?: LayoutAreaDto;
   /** Optional display-area crop; omitted for uncropped clips and non-video events. */
   videoCrop?: VideoCropRect;

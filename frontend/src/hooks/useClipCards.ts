@@ -52,6 +52,7 @@ export function useClipCards({ reloadClips, updateClipVolume }: UseClipCardsOpti
   const [metadataTagSuggestions, setMetadataTagSuggestions] = useState<string[]>([]);
   const [metadataDefaultLayoutAreaId, setMetadataDefaultLayoutAreaId] = useState<number | ''>('');
   const [metadataStageCategoryId, setMetadataStageCategoryId] = useState<number | ''>('');
+  const [metadataLoop, setMetadataLoop] = useState(false);
   const [metadataSaving, setMetadataSaving] = useState(false);
   const [metadataError, setMetadataError] = useState<string | null>(null);
   const metadataTitleRef = useRef<HTMLInputElement>(null);
@@ -344,6 +345,7 @@ export function useClipCards({ reloadClips, updateClipVolume }: UseClipCardsOpti
           ? (resolveClipStageCategory(clip, stageCategories)?.id ?? '')
           : '',
       );
+      setMetadataLoop(clip.clip_type === 'video' && clip.loop === 1);
       setMetadataTagInput('');
       setMetadataError(null);
     },
@@ -357,6 +359,7 @@ export function useClipCards({ reloadClips, updateClipVolume }: UseClipCardsOpti
     setMetadataTagInput('');
     setMetadataDefaultLayoutAreaId('');
     setMetadataStageCategoryId('');
+    setMetadataLoop(false);
   }, [metadataSaving]);
 
   const saveMetadata = useCallback(async () => {
@@ -382,6 +385,7 @@ export function useClipCards({ reloadClips, updateClipVolume }: UseClipCardsOpti
                 : {}),
               default_layout_area_id:
                 metadataDefaultLayoutAreaId === '' ? null : metadataDefaultLayoutAreaId,
+              loop: metadataLoop,
             }
           : {}),
       });
@@ -400,6 +404,7 @@ export function useClipCards({ reloadClips, updateClipVolume }: UseClipCardsOpti
     metadataTags,
     metadataDefaultLayoutAreaId,
     metadataStageCategoryId,
+    metadataLoop,
     metadataSaving,
     reloadClips,
   ]);
@@ -552,6 +557,8 @@ export function useClipCards({ reloadClips, updateClipVolume }: UseClipCardsOpti
     setMetadataDefaultLayoutAreaId,
     metadataStageCategoryId,
     setMetadataStageCategoryId,
+    metadataLoop,
+    setMetadataLoop,
     metadataSaving,
     metadataError,
     metadataTitleRef,

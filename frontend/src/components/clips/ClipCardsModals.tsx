@@ -36,6 +36,8 @@ export default function ClipCardsModals({
     setMetadataDefaultLayoutAreaId,
     metadataStageCategoryId,
     setMetadataStageCategoryId,
+    metadataLoop,
+    setMetadataLoop,
     stageCategories,
     metadataSaving,
     metadataError,
@@ -180,6 +182,24 @@ export default function ClipCardsModals({
                     The clip only plays on this category's stage browser source.
                   </p>
                 </div>
+              ) : null}
+              {clipToEditMetadata.clip_type === 'video' ? (
+                <label className="flex items-start gap-2 rounded-md border border-surface bg-bg-soft p-3 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={metadataLoop}
+                    onChange={(e) => setMetadataLoop(e.target.checked)}
+                    disabled={metadataSaving}
+                    className="mt-0.5 accent-accent disabled:opacity-50"
+                  />
+                  <span>
+                    <span className="block font-medium">Loop video until stopped</span>
+                    <span className="mt-0.5 block text-xs text-text-muted">
+                      Plays repeatedly in the browser source. It only stops when you press Stop
+                      all or when another clip plays in its place.
+                    </span>
+                  </span>
+                </label>
               ) : null}
               {clipToEditMetadata.clip_type === 'video' && metadataStageAreas.length > 0 ? (
                 <div>

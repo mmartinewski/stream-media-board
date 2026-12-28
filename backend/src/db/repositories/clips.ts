@@ -21,6 +21,7 @@ export interface ClipRow {
   stage_category_id: number | null;
   video_crop_meta: string | null;
   mirror: number;
+  loop: number;
   volume: number;
   audio_normalize: number;
   audio_fade: number;

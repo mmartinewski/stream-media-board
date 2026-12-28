@@ -90,6 +90,7 @@ export interface ClipDto {
   default_layout_area_id?: number | null;
   stage_category_id?: number | null;
   mirror?: number;
+  loop?: number;
   video_crop?: VideoCropRect | null;
 }
 
@@ -392,6 +393,7 @@ export interface ClipDetail {
   default_layout_area_id?: number | null;
   stage_category_id?: number | null;
   mirror?: number;
+  loop?: number;
   video_crop?: VideoCropRect | null;
 }
 
@@ -802,6 +804,7 @@ export const api = {
       tags: string;
       default_layout_area_id?: number | null;
       stage_category_id?: number;
+      loop?: boolean;
     },
   ) =>
     request<{ id: number; message: string }>(`/api/clips/${id}/metadata`, {

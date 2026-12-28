@@ -777,6 +777,7 @@ export default function ClipFormPage({ mode }: Props) {
   const [stageCategoryId, setStageCategoryId] = useState<number | ''>('');
   const [defaultLayoutAreaId, setDefaultLayoutAreaId] = useState<number | ''>('');
   const [mirrorVideo, setMirrorVideo] = useState(false);
+  const [loopVideo, setLoopVideo] = useState(false);
 
   const [editorKind, setEditorKind] = useState<EditorKind>('audio');
   const [youtubeUrl, setYoutubeUrl] = useState('');
@@ -1017,6 +1018,7 @@ export default function ClipFormPage({ mode }: Props) {
             c.default_layout_area_id != null ? c.default_layout_area_id : '',
           );
           setMirrorVideo(c.mirror === 1);
+          setLoopVideo(c.loop === 1);
         }
         if (isVideoClip && c.video_width && c.video_height) {
           setVideoDimensions({ width: c.video_width, height: c.video_height });
@@ -1557,6 +1559,7 @@ export default function ClipFormPage({ mode }: Props) {
         defaultLayoutAreaId === '' ? '' : String(defaultLayoutAreaId),
       );
       fd.append('mirror', mirrorVideo ? '1' : '0');
+      fd.append('loop', loopVideo ? '1' : '0');
     }
     if (crop) {
       fd.append('thumbnail_crop_meta', JSON.stringify(crop));
@@ -2104,6 +2107,23 @@ export default function ClipFormPage({ mode }: Props) {
                 new category's areas and clears the fixed default area below.
               </span>
             </p>
+          ) : null}
+          {editorKind === 'video' ? (
+            <label className="flex items-start gap-2 rounded-md border border-surface bg-bg/40 p-3 text-sm sm:col-span-2">
+              <input
+                type="checkbox"
+                checked={loopVideo}
+                onChange={(e) => setLoopVideo(e.target.checked)}
+                className="mt-0.5 accent-accent"
+              />
+              <span>
+                <span className="block font-medium">Loop video until stopped</span>
+                <span className="mt-0.5 block text-xs text-text-muted">
+                  Plays repeatedly in the browser source. It only stops when you press Stop all
+                  or when another clip plays in its place.
+                </span>
+              </span>
+            </label>
           ) : null}
           {editorKind === 'video' ? (
             <label className="flex items-start gap-2 rounded-md border border-surface bg-bg/40 p-3 text-sm sm:col-span-2">

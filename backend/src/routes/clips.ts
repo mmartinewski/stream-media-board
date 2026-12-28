@@ -78,6 +78,7 @@ interface ClipDto {
   default_layout_area_id?: number | null;
   stage_category_id?: number | null;
   mirror?: number;
+  loop?: number;
   video_crop?: VideoCropRect | null;
 }
 
@@ -223,6 +224,7 @@ export function clipsRouter(): Router {
             stageCategoryId,
           );
           const mirror = parseClipMirrorField(body, clipType) ?? 0;
+          const loop = parseClipLoopField(body, clipType) ?? 0;
           const videoCropField = clipType === 'video' ? readVideoCropField(body) : null;
 
           if (!title) {
@@ -258,6 +260,7 @@ export function clipsRouter(): Router {
             defaultLayoutAreaId,
             stageCategoryId,
             mirror: clipType === 'video' ? mirror : undefined,
+            loop: clipType === 'video' ? loop : 0,
             videoCrop: videoCropField?.value ?? null,
           });
           res.status(201).json({ id, message: 'Clip created.' });
@@ -367,6 +370,7 @@ export function clipsRouter(): Router {
             ? resolveStageCategoryForClip(db, row.stage_category_id).id
             : undefined,
         mirror: row.clip_type === 'video' ? row.mirror : undefined,
+        loop: row.clip_type === 'video' ? row.loop : undefined,
         video_crop:
           row.clip_type === 'video'
             ? (parseVideoCropMeta(row.video_crop_meta) ?? null)
@@ -422,6 +426,7 @@ export function clipsRouter(): Router {
               ? null
               : parsedDefaultLayoutAreaId;
           const mirror = parseClipMirrorField(body, clipType);
+          const loop = parseClipLoopField(body, clipType);
           const videoCropField = clipType === 'video' ? readVideoCropField(body) : null;
           const cutStartTime = clipType === 'video' ? field(body, 'cut_start_time') : '';
           const cutEndTime = clipType === 'video' ? field(body, 'cut_end_time') : '';
@@ -460,6 +465,7 @@ export function clipsRouter(): Router {
             defaultLayoutAreaId,
             stageCategoryId: targetStageCategoryId,
             mirror,
+            loop,
             // Missing field preserves the stored crop (older clients stay safe).
             videoCrop: videoCropField?.provided ? videoCropField.value : undefined,
             cutStartTime: cutStartTime || undefined,
@@ -488,6 +494,7 @@ export function clipsRouter(): Router {
         tags?: unknown;
         default_layout_area_id?: unknown;
         stage_category_id?: unknown;
+        loop?: unknown;
       };
       const title = typeof body.title === 'string' ? body.title.trim() : '';
       const categoryNames = parseCategoryNamesFromJson(body);
@@ -533,6 +540,9 @@ export function clipsRouter(): Router {
             }
           }
           metadataInput.defaultLayoutAreaId = areaId;
+        }
+        if ('loop' in body) {
+          metadataInput.loop = parseBooleanish(body.loop) ? 1 : 0;
         }
       }
       updateClipMetadata(db, id, metadataInput);
@@ -680,6 +690,7 @@ function toClipDto(
       row.clip_type === 'video' ? row.default_layout_area_id : undefined,
     stage_category_id: row.clip_type === 'video' ? row.stage_category_id : undefined,
     mirror: row.clip_type === 'video' ? row.mirror : undefined,
+    loop: row.clip_type === 'video' ? row.loop : undefined,
     video_crop:
       row.clip_type === 'video'
         ? (parseVideoCropMeta(row.video_crop_meta) ?? null)
@@ -830,6 +841,15 @@ function parseClipMirrorField(
   if (clipType !== 'video') return undefined;
   if (!('mirror' in body)) return undefined;
   return parseBooleanish(body.mirror) ? 1 : 0;
+}
+
+function parseClipLoopField(
+  body: Record<string, unknown>,
+  clipType: 'audio' | 'video',
+): number | undefined {
+  if (clipType !== 'video') return undefined;
+  if (!('loop' in body)) return undefined;
+  return parseBooleanish(body.loop) ? 1 : 0;
 }
 
 function isValidSourceUrl(value: string): boolean {

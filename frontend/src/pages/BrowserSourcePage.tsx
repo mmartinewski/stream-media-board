@@ -42,6 +42,7 @@ interface BrowserSourcePlayEvent {
   fadeInMs?: number;
   fadeOutMs?: number;
   mirror?: boolean;
+  loop?: boolean;
   layoutArea?: LayoutAreaDto;
   videoCrop?: { x: number; y: number; width: number; height: number };
   displayDurationSec?: number;
@@ -330,6 +331,7 @@ export default function BrowserSourcePage() {
   const fadeOutFallbackRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const imageEndTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const fadeOutStartedRef = useRef(false);
+  const videoLoopsRef = useRef(false);
   const useMinDisplayTimerRef = useRef(false);
   const detachEndWatchRef = useRef<(() => void) | null>(null);
   const mediaFadeTargetRef = useRef<HTMLDivElement | null>(null);
@@ -406,6 +408,7 @@ export default function BrowserSourcePage() {
   }, []);
 
   const clearVideo = useCallback(() => {
+    videoLoopsRef.current = false;
     const video = videoRef.current;
     if (!video) return;
     video.pause();
@@ -436,6 +439,7 @@ export default function BrowserSourcePage() {
     detachEndWatch();
     cancelFadeIn();
     fadeOutStartedRef.current = false;
+    videoLoopsRef.current = false;
     useMinDisplayTimerRef.current = false;
     setVisible(false);
     setMirrored(false);
@@ -607,10 +611,17 @@ export default function BrowserSourcePage() {
   }, [cancelFadeIn, clearFadeOutFallback, detachEndWatch, finishFadeOut]);
 
   const attachFadeOutWatch = useCallback(
-    (video: HTMLVideoElement, minimumDisplaySec?: number) => {
+    (video: HTMLVideoElement, minimumDisplaySec?: number, loop = false) => {
       detachEndWatch();
       clearImageEndTimer();
       fadeOutStartedRef.current = false;
+
+      // Looping clips never fade out or end on their own; they only stop via
+      // an explicit stop or when another play event replaces them.
+      if (loop) {
+        useMinDisplayTimerRef.current = false;
+        return;
+      }
 
       const minSec = Number(minimumDisplaySec);
       const hasMinimum = Number.isFinite(minSec) && minSec > 0;
@@ -682,6 +693,7 @@ export default function BrowserSourcePage() {
       clearFadeOutFallback();
       detachEndWatch();
       fadeOutStartedRef.current = false;
+      videoLoopsRef.current = false;
       cancelFadeIn();
       setVisible(false);
       setShowingImage(false);
@@ -721,8 +733,12 @@ export default function BrowserSourcePage() {
           setVideoCropStyles,
         );
 
-        attachFadeOutWatch(video, event.minimumDisplaySec);
-        video.loop = resolveMinimumDisplayLoop(video, event.minimumDisplaySec);
+        attachFadeOutWatch(video, event.minimumDisplaySec, event.loop === true);
+        const shouldLoop =
+          event.loop === true ||
+          resolveMinimumDisplayLoop(video, event.minimumDisplaySec);
+        video.loop = shouldLoop;
+        videoLoopsRef.current = shouldLoop;
         video.pause();
         video.currentTime = 0;
         beginMediaFadeIn(gen, fade.inMs, () => {
@@ -939,6 +955,7 @@ export default function BrowserSourcePage() {
   }, [mode, stageCategory, playAudioClip, playImageClip, playVideoClip, showTodoList, startTodoHide, stopAllPlayback, detachEndWatch, queueHighlights, resolveEventHighlight]);
 
   const handleVideoEnded = () => {
+    if (videoLoopsRef.current) return;
     if (fadeOutStartedRef.current || useMinDisplayTimerRef.current) return;
     startFadeOut();
   };

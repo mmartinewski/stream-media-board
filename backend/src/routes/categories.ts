@@ -78,6 +78,7 @@ export function categoriesRouter(paths: AppPaths): Router {
             ? resolveStageCategoryForClip(db, row.stage_category_id).id
             : undefined,
         mirror: row.clip_type === 'video' ? row.mirror : undefined,
+        loop: row.clip_type === 'video' ? row.loop : undefined,
         video_crop:
           row.clip_type === 'video'
             ? (parseVideoCropMeta(row.video_crop_meta) ?? null)

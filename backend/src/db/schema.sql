@@ -39,6 +39,7 @@ CREATE TABLE IF NOT EXISTS clips (
     stage_category_id INTEGER,            -- playback surface; NULL only for audio clips
     video_crop_meta TEXT,                 -- normalized display crop JSON; NULL = full frame
     mirror INTEGER NOT NULL DEFAULT 0,    -- playback-only horizontal mirror; file untouched
+    loop INTEGER NOT NULL DEFAULT 0,      -- repeat video until stopped or replaced
     volume INTEGER NOT NULL DEFAULT 75,
     audio_normalize INTEGER NOT NULL DEFAULT 0,
     audio_fade INTEGER NOT NULL DEFAULT 0,
