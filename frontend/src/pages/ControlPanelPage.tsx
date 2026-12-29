@@ -6,7 +6,7 @@ import {
   useState,
 } from 'react';
 import { createPortal } from 'react-dom';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import GridLayout, { type Layout } from 'react-grid-layout';
 import 'react-grid-layout/css/styles.css';
 import 'react-resizable/css/styles.css';
@@ -97,9 +97,10 @@ export default function ControlPanelPage() {
   const { id: idParam } = useParams();
   const dashboardId = Number(idParam);
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { showToast, toastPortal } = useTopCenterToast();
   const [name, setName] = useState('Painel');
-  const [editing, setEditing] = useState(false);
+  const [editing, setEditing] = useState(() => searchParams.get('edit') === '1');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [widgets, setWidgets] = useState<LocalWidget[]>([]);
@@ -111,6 +112,22 @@ export default function ControlPanelPage() {
   const [playPulse, setPlayPulse] = useState<{ key: string; token: number } | null>(null);
   const [width, setWidth] = useState(0);
   const containerRef = useRef<HTMLDivElement>(null);
+
+  const setEditingMode = useCallback(
+    (next: boolean) => {
+      setEditing(next);
+      setSearchParams(
+        (prev) => {
+          const params = new URLSearchParams(prev);
+          if (next) params.set('edit', '1');
+          else params.delete('edit');
+          return params;
+        },
+        { replace: true },
+      );
+    },
+    [setSearchParams],
+  );
 
   const load = useCallback(async () => {
     if (!Number.isInteger(dashboardId) || dashboardId < 1) {
@@ -357,7 +374,7 @@ export default function ControlPanelPage() {
       setName(saved.name);
       setWidgets(fromServer(saved.widgets));
       setDirty(false);
-      setEditing(false);
+      setEditingMode(false);
       showToast('Painel salvo.', 'success');
     } catch (err) {
       showToast(err instanceof Error ? err.message : String(err), 'error');
@@ -368,7 +385,7 @@ export default function ControlPanelPage() {
 
   const cancelEdit = async () => {
     if (dirty && !window.confirm('Descartar alterações não salvas?')) return;
-    setEditing(false);
+    setEditingMode(false);
     await load();
   };
 
@@ -518,7 +535,7 @@ export default function ControlPanelPage() {
           ) : (
             <button
               type="button"
-              onClick={() => setEditing(true)}
+              onClick={() => setEditingMode(true)}
               className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-bg hover:opacity-90"
             >
               Editar painel

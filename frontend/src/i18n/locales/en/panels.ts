@@ -5,6 +5,12 @@ const panels = {
     new: 'New panel',
     creating: 'Creating…',
     open: 'Open',
+    more: 'Actions for {{name}}',
+    menuLabel: 'Panel actions',
+    editLayout: 'Edit layout',
+    duplicate: 'Duplicate',
+    duplicating: 'Duplicating…',
+    rename: 'Rename',
     delete: 'Delete',
     deleting: 'Deleting…',
     clearSearch: 'Clear search',
@@ -32,6 +38,22 @@ const panels = {
   delete: {
     confirm: 'Delete panel "{{name}}"?',
     keepOne: 'You need to keep at least one panel.',
+  },
+  duplicate: {
+    name: '{{name}} (copy)',
+    numberedName: '{{name}} (copy {{index}})',
+  },
+  rename: {
+    title: 'Rename panel',
+    description: 'Change the name shown on this page and in the panel header.',
+    label: 'Panel name',
+    cancel: 'Cancel',
+    save: 'Save',
+    saving: 'Saving…',
+  },
+  toast: {
+    duplicated: 'Panel duplicated as "{{name}}".',
+    renamed: 'Panel renamed to "{{name}}".',
   },
   defaultName: 'New panel',
 } as const;

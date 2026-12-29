@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { useTranslation } from 'react-i18next';
 
 export type TopCenterToastVariant = 'success' | 'error';
 
@@ -17,6 +18,8 @@ interface TopCenterToastProps {
 }
 
 function TopCenterToast({ message, variant, onDismiss }: TopCenterToastProps) {
+  const { t } = useTranslation('common');
+
   return createPortal(
     <div
       role="alert"
@@ -31,7 +34,7 @@ function TopCenterToast({ message, variant, onDismiss }: TopCenterToastProps) {
           type="button"
           onClick={onDismiss}
           className="shrink-0 opacity-80 hover:opacity-100"
-          aria-label="Fechar notificação"
+          aria-label={t('actions.closeNotification')}
         >
           ×
         </button>

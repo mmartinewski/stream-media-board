@@ -1,4 +1,14 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+  type KeyboardEvent as ReactKeyboardEvent,
+} from 'react';
+import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate } from 'react-router-dom';
 import { useTopCenterToast } from '../components/TopCenterToast';
@@ -8,7 +18,14 @@ import PageHeader from '../components/ui/PageHeader';
 import SearchField, { SearchIcon } from '../components/ui/SearchField';
 import { buttonClassName } from '../components/ui/buttonStyles';
 import { PAGE_CONTENT_CLASS } from '../components/ui/pageLayout';
+import { useDismissOnOutsidePointerDown } from '../hooks/useDismissOnOutsidePointerDown';
 import { api, type ControlDashboardSummary } from '../lib/api';
+
+const MENU_ITEM_CLASS =
+  'flex w-full items-center rounded-md px-2.5 py-2 text-left text-sm text-text-muted transition-colors hover:bg-surface-soft hover:text-text focus-visible:bg-surface-soft focus-visible:text-text focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-45 disabled:hover:bg-transparent disabled:hover:text-text-muted';
+
+const MENU_ITEM_DANGER_CLASS =
+  'flex w-full items-center rounded-md px-2.5 py-2 text-left text-sm text-red-300 transition-colors hover:bg-red-500/10 hover:text-red-200 focus-visible:bg-red-500/10 focus-visible:text-red-200 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-45 disabled:hover:bg-transparent disabled:hover:text-red-300';
 
 export default function ControlDashboardsListPage() {
   const { t, i18n } = useTranslation('panels');
@@ -17,8 +34,13 @@ export default function ControlDashboardsListPage() {
   const [dashboards, setDashboards] = useState<ControlDashboardSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [deletingId, setDeletingId] = useState<number | null>(null);
+  const [duplicatingId, setDuplicatingId] = useState<number | null>(null);
   const [creating, setCreating] = useState(false);
   const [search, setSearch] = useState('');
+  const [renameTarget, setRenameTarget] = useState<ControlDashboardSummary | null>(null);
+  const [renameValue, setRenameValue] = useState('');
+  const [renaming, setRenaming] = useState(false);
+  const renameReturnFocusRef = useRef<HTMLElement | null>(null);
 
   const dateFormatter = useMemo(
     () =>
@@ -74,6 +96,76 @@ export default function ControlDashboardsListPage() {
       showError(err);
     } finally {
       setDeletingId(null);
+    }
+  };
+
+  const handleDuplicate = async (source: ControlDashboardSummary) => {
+    if (duplicatingId != null) return;
+    setDuplicatingId(source.id);
+
+    const existingNames = new Set(
+      dashboards.map((dashboard) => dashboard.name.trim().toLocaleLowerCase()),
+    );
+    let copyName: string = t('duplicate.name', { name: source.name });
+    if (existingNames.has(copyName.trim().toLocaleLowerCase())) {
+      let index = 2;
+      do {
+        copyName = t('duplicate.numberedName', { name: source.name, index: String(index) });
+        index += 1;
+      } while (existingNames.has(copyName.trim().toLocaleLowerCase()));
+    }
+
+    try {
+      const copy = await api.duplicateControlDashboard(source.id, { name: copyName });
+      setDashboards((prev) => [...prev, copy]);
+      showToast(t('toast.duplicated', { name: copy.name }), 'success');
+    } catch (err) {
+      showError(err);
+    } finally {
+      setDuplicatingId(null);
+    }
+  };
+
+  const openRename = (dashboard: ControlDashboardSummary, trigger: HTMLButtonElement | null) => {
+    renameReturnFocusRef.current = trigger;
+    setRenameValue(dashboard.name);
+    setRenameTarget(dashboard);
+  };
+
+  const closeRename = () => {
+    if (renaming) return;
+    setRenameTarget(null);
+    const target = renameReturnFocusRef.current;
+    window.requestAnimationFrame(() => target?.focus());
+  };
+
+  const handleRenameSubmit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!renameTarget) return;
+    const nextName = renameValue.trim();
+    if (!nextName) return;
+
+    if (nextName === renameTarget.name) {
+      closeRename();
+      return;
+    }
+
+    setRenaming(true);
+    try {
+      const updated = await api.updateControlDashboard(renameTarget.id, { name: nextName });
+      setDashboards((prev) =>
+        prev.map((dashboard) =>
+          dashboard.id === updated.id ? { ...dashboard, ...updated } : dashboard,
+        ),
+      );
+      setRenameTarget(null);
+      showToast(t('toast.renamed', { name: updated.name }), 'success');
+      const target = renameReturnFocusRef.current;
+      window.requestAnimationFrame(() => target?.focus());
+    } catch (err) {
+      showError(err);
+    } finally {
+      setRenaming(false);
     }
   };
 
@@ -159,6 +251,7 @@ export default function ControlDashboardsListPage() {
                 <ul className="grid gap-3 sm:grid-cols-2">
                   {filtered.map((dashboard) => {
                     const isDeleting = deletingId === dashboard.id;
+                    const isDuplicating = duplicatingId === dashboard.id;
                     const isLastPanel = dashboards.length <= 1;
                     return (
                       <li key={dashboard.id}>
@@ -189,25 +282,21 @@ export default function ControlDashboardsListPage() {
                           </div>
 
                           <div className="mt-5 flex items-center justify-end gap-1.5 border-t border-surface/40 pt-3">
-                            <button
-                              type="button"
-                              disabled={isDeleting || isLastPanel}
-                              title={
-                                isLastPanel
-                                  ? t('delete.keepOne')
-                                  : t('card.deleteLabel', { name: dashboard.name })
-                              }
-                              onClick={() => void handleDelete(dashboard.id, dashboard.name)}
-                              className={buttonClassName({ variant: 'danger', size: 'sm' })}
-                            >
-                              {isDeleting ? t('actions.deleting') : t('actions.delete')}
-                            </button>
                             <Link
                               to={`/panel/${dashboard.id}`}
                               className={buttonClassName({ variant: 'secondary', size: 'sm' })}
                             >
                               {t('actions.open')}
                             </Link>
+                            <PanelCardMenu
+                              dashboard={dashboard}
+                              isLastPanel={isLastPanel}
+                              deleting={isDeleting}
+                              duplicating={isDuplicating}
+                              onDuplicate={(item) => void handleDuplicate(item)}
+                              onRename={openRename}
+                              onDelete={(item) => void handleDelete(item.id, item.name)}
+                            />
                           </div>
                         </article>
                       </li>
@@ -219,7 +308,282 @@ export default function ControlDashboardsListPage() {
           )}
         </div>
       </div>
+
+      {renameTarget ? (
+        <RenamePanelDialog
+          name={renameValue}
+          saving={renaming}
+          onNameChange={setRenameValue}
+          onCancel={closeRename}
+          onSubmit={(event) => void handleRenameSubmit(event)}
+        />
+      ) : null}
     </>
+  );
+}
+
+interface PanelCardMenuProps {
+  dashboard: ControlDashboardSummary;
+  isLastPanel: boolean;
+  deleting: boolean;
+  duplicating: boolean;
+  onDuplicate: (dashboard: ControlDashboardSummary) => void;
+  onRename: (dashboard: ControlDashboardSummary, trigger: HTMLButtonElement | null) => void;
+  onDelete: (dashboard: ControlDashboardSummary) => void;
+}
+
+function PanelCardMenu({
+  dashboard,
+  isLastPanel,
+  deleting,
+  duplicating,
+  onDuplicate,
+  onRename,
+  onDelete,
+}: PanelCardMenuProps) {
+  const { t } = useTranslation('panels');
+  const [open, setOpen] = useState(false);
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const menuRef = useRef<HTMLDivElement | null>(null);
+
+  useDismissOnOutsidePointerDown(
+    open,
+    () => setOpen(false),
+    (target) => Boolean(containerRef.current?.contains(target)),
+  );
+
+  useEffect(() => {
+    if (!open) return;
+    const firstItem = menuRef.current?.querySelector<HTMLElement>(
+      '[role="menuitem"]:not([disabled])',
+    );
+    firstItem?.focus();
+
+    const handleEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') triggerRef.current?.focus();
+    };
+    document.addEventListener('keydown', handleEscape);
+    return () => document.removeEventListener('keydown', handleEscape);
+  }, [open]);
+
+  const handleMenuKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+    event.preventDefault();
+    const items = Array.from(
+      menuRef.current?.querySelectorAll<HTMLElement>(
+        '[role="menuitem"]:not([disabled])',
+      ) ?? [],
+    );
+    if (items.length === 0) return;
+    const currentIndex = items.indexOf(document.activeElement as HTMLElement);
+    const delta = event.key === 'ArrowDown' ? 1 : -1;
+    const nextIndex =
+      currentIndex < 0
+        ? delta > 0
+          ? 0
+          : items.length - 1
+        : (currentIndex + delta + items.length) % items.length;
+    items[nextIndex]?.focus();
+  };
+
+  return (
+    <div ref={containerRef} className="relative">
+      <button
+        ref={triggerRef}
+        type="button"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-label={t('actions.more', { name: dashboard.name })}
+        title={t('actions.more', { name: dashboard.name })}
+        onClick={() => setOpen((current) => !current)}
+        className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-surface/70 bg-bg-soft text-text-muted transition-colors hover:border-accent/50 hover:text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/70"
+      >
+        <MoreIcon className="h-4 w-4" />
+      </button>
+
+      {open ? (
+        <div
+          ref={menuRef}
+          role="menu"
+          aria-label={t('actions.menuLabel')}
+          onKeyDown={handleMenuKeyDown}
+          className="absolute right-0 top-full z-30 mt-1.5 w-48 rounded-lg border border-surface/70 bg-bg-soft p-1 shadow-xl shadow-black/40"
+        >
+          <Link
+            role="menuitem"
+            to={`/panel/${dashboard.id}?edit=1`}
+            onClick={() => setOpen(false)}
+            className={MENU_ITEM_CLASS}
+          >
+            {t('actions.editLayout')}
+          </Link>
+          <button
+            role="menuitem"
+            type="button"
+            disabled={duplicating}
+            onClick={() => {
+              setOpen(false);
+              onDuplicate(dashboard);
+            }}
+            className={MENU_ITEM_CLASS}
+          >
+            {duplicating ? t('actions.duplicating') : t('actions.duplicate')}
+          </button>
+          <button
+            role="menuitem"
+            type="button"
+            onClick={() => {
+              setOpen(false);
+              onRename(dashboard, triggerRef.current);
+            }}
+            className={MENU_ITEM_CLASS}
+          >
+            {t('actions.rename')}
+          </button>
+          <div role="separator" className="my-1 border-t border-surface/50" />
+          <button
+            role="menuitem"
+            type="button"
+            disabled={deleting || isLastPanel}
+            title={isLastPanel ? t('delete.keepOne') : undefined}
+            onClick={() => {
+              setOpen(false);
+              onDelete(dashboard);
+            }}
+            className={MENU_ITEM_DANGER_CLASS}
+          >
+            {deleting ? t('actions.deleting') : t('actions.delete')}
+          </button>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+interface RenamePanelDialogProps {
+  name: string;
+  saving: boolean;
+  onNameChange: (value: string) => void;
+  onCancel: () => void;
+  onSubmit: (event: FormEvent<HTMLFormElement>) => void;
+}
+
+const DIALOG_FOCUSABLE =
+  'input:not([disabled]), button:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+function RenamePanelDialog({
+  name,
+  saving,
+  onNameChange,
+  onCancel,
+  onSubmit,
+}: RenamePanelDialogProps) {
+  const { t } = useTranslation('panels');
+  const titleId = useId();
+  const inputId = useId();
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const input = inputRef.current;
+    if (!input) return;
+    input.focus();
+    input.select();
+  }, []);
+
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        if (!saving) onCancel();
+        return;
+      }
+      if (event.key !== 'Tab') return;
+
+      const dialog = dialogRef.current;
+      if (!dialog) return;
+      const focusable = Array.from(
+        dialog.querySelectorAll<HTMLElement>(DIALOG_FOCUSABLE),
+      );
+      if (focusable.length === 0) return;
+      const first = focusable[0]!;
+      const last = focusable[focusable.length - 1]!;
+      const active = document.activeElement;
+
+      if (event.shiftKey && active === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && active === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, [onCancel, saving]);
+
+  return createPortal(
+    <div className="fixed inset-0 z-[80] flex items-center justify-center p-4">
+      <button
+        type="button"
+        aria-hidden="true"
+        tabIndex={-1}
+        disabled={saving}
+        onClick={onCancel}
+        className="absolute inset-0 cursor-default bg-black/70"
+      />
+      <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        className="relative w-full max-w-md rounded-xl border border-surface/70 bg-bg-soft p-5 shadow-2xl"
+      >
+        <form onSubmit={onSubmit}>
+          <h2 id={titleId} className="text-lg font-semibold tracking-tight text-text">
+            {t('rename.title')}
+          </h2>
+          <p className="mt-1 text-sm leading-6 text-text-muted">{t('rename.description')}</p>
+
+          <label htmlFor={inputId} className="mt-4 block">
+            <span className="mb-1.5 block text-xs font-medium text-text-muted">
+              {t('rename.label')}
+            </span>
+            <input
+              ref={inputRef}
+              id={inputId}
+              type="text"
+              value={name}
+              onChange={(event) => onNameChange(event.target.value)}
+              disabled={saving}
+              autoComplete="off"
+              className="h-10 w-full rounded-lg border border-surface/70 bg-bg px-3 text-sm text-text outline-none transition-colors focus:border-accent focus:ring-2 focus:ring-accent/20 disabled:opacity-60"
+            />
+          </label>
+
+          <div className="mt-5 flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={onCancel}
+              disabled={saving}
+              className={buttonClassName({ variant: 'secondary', size: 'sm' })}
+            >
+              {t('rename.cancel')}
+            </button>
+            <button
+              type="submit"
+              disabled={saving || !name.trim()}
+              className={buttonClassName({ variant: 'primary', size: 'sm' })}
+            >
+              {saving ? t('rename.saving') : t('rename.save')}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>,
+    document.body,
   );
 }
 
@@ -242,7 +606,7 @@ function PanelsSkeleton({ label }: { label: string }) {
             </div>
             <div className="mt-5 flex justify-end gap-2 border-t border-surface/30 pt-3">
               <div className="h-9 w-16 animate-pulse rounded-lg bg-surface/25" />
-              <div className="h-9 w-16 animate-pulse rounded-lg bg-surface/30" />
+              <div className="h-9 w-9 animate-pulse rounded-lg bg-surface/30" />
             </div>
           </div>
         ))}
@@ -269,6 +633,21 @@ function PlusIcon({ className }: { className?: string }) {
       strokeWidth="2"
     >
       <path d="M10 4v12M4 10h12" />
+    </svg>
+  );
+}
+
+function MoreIcon({ className }: { className?: string }) {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 20 20"
+      className={className}
+      fill="currentColor"
+    >
+      <circle cx="4.5" cy="10" r="1.4" />
+      <circle cx="10" cy="10" r="1.4" />
+      <circle cx="15.5" cy="10" r="1.4" />
     </svg>
   );
 }

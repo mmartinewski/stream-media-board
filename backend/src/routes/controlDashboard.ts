@@ -4,6 +4,7 @@ import {
   countControlDashboards,
   createControlDashboard,
   deleteControlDashboard,
+  duplicateControlDashboard,
   getControlDashboardById,
   listControlDashboards,
   listControlDashboardWidgets,
@@ -61,6 +62,28 @@ export function controlDashboardRouter(): Router {
         columns: created.columns,
         updated_at: created.updated_at,
         created_at: created.created_at,
+      });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.post('/:id/duplicate', (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const db = getDb(paths.databaseFile);
+      const id = parseIdParam(req.params.id);
+      const body = (req.body ?? {}) as { name?: unknown };
+      const name = typeof body.name === 'string' ? body.name : undefined;
+      const copy = duplicateControlDashboard(db, id, name);
+      if (!copy) {
+        throw new HttpError(404, 'Dashboard not found.', 'dashboard_not_found');
+      }
+      res.status(201).json({
+        id: copy.id,
+        name: copy.name,
+        columns: copy.columns,
+        updated_at: copy.updated_at,
+        created_at: copy.created_at,
       });
     } catch (err) {
       next(err);

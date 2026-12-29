@@ -222,6 +222,42 @@ export function deleteControlDashboard(db: BetterDatabase, id: number): boolean 
   return result.changes > 0;
 }
 
+export function duplicateControlDashboard(
+  db: BetterDatabase,
+  sourceId: number,
+  name?: string,
+): ControlDashboardRow | null {
+  ensureControlDashboardSchema(db);
+  const source = getControlDashboardById(db, sourceId);
+  if (!source) return null;
+
+  const copyName = name?.trim() || `${source.name} (copy)`;
+  const createCopy = db.transaction(() => {
+    const result = db
+      .prepare(`INSERT INTO control_dashboards(name, columns) VALUES (?, ?)`)
+      .run(copyName, source.columns);
+    const copyId = Number(result.lastInsertRowid);
+
+    db.prepare(
+      `INSERT INTO control_dashboard_widgets(
+         dashboard_id, widget_type, grid_x, grid_y, grid_w, grid_h,
+         macro_id, clip_id, gif_provider, gif_external_id, markdown_body
+       )
+       SELECT
+         ?, widget_type, grid_x, grid_y, grid_w, grid_h,
+         macro_id, clip_id, gif_provider, gif_external_id, markdown_body
+       FROM control_dashboard_widgets
+       WHERE dashboard_id = ?
+       ORDER BY grid_y ASC, grid_x ASC, id ASC`,
+    ).run(copyId, sourceId);
+
+    return copyId;
+  });
+
+  const copyId = createCopy();
+  return getControlDashboardById(db, copyId);
+}
+
 export function listControlDashboardWidgets(
   db: BetterDatabase,
   dashboardId: number,

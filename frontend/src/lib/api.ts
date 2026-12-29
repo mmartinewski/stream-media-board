@@ -1161,6 +1161,12 @@ export const api = {
     }),
   getControlDashboard: (id: number) =>
     request<ControlDashboardResponse>(`/api/control-dashboard/${id}`),
+  duplicateControlDashboard: (id: number, body?: { name?: string }) =>
+    request<ControlDashboardSummary>(`/api/control-dashboard/${id}/duplicate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body ?? {}),
+    }),
   updateControlDashboard: (id: number, body: { name?: string; columns?: number }) =>
     request<ControlDashboardSummary>(`/api/control-dashboard/${id}`, {
       method: 'PATCH',
