@@ -9,16 +9,18 @@ import {
 } from './languages';
 import common from './locales/en/common';
 import nav from './locales/en/nav';
+import panels from './locales/en/panels';
 import shell from './locales/en/shell';
 
 export const defaultNS = 'common' as const;
-export const namespaces = ['common', 'nav', 'shell'] as const;
+export const namespaces = ['common', 'nav', 'shell', 'panels'] as const;
 
 export const resources = {
   en: {
     common,
     nav,
     shell,
+    panels,
   },
 } as const;
 

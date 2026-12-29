@@ -1,9 +1,17 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Link, useNavigate } from 'react-router-dom';
 import { useTopCenterToast } from '../components/TopCenterToast';
+import { PanelIcon } from '../components/navigation/navIcons';
+import EmptyState from '../components/ui/EmptyState';
+import PageHeader from '../components/ui/PageHeader';
+import SearchField, { SearchIcon } from '../components/ui/SearchField';
+import { buttonClassName } from '../components/ui/buttonStyles';
+import { PAGE_CONTENT_CLASS } from '../components/ui/pageLayout';
 import { api, type ControlDashboardSummary } from '../lib/api';
 
 export default function ControlDashboardsListPage() {
+  const { t, i18n } = useTranslation('panels');
   const navigate = useNavigate();
   const { showToast, toastPortal } = useTopCenterToast();
   const [dashboards, setDashboards] = useState<ControlDashboardSummary[]>([]);
@@ -11,6 +19,15 @@ export default function ControlDashboardsListPage() {
   const [deletingId, setDeletingId] = useState<number | null>(null);
   const [creating, setCreating] = useState(false);
   const [search, setSearch] = useState('');
+
+  const dateFormatter = useMemo(
+    () =>
+      new Intl.DateTimeFormat(i18n.resolvedLanguage || i18n.language || 'en', {
+        dateStyle: 'medium',
+        timeStyle: 'short',
+      }),
+    [i18n.language, i18n.resolvedLanguage],
+  );
 
   const showError = useCallback(
     (err: unknown) => {
@@ -34,7 +51,7 @@ export default function ControlDashboardsListPage() {
   const handleCreate = async () => {
     setCreating(true);
     try {
-      const created = await api.createControlDashboard({ name: 'Novo painel' });
+      const created = await api.createControlDashboard({ name: t('defaultName') });
       navigate(`/panel/${created.id}`);
     } catch (err) {
       showError(err);
@@ -45,10 +62,10 @@ export default function ControlDashboardsListPage() {
 
   const handleDelete = async (id: number, name: string) => {
     if (dashboards.length <= 1) {
-      showToast('É preciso manter pelo menos um painel.', 'error');
+      showToast(t('delete.keepOne'), 'error');
       return;
     }
-    if (!window.confirm(`Excluir o painel "${name}"?`)) return;
+    if (!window.confirm(t('delete.confirm', { name }))) return;
     setDeletingId(id);
     try {
       await api.deleteControlDashboard(id);
@@ -66,107 +83,192 @@ export default function ControlDashboardsListPage() {
     return dashboards.filter((d) => d.name.toLowerCase().includes(query));
   }, [dashboards, search]);
 
+  const createButton = (className = '') => (
+    <button
+      type="button"
+      onClick={() => void handleCreate()}
+      disabled={creating}
+      className={buttonClassName({ variant: 'primary', className })}
+    >
+      {creating ? (
+        t('actions.creating')
+      ) : (
+        <>
+          <PlusIcon className="h-4 w-4" />
+          {t('actions.new')}
+        </>
+      )}
+    </button>
+  );
+
   return (
     <>
       {toastPortal}
-      <div className="w-full max-w-3xl pb-8">
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h1 className="text-xl font-semibold">Painéis</h1>
-            <p className="mt-1 text-sm text-text-muted">
-              Crie e abra dashboards com macros, clipes, GIFs e texto.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() => void handleCreate()}
-            disabled={creating}
-            className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-bg disabled:opacity-50"
-          >
-            {creating ? 'Criando…' : 'Novo painel'}
-          </button>
-        </div>
+      <div className="pb-10">
+        <PageHeader
+          title={t('title')}
+          description={t('description')}
+          actions={createButton('w-full sm:w-auto')}
+        />
 
-        {dashboards.length > 0 ? (
-          <div className="relative mb-4">
-            <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-text-muted">
-              <SearchIcon />
-            </span>
-            <input
-              type="search"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Buscar painéis"
-              aria-label="Buscar painéis"
-              className="w-full rounded-md border border-surface bg-bg-soft py-2 pl-9 pr-3 text-sm outline-none focus:border-accent"
+        <div className={PAGE_CONTENT_CLASS}>
+          {loading ? (
+            <PanelsSkeleton label={t('loading')} />
+          ) : dashboards.length === 0 ? (
+            <EmptyState
+              icon={<PanelIcon className="h-5 w-5" />}
+              title={t('empty.title')}
+              description={t('empty.description')}
+              action={createButton()}
             />
-          </div>
-        ) : null}
+          ) : (
+            <>
+              <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <SearchField
+                  value={search}
+                  onChange={setSearch}
+                  placeholder={t('search.placeholder')}
+                  ariaLabel={t('search.label')}
+                  clearLabel={t('actions.clearSearch')}
+                  className="w-full sm:max-w-sm"
+                />
+                <p
+                  className="text-sm text-text-muted sm:ml-auto"
+                  aria-live="polite"
+                >
+                  {t('count', { count: filtered.length })}
+                </p>
+              </div>
 
-        {loading ? (
-          <p className="text-sm text-text-muted">Carregando…</p>
-        ) : dashboards.length === 0 ? (
-          <p className="text-sm text-text-muted">Nenhum painel ainda. Crie o primeiro.</p>
-        ) : filtered.length === 0 ? (
-          <p className="text-sm text-text-muted">{`Nenhum painel correspondente a "${search.trim()}".`}</p>
-        ) : (
-          <ul className="flex flex-col gap-2">
-            {filtered.map((dashboard) => (
-              <li
-                key={dashboard.id}
-                className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-surface bg-surface-soft/40 px-3 py-3"
-              >
-                <div className="min-w-0 flex-1">
-                  <Link
-                    to={`/panel/${dashboard.id}`}
-                    className="font-medium text-text hover:text-accent"
-                  >
-                    {dashboard.name}
-                  </Link>
-                  <p className="mt-0.5 text-xs text-text-muted">
-                    Atualizado {formatUpdatedAt(dashboard.updated_at)}
-                  </p>
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  <Link
-                    to={`/panel/${dashboard.id}`}
-                    className="rounded-md border border-surface px-3 py-1.5 text-sm hover:border-accent"
-                  >
-                    Abrir
-                  </Link>
-                  <button
-                    type="button"
-                    disabled={deletingId === dashboard.id || dashboards.length <= 1}
-                    onClick={() => void handleDelete(dashboard.id, dashboard.name)}
-                    className="rounded-md border border-red-500/40 px-3 py-1.5 text-sm text-red-300 hover:bg-red-500/10 disabled:opacity-50"
-                  >
-                    Excluir
-                  </button>
-                </div>
-              </li>
-            ))}
-          </ul>
-        )}
+              {filtered.length === 0 ? (
+                <EmptyState
+                  icon={<SearchIcon className="h-5 w-5" />}
+                  title={t('noResults.title')}
+                  description={t('noResults.description', { query: search.trim() })}
+                  action={
+                    <button
+                      type="button"
+                      onClick={() => setSearch('')}
+                      className={buttonClassName({ variant: 'secondary', size: 'sm' })}
+                    >
+                      {t('actions.clearSearch')}
+                    </button>
+                  }
+                />
+              ) : (
+                <ul className="grid gap-3 sm:grid-cols-2">
+                  {filtered.map((dashboard) => {
+                    const isDeleting = deletingId === dashboard.id;
+                    const isLastPanel = dashboards.length <= 1;
+                    return (
+                      <li key={dashboard.id}>
+                        <article className="flex h-full flex-col rounded-xl border border-surface/60 bg-bg-soft/60 p-4 transition-colors hover:border-accent/35 hover:bg-bg-soft">
+                          <div className="flex items-start gap-3">
+                            <span
+                              aria-hidden="true"
+                              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-surface/60 bg-surface/20 text-accent-highlight"
+                            >
+                              <PanelIcon className="h-[18px] w-[18px]" />
+                            </span>
+                            <div className="min-w-0 flex-1">
+                              <h2 className="truncate text-base font-semibold leading-6 tracking-tight text-text">
+                                <Link
+                                  to={`/panel/${dashboard.id}`}
+                                  aria-label={t('card.openLabel', { name: dashboard.name })}
+                                  className="rounded-sm outline-none transition-colors hover:text-accent-highlight focus-visible:ring-2 focus-visible:ring-accent/70"
+                                >
+                                  {dashboard.name}
+                                </Link>
+                              </h2>
+                              <p className="mt-0.5 text-xs text-text-muted">
+                                {t('card.updated', {
+                                  date: formatUpdatedAt(dashboard.updated_at, dateFormatter),
+                                })}
+                              </p>
+                            </div>
+                          </div>
+
+                          <div className="mt-5 flex items-center justify-end gap-1.5 border-t border-surface/40 pt-3">
+                            <button
+                              type="button"
+                              disabled={isDeleting || isLastPanel}
+                              title={
+                                isLastPanel
+                                  ? t('delete.keepOne')
+                                  : t('card.deleteLabel', { name: dashboard.name })
+                              }
+                              onClick={() => void handleDelete(dashboard.id, dashboard.name)}
+                              className={buttonClassName({ variant: 'danger', size: 'sm' })}
+                            >
+                              {isDeleting ? t('actions.deleting') : t('actions.delete')}
+                            </button>
+                            <Link
+                              to={`/panel/${dashboard.id}`}
+                              className={buttonClassName({ variant: 'secondary', size: 'sm' })}
+                            >
+                              {t('actions.open')}
+                            </Link>
+                          </div>
+                        </article>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </>
+          )}
+        </div>
       </div>
     </>
   );
 }
 
-function formatUpdatedAt(value: string): string {
-  const date = new Date(value.includes('T') ? value : value.replace(' ', 'T') + 'Z');
-  if (Number.isNaN(date.getTime())) return value;
-  return date.toLocaleString();
+function PanelsSkeleton({ label }: { label: string }) {
+  return (
+    <div role="status" aria-live="polite">
+      <span className="sr-only">{label}</span>
+      <div className="grid gap-3 sm:grid-cols-2" aria-hidden="true">
+        {[0, 1, 2, 3].map((item) => (
+          <div
+            key={item}
+            className="rounded-xl border border-surface/40 bg-bg-soft/40 p-4"
+          >
+            <div className="flex gap-3">
+              <div className="h-10 w-10 animate-pulse rounded-lg bg-surface/40" />
+              <div className="flex-1 space-y-2.5 pt-1">
+                <div className="h-3.5 w-2/3 animate-pulse rounded bg-surface/40" />
+                <div className="h-2.5 w-1/3 animate-pulse rounded bg-surface/30" />
+              </div>
+            </div>
+            <div className="mt-5 flex justify-end gap-2 border-t border-surface/30 pt-3">
+              <div className="h-9 w-16 animate-pulse rounded-lg bg-surface/25" />
+              <div className="h-9 w-16 animate-pulse rounded-lg bg-surface/30" />
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
 }
 
-function SearchIcon() {
+function formatUpdatedAt(value: string, formatter: Intl.DateTimeFormat): string {
+  const date = new Date(value.includes('T') ? value : value.replace(' ', 'T') + 'Z');
+  if (Number.isNaN(date.getTime())) return value;
+  return formatter.format(date);
+}
+
+function PlusIcon({ className }: { className?: string }) {
   return (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <path
-        d="M10.5 18a7.5 7.5 0 1 1 0-15 7.5 7.5 0 0 1 0 15Z"
-        stroke="currentColor"
-        strokeWidth="2"
-      />
-      <path d="M16.5 16.5 21 21" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 20 20"
+      className={className}
+      fill="none"
+      stroke="currentColor"
+      strokeLinecap="round"
+      strokeWidth="2"
+    >
+      <path d="M10 4v12M4 10h12" />
     </svg>
   );
 }

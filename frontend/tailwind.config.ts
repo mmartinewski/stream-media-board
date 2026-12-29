@@ -21,6 +21,8 @@ const config: Config = {
         accent: {
           DEFAULT: '#6366F1',
           soft: '#3B82F6',
+          strong: '#4F46E5',
+          highlight: '#A5B4FC',
         },
       },
     },
