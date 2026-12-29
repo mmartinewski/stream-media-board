@@ -149,7 +149,7 @@ flowchart TB
 
 ### 3.1 Navegação do app (v1 proposto)
 
-| Rota | Menu (`AppSideMenu`) | Página | Função |
+| Rota | Menu (`navigation/navConfig.ts`) | Página | Função |
 | --- | --- | --- | --- |
 | `/` | **Media Board** | `DashboardPage` (rótulo UI atualizado) | Clips |
 | `/checklists` | **Checklists** | `ChecklistsListPage` (novo) | Listagem de checklists |
@@ -558,7 +558,7 @@ Implementação sugerida: componente `TodoOverlayLayer.tsx` importado por `Brows
 
 ### 9.1 Media Board (renomear Dashboard)
 
-- Menu lateral: rótulo **Media Board** em vez de **Dashboard** ([`AppSideMenu.tsx`](../frontend/src/components/AppSideMenu.tsx)).
+- Menu lateral: rótulo **Media Board** em vez de **Dashboard** ([`navConfig.ts`](../frontend/src/components/navigation/navConfig.ts)).
 - Rota permanece `/`; página pode manter o nome de arquivo `DashboardPage.tsx` no v1 (refactor de componente opcional depois).
 - Textos de ajuda que citam “dashboard” passam a “Media Board” (form de clip, layout areas, toasts).
 - **Sem** cards ou atalhos de checklists nesta tela — só clips.
@@ -666,7 +666,7 @@ Tipos e métodos em [`frontend/src/lib/api.ts`](../frontend/src/lib/api.ts); tip
 | SSE | `browserSourceHub.ts`, `routes/browserSource.ts` (status) |
 | Frontend API | `lib/api.ts`, `lib/todoOverlay.ts` |
 | Overlay | `BrowserSourcePage.tsx`, `components/TodoOverlayLayer.tsx`, `index.css` |
-| Admin | `pages/ChecklistsListPage.tsx`, `pages/ChecklistEditorPage.tsx`, `App.tsx`, `AppSideMenu.tsx`; rótulos Media Board em `DashboardPage` / textos |
+| Admin | `pages/ChecklistsListPage.tsx`, `pages/ChecklistEditorPage.tsx`, `App.tsx`, `components/navigation/navConfig.ts`; rótulos Media Board em `DashboardPage` / textos |
 
 ---
 

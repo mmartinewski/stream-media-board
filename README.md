@@ -106,6 +106,8 @@ npm run dev
 - Backend Express: `http://localhost:3847`
 - To use a phone, open the network URL shown by Vite and keep the backend running on the streaming PC.
 
+Admin UI strings are translated with i18next (English is the source and fallback locale). See [docs/i18n.md](docs/i18n.md) for the catalog layout and how to add a language.
+
 ## Local Production
 
 ```bash

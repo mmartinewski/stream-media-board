@@ -36,7 +36,7 @@ Nomes internos usam prefixo genérico (`media-search`, `provider: giphy`) para p
 - Seção de configuração na própria tela (setup quando a chave estiver ausente).
 - Proxy de busca e play no backend.
 - Reprodução no overlay via [`BrowserSourcePage.tsx`](../frontend/src/pages/BrowserSourcePage.tsx) e layout areas.
-- Item **GIFs** no menu lateral ([`AppSideMenu.tsx`](../frontend/src/components/AppSideMenu.tsx)).
+- Item **GIFs** no menu lateral ([`navConfig.ts`](../frontend/src/components/navigation/navConfig.ts)).
 - Analytics e atribuição conforme termos GIPHY.
 
 ### 1.4 Out of scope (v1)
@@ -294,7 +294,7 @@ Erros comuns: `401` key ausente/inválida; `429` rate limit beta; `404` GIF id i
 | --- | --- |
 | Rota | `/gifs` em [`App.tsx`](../frontend/src/App.tsx) |
 | Página | `GifsPage.tsx` (novo) |
-| Menu | Item **GIFs** em [`AppSideMenu.tsx`](../frontend/src/components/AppSideMenu.tsx) |
+| Menu | Item **GIFs** em [`navConfig.ts`](../frontend/src/components/navigation/navConfig.ts) |
 | API client | Métodos em [`api.ts`](../frontend/src/lib/api.ts) |
 | Layout visual | Padrão de busca de [`ChecklistsListPage.tsx`](../frontend/src/pages/ChecklistsListPage.tsx) |
 
@@ -413,4 +413,4 @@ Quando solicitar **Upgrade to Production** no dashboard GIPHY:
 | Overlay player | [`frontend/src/pages/BrowserSourcePage.tsx`](../frontend/src/pages/BrowserSourcePage.tsx) |
 | Layout slot CSS | [`frontend/src/lib/layoutSlot.ts`](../frontend/src/lib/layoutSlot.ts) |
 | App settings | [`backend/src/db/repositories/settings.ts`](../backend/src/db/repositories/settings.ts) |
-| Menu lateral | [`frontend/src/components/AppSideMenu.tsx`](../frontend/src/components/AppSideMenu.tsx) |
+| Menu lateral | [`frontend/src/components/navigation/navConfig.ts`](../frontend/src/components/navigation/navConfig.ts) |

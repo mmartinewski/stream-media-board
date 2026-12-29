@@ -1,0 +1,58 @@
+import i18n from 'i18next';
+import { initReactI18next } from 'react-i18next';
+import {
+  DEFAULT_LANGUAGE,
+  LANGUAGES,
+  readStoredLanguage,
+  writeStoredLanguage,
+  type LanguageCode,
+} from './languages';
+import common from './locales/en/common';
+import nav from './locales/en/nav';
+import shell from './locales/en/shell';
+
+export const defaultNS = 'common' as const;
+export const namespaces = ['common', 'nav', 'shell'] as const;
+
+export const resources = {
+  en: {
+    common,
+    nav,
+    shell,
+  },
+} as const;
+
+function resolveInitialLanguage(): LanguageCode {
+  return readStoredLanguage() ?? DEFAULT_LANGUAGE;
+}
+
+const initialLanguage = resolveInitialLanguage();
+
+void i18n.use(initReactI18next).init({
+  resources,
+  lng: initialLanguage,
+  fallbackLng: DEFAULT_LANGUAGE,
+  supportedLngs: LANGUAGES.map((language) => language.code),
+  defaultNS,
+  ns: namespaces,
+  interpolation: { escapeValue: false },
+  returnNull: false,
+  initAsync: false,
+});
+
+if (typeof document !== 'undefined') {
+  document.documentElement.lang = initialLanguage;
+}
+
+i18n.on('languageChanged', (language) => {
+  if (typeof document !== 'undefined') {
+    document.documentElement.lang = language;
+  }
+});
+
+export async function setAppLanguage(language: LanguageCode): Promise<void> {
+  await i18n.changeLanguage(language);
+  writeStoredLanguage(language);
+}
+
+export default i18n;
