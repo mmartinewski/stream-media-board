@@ -16,6 +16,7 @@ import { layoutAreasRouter } from './routes/layoutAreas.js';
 import { stageCategoriesRouter } from './routes/stageCategories.js';
 import { todoListsRouter } from './routes/todoLists.js';
 import { browserSourceRouter } from './routes/browserSource.js';
+import { cueRouter } from './routes/cue.js';
 import { integrationsRouter } from './routes/integrations.js';
 import { mediaSearchRouter } from './routes/mediaSearch.js';
 import { twitchIntegrationRouter } from './routes/twitchIntegration.js';
@@ -46,6 +47,7 @@ export function createApp(paths: AppPaths): Express {
   app.use('/api/categories', categoriesRouter(paths));
   app.use('/api/category-thumbnails', categoryThumbnailsRouter(paths));
   app.use('/api/browser-source', browserSourceRouter(paths));
+  app.use('/api/cue', cueRouter(paths));
   app.use('/api/layout-areas', layoutAreasRouter());
   app.use('/api/stage-categories', stageCategoriesRouter());
   app.use('/api/todo-lists', todoListsRouter());

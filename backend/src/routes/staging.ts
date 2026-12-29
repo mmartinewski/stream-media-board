@@ -193,6 +193,9 @@ function streamMediaFile(req: Request, res: Response, filePath: string): void {
   const mime = guessMimeFromPath(filePath);
   res.setHeader('Accept-Ranges', 'bytes');
   res.setHeader('Content-Type', mime);
+  // Staging files are immutable for a processId: let the waveform fetch and the
+  // <audio>/<video> element reuse the same cached response.
+  res.setHeader('Cache-Control', 'private, max-age=86400, immutable');
 
   const range = req.headers.range;
   if (range && /^bytes=\d*-\d*$/.test(range)) {

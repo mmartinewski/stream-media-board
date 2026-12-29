@@ -428,8 +428,8 @@ export function clipsRouter(): Router {
           const mirror = parseClipMirrorField(body, clipType);
           const loop = parseClipLoopField(body, clipType);
           const videoCropField = clipType === 'video' ? readVideoCropField(body) : null;
-          const cutStartTime = clipType === 'video' ? field(body, 'cut_start_time') : '';
-          const cutEndTime = clipType === 'video' ? field(body, 'cut_end_time') : '';
+          const cutStartTime = field(body, 'cut_start_time');
+          const cutEndTime = field(body, 'cut_end_time');
           const file = req.file;
 
           if (!title) {

@@ -1,5 +1,11 @@
 export type VideoOrientation = 'landscape' | 'portrait';
-export type BrowserSourceMode = 'universal' | 'audio' | 'landscape' | 'portrait' | 'stage';
+export type BrowserSourceMode =
+  | 'universal'
+  | 'audio'
+  | 'landscape'
+  | 'portrait'
+  | 'stage'
+  | 'cue';
 
 export function parseBrowserSourceMode(value: string | null): BrowserSourceMode {
   const normalized = (value ?? 'universal').trim().toLowerCase();
@@ -8,7 +14,8 @@ export function parseBrowserSourceMode(value: string | null): BrowserSourceMode 
     normalized === 'landscape' ||
     normalized === 'portrait' ||
     normalized === 'stage' ||
-    normalized === 'universal'
+    normalized === 'universal' ||
+    normalized === 'cue'
   ) {
     return normalized;
   }

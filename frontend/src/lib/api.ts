@@ -354,6 +354,21 @@ export interface BrowserSourceStatusResponse {
   active_todo_list_id?: number | null;
 }
 
+export interface CueCustomSoundDto {
+  url: string;
+  original_name: string;
+  mime_type: string;
+  updated_at: string;
+}
+
+export interface CueSettingsResponse {
+  volume: number;
+  default_sound_url: string;
+  active_sound_url: string;
+  custom_sound: CueCustomSoundDto | null;
+  cue_page_path: string;
+}
+
 export interface PrefetchResponse {
   process_id: string;
   duration_seconds: number;
@@ -775,6 +790,27 @@ export const api = {
     }),
   getBrowserSourceStatus: () =>
     request<BrowserSourceStatusResponse>('/api/browser-source/status'),
+  getCueSettings: () => request<CueSettingsResponse>('/api/cue'),
+  updateCueSettings: (body: { volume: number }) =>
+    request<CueSettingsResponse>('/api/cue/settings', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    }),
+  uploadCueSound: (sound: File) => {
+    const form = new FormData();
+    form.append('sound', sound);
+    return request<CueSettingsResponse>('/api/cue/sound', {
+      method: 'POST',
+      body: form,
+    });
+  },
+  deleteCueSound: () =>
+    request<CueSettingsResponse>('/api/cue/sound', { method: 'DELETE' }),
+  testCueSound: () =>
+    request<{ status: string; connected_cue_clients: number }>('/api/cue/test', {
+      method: 'POST',
+    }),
   getClipAudioDownloadUrl: (id: number) => `/api/clips/${id}/audio?download=1`,
   getClipVideoDownloadUrl: (id: number) => `/api/clips/${id}/video?download=1`,
   getCategories: () =>

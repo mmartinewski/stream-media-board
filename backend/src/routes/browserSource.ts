@@ -61,6 +61,7 @@ export function browserSourceRouter(paths: AppPaths): Router {
         landscape: '/overlay/browser?mode=landscape',
         portrait: '/overlay/browser?mode=portrait',
         stage: '/overlay/browser?mode=stage',
+        cue: '/overlay/cue',
       },
     });
   });

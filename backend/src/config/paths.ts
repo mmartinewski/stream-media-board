@@ -25,6 +25,7 @@ export interface AppPaths {
   readonly mediaTodoBackgrounds: string;
   readonly mediaTodoThumbnails: string;
   readonly mediaGifs: string;
+  readonly mediaCue: string;
   readonly mediaTemp: string;
   readonly logs: string;
   readonly logFile: string;
@@ -53,6 +54,7 @@ export function resolvePaths(): AppPaths {
   const mediaTodoBackgrounds = join(appData, 'media', 'todo-backgrounds');
   const mediaTodoThumbnails = join(appData, 'media', 'todo-thumbnails');
   const mediaGifs = join(appData, 'media', 'gifs');
+  const mediaCue = join(appData, 'media', 'cue');
   const mediaTemp = join(appData, 'media', 'temp');
   const logs = join(appData, 'logs');
 
@@ -73,6 +75,7 @@ export function resolvePaths(): AppPaths {
     mediaTodoBackgrounds,
     mediaTodoThumbnails,
     mediaGifs,
+    mediaCue,
     mediaTemp,
     logs,
     logFile: join(logs, 'latest.log'),
@@ -123,6 +126,7 @@ export function ensureAppDataDirs(paths: AppPaths): void {
     paths.mediaTodoBackgrounds,
     paths.mediaTodoThumbnails,
     paths.mediaGifs,
+    paths.mediaCue,
     paths.mediaTemp,
     paths.logs,
   ]) {

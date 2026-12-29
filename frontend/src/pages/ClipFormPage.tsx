@@ -19,11 +19,10 @@ import {
   type BrowserSourceMode,
 } from '../lib/videoOrientation';
 import { normalizeVideoCrop, type VideoCropRect } from '../lib/videoCrop';
+import AudioClipEditor from '../components/AudioClipEditor';
 import VideoClipEditor, { type VideoClipEditorHandle } from '../components/VideoClipEditor';
 import { isValidYoutubeUrl } from '../lib/youtube';
 import { isValidTimeString, secondsToTimeString, timeStringToSeconds } from '../lib/time';
-import { bindDocumentPointerDrag } from '../lib/documentPointerDrag';
-import { effectiveVolumeToElement } from '../lib/volume';
 
 type AudioSourceType = 'youtube' | 'mp3-url' | 'local-file';
 type VideoSourceType = 'youtube' | 'local-file';
@@ -327,273 +326,6 @@ function droppedImageUrl(dataTransfer: DataTransfer): string {
   return isValidHttpUrl(plain) ? plain : '';
 }
 
-function getAudioContext(): AudioContext {
-  return new AudioContext();
-}
-
-function WaveformTrimmer({
-  audioUrl,
-  durationSeconds,
-  startTime,
-  endTime,
-  onStartChange,
-  onEndChange,
-  playheadSec = null,
-  onTrimRelease,
-}: {
-  audioUrl: string;
-  durationSeconds: number | null;
-  startTime: string;
-  endTime: string;
-  onStartChange: (value: string) => void;
-  onEndChange: (value: string) => void;
-  playheadSec?: number | null;
-  onTrimRelease?: () => void;
-}) {
-  const canvasRef = useRef<HTMLCanvasElement>(null);
-  const dragRef = useRef<'start' | 'end' | null>(null);
-  const docDragCleanupRef = useRef<(() => void) | null>(null);
-  const activePointerIdRef = useRef<number | null>(null);
-  const finishDragRef = useRef<() => void>(() => {});
-  const handleDragMoveRef = useRef<(clientX: number) => void>(() => {});
-  const [scrubPlayheadSec, setScrubPlayheadSec] = useState<number | null>(null);
-  const [peaks, setPeaks] = useState<number[]>([]);
-  const [canvasWidth, setCanvasWidth] = useState(0);
-  const [loading, setLoading] = useState(false);
-  const [waveError, setWaveError] = useState<string | null>(null);
-
-  const duration = durationSeconds ?? 0;
-  const startSec = isValidTimeString(startTime) ? timeStringToSeconds(startTime) : 0;
-  const endSec = isValidTimeString(endTime)
-    ? timeStringToSeconds(endTime)
-    : Math.min(duration, MAX_CLIP_SEC);
-
-  const effectivePlayheadSec = scrubPlayheadSec ?? playheadSec;
-
-  useEffect(() => {
-    return () => {
-      docDragCleanupRef.current?.();
-      docDragCleanupRef.current = null;
-    };
-  }, []);
-
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const update = () => setCanvasWidth(canvas.clientWidth);
-    update();
-    const observer = new ResizeObserver(update);
-    observer.observe(canvas);
-    return () => observer.disconnect();
-  }, []);
-
-  useEffect(() => {
-    if (!audioUrl) return;
-    let cancelled = false;
-    setLoading(true);
-    setWaveError(null);
-    setPeaks([]);
-
-    (async () => {
-      try {
-        const res = await fetch(audioUrl);
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const audioData = await res.arrayBuffer();
-        const ctx = getAudioContext();
-        const buffer = await ctx.decodeAudioData(audioData.slice(0));
-        await ctx.close();
-        if (cancelled) return;
-
-        const channel = buffer.getChannelData(0);
-        const targetBars = Math.max(120, Math.min(600, Math.round((canvasWidth || 600) / 3)));
-        const blockSize = Math.max(1, Math.floor(channel.length / targetBars));
-        const nextPeaks: number[] = [];
-        for (let i = 0; i < targetBars; i += 1) {
-          let max = 0;
-          const start = i * blockSize;
-          const end = Math.min(channel.length, start + blockSize);
-          for (let j = start; j < end; j += 1) {
-            const v = Math.abs(channel[j] ?? 0);
-            if (v > max) max = v;
-          }
-          nextPeaks.push(max);
-        }
-        const peakMax = Math.max(...nextPeaks, 0.001);
-        setPeaks(nextPeaks.map((p) => p / peakMax));
-      } catch {
-        if (!cancelled) {
-          setWaveError('Could not draw the waveform for this audio.');
-        }
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    })();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [audioUrl, canvasWidth]);
-
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const cssWidth = Math.max(1, canvas.clientWidth);
-    const cssHeight = Math.max(1, canvas.clientHeight);
-    const dpr = window.devicePixelRatio || 1;
-    canvas.width = Math.round(cssWidth * dpr);
-    canvas.height = Math.round(cssHeight * dpr);
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, cssWidth, cssHeight);
-
-    ctx.fillStyle = '#0b0f14';
-    ctx.fillRect(0, 0, cssWidth, cssHeight);
-
-    const mid = cssHeight / 2;
-    const barGap = 1;
-    const barWidth = Math.max(1, cssWidth / Math.max(peaks.length, 1) - barGap);
-    const startX = duration > 0 ? (startSec / duration) * cssWidth : 0;
-    const endX = duration > 0 ? (endSec / duration) * cssWidth : 0;
-
-    peaks.forEach((peak, index) => {
-      const x = index * (barWidth + barGap);
-      const h = Math.max(1, peak * (cssHeight - 18));
-      const inSelection = x >= startX && x <= endX;
-      ctx.fillStyle = inSelection ? '#38bdf8' : '#475569';
-      ctx.fillRect(x, mid - h / 2, barWidth, h);
-    });
-
-    ctx.fillStyle = 'rgba(56, 189, 248, 0.16)';
-    ctx.fillRect(startX, 0, Math.max(0, endX - startX), cssHeight);
-
-    for (const x of [startX, endX]) {
-      ctx.fillStyle = '#e5f6ff';
-      ctx.fillRect(x - 2, 0, 4, cssHeight);
-      ctx.beginPath();
-      ctx.arc(x, mid, 7, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    if (effectivePlayheadSec !== null && duration > 0) {
-      const playheadX = clampNumber((effectivePlayheadSec / duration) * cssWidth, 0, cssWidth);
-      ctx.fillStyle = '#fcd34d';
-      ctx.shadowColor = 'rgba(252, 211, 77, 0.85)';
-      ctx.shadowBlur = 8;
-      ctx.fillRect(playheadX - 1, 0, 2, cssHeight);
-      ctx.shadowBlur = 0;
-      ctx.beginPath();
-      ctx.moveTo(playheadX, 0);
-      ctx.lineTo(playheadX + 5, 5);
-      ctx.lineTo(playheadX - 5, 5);
-      ctx.closePath();
-      ctx.fillStyle = '#fcd34d';
-      ctx.fill();
-    }
-  }, [peaks, canvasWidth, duration, startSec, endSec, effectivePlayheadSec]);
-
-  const xToSeconds = (clientX: number): number => {
-    const canvas = canvasRef.current;
-    if (!canvas || duration <= 0) return 0;
-    const rect = canvas.getBoundingClientRect();
-    return clampNumber(((clientX - rect.left) / rect.width) * duration, 0, duration);
-  };
-
-  const applyStart = (value: number) => {
-    const maxStart = Math.max(0, endSec - MIN_CLIP_SEC);
-    const minStart = Math.max(0, endSec - MAX_CLIP_SEC);
-    const clamped = clampNumber(value, minStart, maxStart);
-    if (dragRef.current === 'start' && duration > 0) {
-      setScrubPlayheadSec(clamped);
-    }
-    onStartChange(secondsToTimeString(clamped));
-  };
-
-  const applyEnd = (value: number) => {
-    const minEnd = Math.min(duration, startSec + MIN_CLIP_SEC);
-    const maxEnd = Math.min(duration, startSec + MAX_CLIP_SEC);
-    onEndChange(secondsToTimeString(clampNumber(value, minEnd, maxEnd)));
-  };
-
-  handleDragMoveRef.current = (clientX: number) => {
-    if (!dragRef.current) return;
-    const seconds = xToSeconds(clientX);
-    if (dragRef.current === 'start') applyStart(seconds);
-    else applyEnd(seconds);
-  };
-
-  finishDragRef.current = () => {
-    const canvas = canvasRef.current;
-    const pointerId = activePointerIdRef.current;
-    if (canvas && pointerId !== null && canvas.hasPointerCapture(pointerId)) {
-      canvas.releasePointerCapture(pointerId);
-    }
-    activePointerIdRef.current = null;
-
-    const wasDragging = dragRef.current !== null;
-    dragRef.current = null;
-    setScrubPlayheadSec(null);
-    if (wasDragging) {
-      onTrimRelease?.();
-    }
-  };
-
-  const onPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (duration <= 0) return;
-    e.preventDefault();
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const rect = canvas.getBoundingClientRect();
-    const x = e.clientX - rect.left;
-    const startX = (startSec / duration) * rect.width;
-    const endX = (endSec / duration) * rect.width;
-    dragRef.current = Math.abs(x - startX) <= Math.abs(x - endX) ? 'start' : 'end';
-
-    docDragCleanupRef.current?.();
-    activePointerIdRef.current = e.pointerId;
-    docDragCleanupRef.current = bindDocumentPointerDrag({
-      pointerId: e.pointerId,
-      onMove: (clientX) => handleDragMoveRef.current(clientX),
-      onEnd: () => {
-        docDragCleanupRef.current = null;
-        finishDragRef.current();
-      },
-    });
-
-    try {
-      canvas.setPointerCapture(e.pointerId);
-    } catch {
-      /* document listeners handle the drag if capture fails */
-    }
-    if (dragRef.current === 'start') applyStart(xToSeconds(e.clientX));
-    else applyEnd(xToSeconds(e.clientX));
-  };
-
-  if (!audioUrl) return null;
-
-  return (
-    <div className="sm:col-span-2 rounded-md border border-surface/70 bg-bg/40 p-3">
-      <div className="flex items-center justify-between gap-3">
-        <h3 className="text-sm font-medium">Audio trim</h3>
-        <span className="text-xs text-text-muted">
-          Drag the handles on the waveform to adjust start and end.
-        </span>
-      </div>
-      <canvas
-        ref={canvasRef}
-        className="mt-3 h-32 w-full cursor-text touch-none rounded-md border border-surface bg-bg"
-        onPointerDown={onPointerDown}
-      />
-      {loading && <p className="mt-2 text-xs text-text-muted">Generating waveform...</p>}
-      {waveError && <p className="mt-2 text-xs text-red-300">{waveError}</p>}
-      <p className="mt-2 text-xs text-text-muted">
-        Start <span className="font-mono text-text">{startTime}</span> · End{' '}
-        <span className="font-mono text-text">{endTime}</span>
-      </p>
-    </div>
-  );
-}
-
 function ThumbnailCropper({
   src,
   crop,
@@ -754,10 +486,7 @@ export default function ClipFormPage({ mode }: Props) {
   const navigate = useNavigate();
   const params = useParams();
   const clipId = mode === 'edit' ? Number(params.id) : NaN;
-  const previewAudioRef = useRef<HTMLAudioElement>(null);
   const videoClipEditorRef = useRef<VideoClipEditorHandle>(null);
-  const loopTrimPreviewTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const previewSessionActiveRef = useRef(false);
   const [videoFps, setVideoFps] = useState<number | null>(null);
   const [videoFrameCount, setVideoFrameCount] = useState<number | null>(null);
   const [videoCrop, setVideoCrop] = useState<VideoCropRect | null>(null);
@@ -767,7 +496,12 @@ export default function ClipFormPage({ mode }: Props) {
     endTime: string;
     youtubeUrl: string | null;
   } | null>(null);
-  const [audioPlayheadSec, setAudioPlayheadSec] = useState<number | null>(null);
+  const [audioQuickEditLocal, setAudioQuickEditLocal] = useState(false);
+  const savedAudioSourceRef = useRef<{
+    startTime: string;
+    endTime: string;
+    youtubeUrl: string | null;
+  } | null>(null);
   const [videoOrientation, setVideoOrientation] = useState<VideoOrientation>('landscape');
   const [videoDimensions, setVideoDimensions] = useState<{ width: number; height: number } | null>(
     null,
@@ -814,7 +548,6 @@ export default function ClipFormPage({ mode }: Props) {
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
-  const [previewing, setPreviewing] = useState(false);
   const [thumbnailDragActive, setThumbnailDragActive] = useState(false);
   const [loadingDroppedThumbnail, setLoadingDroppedThumbnail] = useState(false);
   const [loadingSuggestedThumbnail, setLoadingSuggestedThumbnail] = useState(false);
@@ -910,6 +643,9 @@ export default function ClipFormPage({ mode }: Props) {
       setVideoCrop(null);
       setVideoQuickEditLocal(false);
     }
+    if (kind === 'audio' && !options?.preserveTimes) {
+      setAudioQuickEditLocal(false);
+    }
   }, []);
 
   const clearLoadedMedia = () => {
@@ -922,22 +658,11 @@ export default function ClipFormPage({ mode }: Props) {
     setVideoCrop(null);
     setVideoQuickEditLocal(false);
     savedVideoSourceRef.current = null;
+    setAudioQuickEditLocal(false);
+    savedAudioSourceRef.current = null;
     setSuggestedThumbnailUrl('');
     setSourceReference('');
   };
-
-  const stopClientPreview = useCallback(() => {
-    previewSessionActiveRef.current = false;
-    const audio = previewAudioRef.current;
-    if (audio) {
-      audio.pause();
-      audio.loop = false;
-      audio.removeAttribute('src');
-      audio.load();
-    }
-    setPreviewing(false);
-    setAudioPlayheadSec(null);
-  }, []);
 
   useEffect(() => {
     if (editorKind !== 'video') return;
@@ -981,13 +706,13 @@ export default function ClipFormPage({ mode }: Props) {
         setTags(parseTags(c.tags ?? ''));
         setIsFavorite(c.is_favorite === 1);
         const isVideoClip = c.clip_type === 'video';
-        savedVideoSourceRef.current = isVideoClip
-          ? {
-              startTime: c.start_time,
-              endTime: c.end_time,
-              youtubeUrl: isValidYoutubeUrl(c.youtube_url) ? c.youtube_url : null,
-            }
-          : null;
+        const savedSourceTimeline = {
+          startTime: c.start_time,
+          endTime: c.end_time,
+          youtubeUrl: isValidYoutubeUrl(c.youtube_url) ? c.youtube_url : null,
+        };
+        savedVideoSourceRef.current = isVideoClip ? savedSourceTimeline : null;
+        savedAudioSourceRef.current = isVideoClip ? null : savedSourceTimeline;
         setVolume(isVideoClip ? Math.min(100, c.volume) : c.volume);
         setSourceReference(c.youtube_url);
         setEditorKind(isVideoClip ? 'video' : 'audio');
@@ -1028,13 +753,11 @@ export default function ClipFormPage({ mode }: Props) {
         setThumbPreviewSrc(c.thumbnail_original_url);
         setCrop(null);
         setVideoCrop(isVideoClip ? normalizeVideoCrop(c.video_crop) : null);
-        // Video edits open immediately from the saved local MP4. Downloading the
-        // original YouTube source is an explicit action in the editor.
+        // Edits open immediately from the saved local media (MP4/MP3). Downloading
+        // the original YouTube source is an explicit action in the editor.
         const pf = isVideoClip
           ? await api.stageClipVideo(clipId)
-          : isValidYoutubeUrl(c.youtube_url)
-            ? await api.prefetchYoutube(c.youtube_url)
-            : await api.stageClipAudio(clipId);
+          : await api.stageClipAudio(clipId);
         if (cancelled) return;
         applyPrefetchResult(pf, {
           updateTitle: false,
@@ -1042,11 +765,18 @@ export default function ClipFormPage({ mode }: Props) {
           mediaKind: isVideoClip ? 'video' : 'audio',
         });
         if (isVideoClip) setVideoQuickEditLocal(true);
-        const clamped = clampTrimTimesToDuration(
-          isVideoClip ? '00:00:00.000' : c.start_time,
-          isVideoClip ? secondsToTimeString(pf.duration_seconds) : c.end_time,
-          pf.duration_seconds,
-        );
+        else setAudioQuickEditLocal(true);
+        const clamped = isVideoClip
+          ? clampTrimTimesToDuration(
+              '00:00:00.000',
+              secondsToTimeString(pf.duration_seconds),
+              pf.duration_seconds,
+            )
+          : clampTrimTimesToDuration(
+              '00:00:00.000',
+              secondsToTimeString(Math.min(pf.duration_seconds, MAX_CLIP_SEC)),
+              pf.duration_seconds,
+            );
         setStartTime(clamped.startTime);
         setEndTime(clamped.endTime);
         if (isVideoClip && !isValidYoutubeUrl(c.youtube_url) && isSavedClipSourceReference(c.youtube_url)) {
@@ -1072,62 +802,6 @@ export default function ClipFormPage({ mode }: Props) {
       }
     };
   }, [thumbPreviewSrc]);
-
-  useEffect(() => {
-    stopClientPreview();
-  }, [audioUrl, videoUrl, stopClientPreview]);
-
-  useEffect(() => {
-    const audio = previewAudioRef.current;
-    if (!audio) return;
-
-    const onEnded = () => {
-      if (!audio.loop) {
-        setPreviewing(false);
-        setAudioPlayheadSec(null);
-      }
-    };
-    const onError = () => {
-      previewSessionActiveRef.current = false;
-      setPreviewing(false);
-      setAudioPlayheadSec(null);
-    };
-    audio.addEventListener('ended', onEnded);
-    audio.addEventListener('error', onError);
-    return () => {
-      audio.removeEventListener('ended', onEnded);
-      audio.removeEventListener('error', onError);
-    };
-  }, []);
-
-  useEffect(() => {
-    if (!previewing || editorKind !== 'audio') {
-      setAudioPlayheadSec(null);
-      return;
-    }
-
-    let raf = 0;
-    const tick = () => {
-      const audio = previewAudioRef.current;
-      const start = isValidTimeString(startTime) ? timeStringToSeconds(startTime) : 0;
-      if (audio && previewing) {
-        setAudioPlayheadSec(start + audio.currentTime);
-      }
-      raf = requestAnimationFrame(tick);
-    };
-    raf = requestAnimationFrame(tick);
-
-    return () => {
-      cancelAnimationFrame(raf);
-    };
-  }, [previewing, editorKind, startTime]);
-
-  useEffect(() => {
-    if (!previewing || editorKind !== 'audio') return;
-    const audio = previewAudioRef.current;
-    if (!audio) return;
-    audio.volume = effectiveVolumeToElement(volume, 100);
-  }, [previewing, editorKind, volume]);
 
   const refreshYoutubeSession = useCallback(async () => {
     try {
@@ -1272,6 +946,34 @@ export default function ClipFormPage({ mode }: Props) {
     }
   };
 
+  const loadSavedYoutubeAudioOriginal = async () => {
+    const saved = savedAudioSourceRef.current;
+    if (!saved?.youtubeUrl) return;
+    setPrefetching(true);
+    setError(null);
+    try {
+      const source = saved.youtubeUrl;
+      const pf = await api.prefetchYoutube(source);
+      applyPrefetchResult(pf, {
+        sourceReference: source,
+        mediaKind: 'audio',
+        preserveTimes: true,
+      });
+      const clamped = clampTrimTimesToDuration(
+        saved.startTime,
+        saved.endTime,
+        pf.duration_seconds,
+      );
+      setStartTime(clamped.startTime);
+      setEndTime(clamped.endTime);
+      setAudioQuickEditLocal(false);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setPrefetching(false);
+    }
+  };
+
   const handleLoadVideo = async () => {
     if (!canPrefetchVideo) return;
     const source = youtubeUrl.trim();
@@ -1322,11 +1024,21 @@ export default function ClipFormPage({ mode }: Props) {
 
   const handleLoadAudio = async () => {
     if (!canPrefetchAudio) return;
+    const source = youtubeUrl.trim();
+    const saved = savedAudioSourceRef.current;
+    if (
+      audioSourceType === 'youtube' &&
+      mode === 'edit' &&
+      audioQuickEditLocal &&
+      saved?.youtubeUrl === source
+    ) {
+      await loadSavedYoutubeAudioOriginal();
+      return;
+    }
     setPrefetching(true);
     setError(null);
     try {
       if (audioSourceType === 'youtube') {
-        const source = youtubeUrl.trim();
         const pf = await api.prefetchYoutube(source);
         applyPrefetchResult(pf, { sourceReference: source, mediaKind: 'audio' });
       } else if (audioSourceType === 'mp3-url') {
@@ -1341,79 +1053,6 @@ export default function ClipFormPage({ mode }: Props) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
       setPrefetching(false);
-    }
-  };
-
-  const startAudioSegmentPreview = useCallback(async () => {
-    if (!processId || !audioUrl || !timesOk || !clipLenOk || !durationOk) return;
-    const audio = previewAudioRef.current;
-    if (!audio) return;
-    setError(null);
-    previewSessionActiveRef.current = true;
-    audio.pause();
-    audio.volume = effectiveVolumeToElement(volume, 100);
-    audio.loop = true;
-    audio.src = `${api.getStagingPreviewUrl({
-      process_id: processId,
-      start_time: startTime.trim(),
-      end_time: endTime.trim(),
-      audio_normalize: true,
-    })}&_=${Date.now()}`;
-    audio.load();
-    setPreviewing(true);
-    try {
-      await audio.play();
-    } catch (e) {
-      previewSessionActiveRef.current = false;
-      setPreviewing(false);
-      setAudioPlayheadSec(null);
-      setError(e instanceof Error ? e.message : String(e));
-    }
-  }, [
-    processId,
-    audioUrl,
-    timesOk,
-    clipLenOk,
-    durationOk,
-    startTime,
-    endTime,
-    volume,
-  ]);
-
-  const scheduleLoopPreviewAfterTrim = useCallback(() => {
-    if (!previewSessionActiveRef.current || editorKind !== 'audio') return;
-    if (loopTrimPreviewTimerRef.current) {
-      clearTimeout(loopTrimPreviewTimerRef.current);
-    }
-    loopTrimPreviewTimerRef.current = setTimeout(() => {
-      loopTrimPreviewTimerRef.current = null;
-      void startAudioSegmentPreview();
-    }, 350);
-  }, [editorKind, startAudioSegmentPreview]);
-
-  useEffect(() => {
-    return () => {
-      if (loopTrimPreviewTimerRef.current) {
-        clearTimeout(loopTrimPreviewTimerRef.current);
-      }
-    };
-  }, []);
-
-  const handleClientPreview = async () => {
-    if (editorKind !== 'audio') return;
-    if (!processId || !timesOk || !clipLenOk || !durationOk) return;
-    setError(null);
-    try {
-      if (!audioUrl) return;
-      if (previewing) {
-        stopClientPreview();
-        return;
-      }
-      await startAudioSegmentPreview();
-    } catch (e) {
-      setPreviewing(false);
-      setAudioPlayheadSec(null);
-      setError(e instanceof Error ? e.message : String(e));
     }
   };
 
@@ -1524,14 +1163,18 @@ export default function ClipFormPage({ mode }: Props) {
     const fd = new FormData();
     let submitStart = startTime.trim();
     let submitEnd = endTime.trim();
-    const quickLocalVideo = editorKind === 'video' && mode === 'edit' && videoQuickEditLocal;
-    if (quickLocalVideo) {
-      const saved = savedVideoSourceRef.current;
+    const quickLocal =
+      mode === 'edit' &&
+      ((editorKind === 'video' && videoQuickEditLocal) ||
+        (editorKind === 'audio' && audioQuickEditLocal));
+    if (quickLocal) {
+      const saved =
+        editorKind === 'video' ? savedVideoSourceRef.current : savedAudioSourceRef.current;
       const offsetSec =
         saved && isValidTimeString(saved.startTime) ? timeStringToSeconds(saved.startTime) : 0;
       if (isValidTimeString(startTime) && isValidTimeString(endTime)) {
-        // The local timeline is relative to the saved MP4; keep background
-        // metadata in original source coordinates while cutting local time.
+        // The local timeline is relative to the saved media file; keep metadata in
+        // original source coordinates while cutting the local MP4/MP3 time.
         submitStart = secondsToTimeString(offsetSec + timeStringToSeconds(startTime));
         submitEnd = secondsToTimeString(offsetSec + timeStringToSeconds(endTime));
         fd.append('cut_start_time', startTime.trim());
@@ -1692,7 +1335,6 @@ export default function ClipFormPage({ mode }: Props) {
               onClick={() => {
                 setEditorKind(key);
                 clearLoadedMedia();
-                stopClientPreview();
               }}
               className={
                 'rounded-md px-3 py-1.5 text-sm font-medium disabled:cursor-not-allowed disabled:opacity-60 ' +
@@ -1903,9 +1545,28 @@ export default function ClipFormPage({ mode }: Props) {
               ) : null}
             </div>
           ) : mode === 'edit' ? (
-            <p className="mt-2 text-xs text-text-muted">
-              The saved audio is reloaded automatically so the trim can be updated.
-            </p>
+            <div className="mt-2 rounded-md border border-surface bg-bg/60 p-3">
+              <p className="text-xs text-text-muted">
+                {audioQuickEditLocal
+                  ? 'Editing the saved clip locally. The timeline is limited to the saved audio.'
+                  : 'Editing the original audio from YouTube. The timeline covers the full source.'}
+              </p>
+              {audioQuickEditLocal && savedAudioSourceRef.current?.youtubeUrl ? (
+                <div className="mt-2 flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={prefetching}
+                    onClick={() => void loadSavedYoutubeAudioOriginal()}
+                    className="rounded-md border border-surface bg-bg px-3 py-1.5 text-sm font-medium hover:border-accent disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    {prefetching ? 'Downloading original...' : 'Load original from YouTube'}
+                  </button>
+                  <span className="text-xs text-text-muted">
+                    Use this only to extend the selection beyond the saved clip.
+                  </span>
+                </div>
+              ) : null}
+            </div>
           ) : null}
           {((editorKind === 'video' && videoSourceType === 'youtube') ||
             (editorKind === 'audio' && audioSourceType === 'youtube')) && (
@@ -1955,7 +1616,6 @@ export default function ClipFormPage({ mode }: Props) {
         </div>
 
         <div className="grid gap-4 rounded-md border border-surface bg-surface-soft p-4 sm:grid-cols-2">
-          <audio ref={previewAudioRef} preload="none" className="hidden" />
           {editorKind === 'video' ? (
             <VideoClipEditor
               ref={videoClipEditorRef}
@@ -1973,30 +1633,17 @@ export default function ClipFormPage({ mode }: Props) {
               onEndChange={setEndTime}
             />
           ) : (
-            <WaveformTrimmer
+            <AudioClipEditor
               audioUrl={audioUrl}
               durationSeconds={durationSeconds}
               startTime={startTime}
               endTime={endTime}
               onStartChange={setStartTime}
               onEndChange={setEndTime}
-              playheadSec={audioPlayheadSec}
-              onTrimRelease={scheduleLoopPreviewAfterTrim}
+              previewVolume={volume}
             />
           )}
           <div className="sm:col-span-2 flex flex-wrap items-center gap-3">
-            {editorKind === 'audio' ? (
-              <button
-                type="button"
-                disabled={
-                  !processId || !timesOk || !clipLenOk || !durationOk || !audioUrl
-                }
-                onClick={() => void handleClientPreview()}
-                className="rounded-md border border-surface bg-bg px-4 py-2 text-sm font-medium hover:border-accent disabled:cursor-not-allowed disabled:opacity-40"
-              >
-                {previewing ? 'Stop preview' : 'Preview'}
-              </button>
-            ) : null}
             {timesOk && (
               <span className="text-xs text-text-muted">
                 Segment duration: {clipLen.toFixed(3)}s
@@ -2046,13 +1693,11 @@ export default function ClipFormPage({ mode }: Props) {
                 : '100 is normal volume in the browser source (maximum).'}
             </p>
           </div>
-          {editorKind === 'video' ? (
-            <p className="sm:col-span-2 text-xs text-text-muted">
-              Playback, loop, scrubbing and frame stepping run directly on the loaded video, so
-              they are immediate and never re-encode the preview. Saving still cuts the selected
-              range with FFmpeg and writes the final MP4 for OBS.
-            </p>
-          ) : null}
+          <p className="sm:col-span-2 text-xs text-text-muted">
+            {editorKind === 'video'
+              ? 'Playback, loop, scrubbing and frame stepping run directly on the loaded video, so they are immediate and never re-encode the preview. Saving still cuts the selected range with FFmpeg and writes the final MP4 for OBS.'
+              : 'Playback, loop, scrubbing and trimming run directly on the loaded audio, so preview is immediate and never re-encodes the segment. Saving still cuts and normalizes the selected range with FFmpeg and writes the final MP3 for OBS.'}
+          </p>
           {editorKind === 'video' ? (
             <p className="sm:col-span-2">
               <label htmlFor="video-orientation" className="block text-sm font-medium">

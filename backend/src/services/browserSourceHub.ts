@@ -38,6 +38,20 @@ export interface BrowserSourceStopEvent {
   type: 'stop';
 }
 
+export interface BrowserSourceCueEvent {
+  type: 'cue';
+  mediaKind?: 'audio' | 'video' | 'image';
+  mediaUrl?: string;
+  test?: boolean;
+}
+
+export interface BrowserSourceCueConfigEvent {
+  type: 'cue_config';
+  volume: number;
+  soundUrl: string;
+  customSoundName: string | null;
+}
+
 export interface BrowserSourceTodoShowEvent {
   type: 'todo_show';
   list: TodoListOverlayDto;
@@ -59,6 +73,8 @@ export interface BrowserSourceTodoSyncEvent {
 export type BrowserSourceSseEvent =
   | BrowserSourcePlayEvent
   | BrowserSourceStopEvent
+  | BrowserSourceCueEvent
+  | BrowserSourceCueConfigEvent
   | BrowserSourceTodoShowEvent
   | BrowserSourceTodoHideEvent
   | BrowserSourceTodoSyncEvent;
@@ -188,6 +204,7 @@ function writeToTodoClients(payload: string): void {
 export function publishBrowserSourceStopAll(): void {
   const payload = JSON.stringify({ type: 'stop' } satisfies BrowserSourceStopEvent);
   for (const client of clients.values()) {
+    if (client.mode === 'cue') continue;
     client.res.write(`data: ${payload}\n\n`);
   }
 }
@@ -201,9 +218,55 @@ export function publishBrowserSourceStopForEvent(event: BrowserSourcePlayEvent):
   }
 }
 
+export function isCueMediaEvent(event: BrowserSourcePlayEvent): boolean {
+  if (event.mediaKind === 'video' || event.mediaKind === 'image') return true;
+  if (event.mediaKind === 'audio') return false;
+  return !/\/audio(?:\?|$)/i.test(event.mediaUrl);
+}
+
+export function publishBrowserSourceCueConfig(
+  config: Omit<BrowserSourceCueConfigEvent, 'type'>,
+): void {
+  const payload = JSON.stringify({
+    type: 'cue_config',
+    volume: config.volume,
+    soundUrl: config.soundUrl,
+    customSoundName: config.customSoundName,
+  } satisfies BrowserSourceCueConfigEvent);
+  for (const client of clients.values()) {
+    if (client.mode !== 'cue') continue;
+    client.res.write(`data: ${payload}\n\n`);
+  }
+}
+
+export function publishBrowserSourceCueTest(): number {
+  const payload = JSON.stringify({
+    type: 'cue',
+    test: true,
+  } satisfies BrowserSourceCueEvent);
+  let count = 0;
+  for (const client of clients.values()) {
+    if (client.mode !== 'cue') continue;
+    client.res.write(`data: ${payload}\n\n`);
+    count += 1;
+  }
+  return count;
+}
+
 export function publishBrowserSourceEvent(event: BrowserSourcePlayEvent): void {
   const payload = JSON.stringify(event);
+  const cuePayload = isCueMediaEvent(event)
+    ? JSON.stringify({
+        type: 'cue',
+        mediaKind: event.mediaKind,
+        mediaUrl: event.mediaUrl,
+      } satisfies BrowserSourceCueEvent)
+    : null;
   for (const client of clients.values()) {
+    if (client.mode === 'cue') {
+      if (cuePayload) client.res.write(`data: ${cuePayload}\n\n`);
+      continue;
+    }
     if (!clientAcceptsPlayEvent(client, event)) continue;
     client.res.write(`data: ${payload}\n\n`);
   }
@@ -280,6 +343,7 @@ export function browserSourceClientCountByMode(): Record<BrowserSourceMode, numb
     landscape: 0,
     portrait: 0,
     stage: 0,
+    cue: 0,
   };
   for (const client of clients.values()) {
     counts[client.mode] += 1;

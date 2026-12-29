@@ -44,6 +44,12 @@ const NAV_ITEMS: ReadonlyArray<{
     icon: <AlertsIcon className={NAV_ICON_CLASS} />,
   },
   {
+    to: '/settings/cue-sound',
+    label: 'Cue sound',
+    end: false,
+    icon: <CueSoundIcon className={NAV_ICON_CLASS} />,
+  },
+  {
     to: '/settings/streamerbot-events',
     label: 'Eventos SB',
     end: false,
@@ -200,6 +206,25 @@ function GifsIcon({ className }: { className?: string }) {
     >
       <rect x="3" y="5" width="14" height="10" rx="1.5" />
       <path d="M7 9h2M11 9h2M7 12h6" />
+    </svg>
+  );
+}
+
+function CueSoundIcon({ className }: { className?: string }) {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 20 20"
+      className={className}
+      fill="none"
+      stroke="currentColor"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      strokeWidth="1.8"
+    >
+      <path d="M4 8v4h2.5L10 15V5L6.5 8H4z" />
+      <path d="M13 7.5a3.5 3.5 0 010 5" />
+      <path d="M15.2 5.5a6.5 6.5 0 010 9" />
     </svg>
   );
 }

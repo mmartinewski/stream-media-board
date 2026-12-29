@@ -533,10 +533,14 @@ export async function updateClipFromUpload(
   if (meta.mediaKind === 'video') {
     throw new HttpError(400, 'Staging is a video source; use clip_type=video.', 'invalid_staging_kind');
   }
+  // Quick-edit stages the already-cut MP3: the cut happens in local clip time,
+  // while start_time/end_time keep the original source coordinates.
+  const cutStartTime = input.cutStartTime ?? input.startTime;
+  const cutEndTime = input.cutEndTime ?? input.endTime;
   const { startSec, endSec, durationSec } = validateTimesAgainstStaging(
     meta,
-    input.startTime,
-    input.endTime,
+    cutStartTime,
+    cutEndTime,
   );
 
   const tmpMp3 = join(paths.mediaAudio, `tmp_put_${input.processId}.mp3`);

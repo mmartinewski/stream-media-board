@@ -2,6 +2,8 @@ import { Route, Routes } from 'react-router-dom';
 import AppShell from './AppShell';
 import BrowserSourcePage from './pages/BrowserSourcePage';
 import AlertsOverlayPage from './pages/AlertsOverlayPage';
+import CueOverlayPage from './pages/CueOverlayPage';
+import CueSoundPage from './pages/CueSoundPage';
 import DashboardPage from './pages/DashboardPage';
 import ClipFormPage from './pages/ClipFormPage';
 import LayoutAreasPage from './pages/LayoutAreasPage';
@@ -22,6 +24,7 @@ export default function App() {
     <Routes>
       <Route path="/overlay/browser" element={<BrowserSourcePage />} />
       <Route path="/overlay/alerts" element={<AlertsOverlayPage />} />
+      <Route path="/overlay/cue" element={<CueOverlayPage />} />
       <Route element={<AppShell />}>
         <Route path="/" element={<DashboardPage />} />
         <Route path="/browse" element={<BrowseCategoriesPage />} />
@@ -38,6 +41,7 @@ export default function App() {
         <Route path="/settings/layout-areas" element={<LayoutAreasPage />} />
         <Route path="/settings/twitch-presets" element={<TwitchPresetsPage />} />
         <Route path="/settings/alert-triggers" element={<AlertTriggersPage />} />
+        <Route path="/settings/cue-sound" element={<CueSoundPage />} />
         <Route path="/settings/streamerbot-events" element={<StreamerBotEventsPage />} />
       </Route>
     </Routes>

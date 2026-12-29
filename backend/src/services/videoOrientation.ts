@@ -1,8 +1,8 @@
 export type VideoOrientation = 'landscape' | 'portrait';
-export type BrowserSourceMode = 'universal' | 'audio' | 'landscape' | 'portrait' | 'stage';
+export type BrowserSourceMode = 'universal' | 'audio' | 'landscape' | 'portrait' | 'stage' | 'cue';
 
 const ORIENTATION_SET = new Set<string>(['landscape', 'portrait']);
-const MODE_SET = new Set<string>(['universal', 'audio', 'landscape', 'portrait', 'stage']);
+const MODE_SET = new Set<string>(['universal', 'audio', 'landscape', 'portrait', 'stage', 'cue']);
 
 export function deriveVideoOrientation(
   width: number,
@@ -55,6 +55,7 @@ export function browserSourceModeAcceptsClip(
   clipOrientation: VideoOrientation | null | undefined,
   mediaKind?: 'audio' | 'video' | 'image',
 ): boolean {
+  if (mode === 'cue') return false;
   if (mediaKind === 'audio') {
     return mode === 'audio' || mode === 'universal' || mode === 'stage';
   }

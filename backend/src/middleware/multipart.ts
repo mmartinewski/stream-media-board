@@ -37,6 +37,18 @@ export const todoBackgroundMultipart = multer({
   },
 });
 
+const FIVE_MB = 5 * 1024 * 1024;
+
+/** Notification cue custom sound upload (<= 5 MB). */
+export const cueSoundMultipart = multer({
+  storage: multer.memoryStorage(),
+  limits: {
+    fileSize: FIVE_MB,
+    files: 1,
+    fields: 4,
+  },
+});
+
 const FIFTY_MB = 50 * 1024 * 1024;
 
 /** Imported GIF/image upload (<= 50 MB). */
