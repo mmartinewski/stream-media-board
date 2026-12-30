@@ -1,5 +1,11 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { useTranslation } from 'react-i18next';
+import EmptyState from '../components/ui/EmptyState';
+import PageHeader from '../components/ui/PageHeader';
+import { WebhookEventsIcon } from '../components/navigation/navIcons';
+import { buttonClassName } from '../components/ui/buttonStyles';
+import { PAGE_CONTENT_CLASS } from '../components/ui/pageLayout';
 import {
   api,
   type StreamerBotWebhookEventDetail,
@@ -7,6 +13,8 @@ import {
 } from '../lib/api';
 
 const PAGE_SIZE = 50;
+const DETAIL_FOCUSABLE =
+  'button:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 function todayLocalDate(): string {
   const now = new Date();
@@ -14,19 +22,6 @@ function todayLocalDate(): string {
   const m = String(now.getMonth() + 1).padStart(2, '0');
   const d = String(now.getDate()).padStart(2, '0');
   return `${y}-${m}-${d}`;
-}
-
-function formatReceivedAt(iso: string): string {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return iso;
-  return date.toLocaleString('pt-BR', {
-    day: '2-digit',
-    month: '2-digit',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-  });
 }
 
 function formatJson(value: unknown): string {
@@ -38,6 +33,7 @@ function formatJson(value: unknown): string {
 }
 
 export default function StreamerBotEventsPage() {
+  const { t, i18n } = useTranslation('streamerbotEvents');
   const [fromDate, setFromDate] = useState(todayLocalDate);
   const [toDate, setToDate] = useState(todayLocalDate);
   const [eventType, setEventType] = useState('');
@@ -51,6 +47,31 @@ export default function StreamerBotEventsPage() {
   const [detail, setDetail] = useState<StreamerBotWebhookEventDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState<string | null>(null);
+  const detailDialogRef = useRef<HTMLDivElement | null>(null);
+  const detailCloseRef = useRef<HTMLButtonElement | null>(null);
+  const detailReturnFocusRef = useRef<HTMLElement | null>(null);
+
+  const dateFormatter = useMemo(
+    () =>
+      new Intl.DateTimeFormat(i18n.resolvedLanguage || i18n.language || 'en', {
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+      }),
+    [i18n.language, i18n.resolvedLanguage],
+  );
+
+  const formatReceivedAt = useCallback(
+    (iso: string) => {
+      const date = new Date(iso);
+      if (Number.isNaN(date.getTime())) return iso;
+      return dateFormatter.format(date);
+    },
+    [dateFormatter],
+  );
 
   const loadEventTypes = useCallback(async () => {
     const res = await api.getStreamerBotWebhookEventTypes();
@@ -91,255 +112,332 @@ export default function StreamerBotEventsPage() {
     void loadEvents(0);
   }, [loadEvents]);
 
-  const openDetail = useCallback(async (id: number) => {
-    setSelectedId(id);
-    setDetail(null);
-    setDetailError(null);
-    setDetailLoading(true);
-    try {
-      const res = await api.getStreamerBotWebhookEvent(id);
-      setDetail(res);
-    } catch (err) {
-      setDetailError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setDetailLoading(false);
-    }
-  }, []);
+  const openDetail = useCallback(
+    async (id: number, trigger: HTMLElement | null) => {
+      detailReturnFocusRef.current = trigger;
+      setSelectedId(id);
+      setDetail(null);
+      setDetailError(null);
+      setDetailLoading(true);
+      try {
+        const res = await api.getStreamerBotWebhookEvent(id);
+        setDetail(res);
+      } catch (err) {
+        setDetailError(err instanceof Error ? err.message : String(err));
+      } finally {
+        setDetailLoading(false);
+      }
+    },
+    [],
+  );
 
   const closeDetail = useCallback(() => {
     setSelectedId(null);
     setDetail(null);
     setDetailError(null);
+    const target = detailReturnFocusRef.current;
+    if (target) window.requestAnimationFrame(() => target.focus());
   }, []);
 
   useEffect(() => {
     if (selectedId == null) return;
+    const frame = window.requestAnimationFrame(() => detailCloseRef.current?.focus());
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') closeDetail();
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        closeDetail();
+        return;
+      }
+      if (event.key !== 'Tab') return;
+      const dialog = detailDialogRef.current;
+      if (!dialog) return;
+      const focusable = Array.from(
+        dialog.querySelectorAll<HTMLElement>(DETAIL_FOCUSABLE),
+      );
+      if (focusable.length === 0) return;
+      const first = focusable[0]!;
+      const last = focusable[focusable.length - 1]!;
+      const active = document.activeElement;
+      if (event.shiftKey && active === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && active === last) {
+        event.preventDefault();
+        first.focus();
+      }
     };
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [selectedId, closeDetail]);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [closeDetail, selectedId]);
 
   const pageStart = total === 0 ? 0 : offset + 1;
   const pageEnd = Math.min(offset + items.length, total);
   const canPrev = offset > 0;
   const canNext = offset + PAGE_SIZE < total;
+  const showTable = items.length > 0;
+  const initialLoading = loading && !showTable;
 
   return (
-    <div className="mx-auto flex w-full max-w-5xl flex-col gap-4 p-4 sm:p-6">
-      <header className="flex flex-col gap-1">
-        <h1 className="text-xl font-semibold">Eventos Streamer.bot</h1>
-        <p className="text-sm text-text-muted">
-          Histórico dos webhooks recebidos. Filtre por data e tipo de evento.
-        </p>
-      </header>
+    <div className="pb-10">
+      <PageHeader title={t('title')} description={t('description')} />
 
-      <form
-        className="flex flex-col gap-3 rounded-lg border border-surface bg-bg-soft p-4 sm:flex-row sm:flex-wrap sm:items-end"
-        onSubmit={(event) => {
-          event.preventDefault();
-          void loadEvents(0);
-          void loadEventTypes().catch(() => undefined);
-        }}
-      >
-        <label className="flex min-w-[9rem] flex-1 flex-col gap-1 text-sm">
-          <span className="text-text-muted">De</span>
-          <input
-            type="date"
-            value={fromDate}
-            onChange={(event) => setFromDate(event.target.value)}
-            className="rounded-md border border-surface bg-bg px-3 py-2 text-sm"
-          />
-        </label>
-        <label className="flex min-w-[9rem] flex-1 flex-col gap-1 text-sm">
-          <span className="text-text-muted">Até</span>
-          <input
-            type="date"
-            value={toDate}
-            onChange={(event) => setToDate(event.target.value)}
-            className="rounded-md border border-surface bg-bg px-3 py-2 text-sm"
-          />
-        </label>
-        <label className="flex min-w-[12rem] flex-[1.4] flex-col gap-1 text-sm">
-          <span className="text-text-muted">Tipo</span>
-          <select
-            value={eventType}
-            onChange={(event) => setEventType(event.target.value)}
-            className="rounded-md border border-surface bg-bg px-3 py-2 text-sm"
-          >
-            <option value="">Todos</option>
-            {eventTypes.map((type) => (
-              <option key={type} value={type}>
-                {type}
-              </option>
-            ))}
-          </select>
-        </label>
-        <button
-          type="submit"
-          className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:opacity-90"
+      <div className={PAGE_CONTENT_CLASS}>
+        <form
+          className="mb-5 grid gap-3 rounded-xl border border-surface/60 bg-bg-soft/60 p-4 sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.3fr)_auto] lg:items-end"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void loadEvents(0);
+            void loadEventTypes().catch(() => undefined);
+          }}
         >
-          Consultar
-        </button>
-      </form>
-
-      {error ? (
-        <div className="rounded-lg border border-red-500/40 bg-red-500/10 px-4 py-3 text-sm text-red-200">
-          {error}
-        </div>
-      ) : null}
-
-      <div className="flex items-center justify-between gap-3 text-sm text-text-muted">
-        <span>
-          {loading
-            ? 'Carregando…'
-            : total === 0
-              ? 'Nenhum evento encontrado.'
-              : `Mostrando ${pageStart}–${pageEnd} de ${total}`}
-        </span>
-        <div className="flex gap-2">
+          <label className="flex flex-col gap-1.5">
+            <span className="text-xs font-medium text-text-muted">{t('filters.from')}</span>
+            <input
+              type="date"
+              value={fromDate}
+              onChange={(event) => setFromDate(event.target.value)}
+              className="h-10 rounded-lg border border-surface/70 bg-bg px-3 text-sm text-text outline-none transition-colors focus:border-accent focus:ring-2 focus:ring-accent/20 [color-scheme:dark]"
+            />
+          </label>
+          <label className="flex flex-col gap-1.5">
+            <span className="text-xs font-medium text-text-muted">{t('filters.to')}</span>
+            <input
+              type="date"
+              value={toDate}
+              onChange={(event) => setToDate(event.target.value)}
+              className="h-10 rounded-lg border border-surface/70 bg-bg px-3 text-sm text-text outline-none transition-colors focus:border-accent focus:ring-2 focus:ring-accent/20 [color-scheme:dark]"
+            />
+          </label>
+          <label className="flex flex-col gap-1.5">
+            <span className="text-xs font-medium text-text-muted">{t('filters.type')}</span>
+            <select
+              value={eventType}
+              onChange={(event) => setEventType(event.target.value)}
+              className="form-select h-10 w-full rounded-lg border border-surface/70 bg-bg pl-3 pr-8 text-sm text-text outline-none transition-colors focus:border-accent focus:ring-2 focus:ring-accent/20 [color-scheme:dark]"
+            >
+              <option value="">{t('filters.allTypes')}</option>
+              {eventTypes.map((type) => (
+                <option key={type} value={type}>
+                  {type}
+                </option>
+              ))}
+            </select>
+          </label>
           <button
-            type="button"
-            disabled={!canPrev || loading}
-            onClick={() => void loadEvents(Math.max(0, offset - PAGE_SIZE))}
-            className="rounded-md border border-surface px-3 py-1.5 disabled:opacity-40"
+            type="submit"
+            className={buttonClassName({ variant: 'primary', className: 'w-full lg:w-auto' })}
           >
-            Anterior
+            {t('filters.apply')}
           </button>
-          <button
-            type="button"
-            disabled={!canNext || loading}
-            onClick={() => void loadEvents(offset + PAGE_SIZE)}
-            className="rounded-md border border-surface px-3 py-1.5 disabled:opacity-40"
-          >
-            Próxima
-          </button>
-        </div>
-      </div>
+        </form>
 
-      <div className="overflow-x-auto rounded-lg border border-surface">
-        <table className="w-full min-w-[40rem] border-collapse text-left text-sm">
-          <thead className="border-b border-surface bg-bg-soft text-text-muted">
-            <tr>
-              <th className="px-3 py-2 font-medium">Recebido</th>
-              <th className="px-3 py-2 font-medium">Tipo</th>
-              <th className="px-3 py-2 font-medium">Alerta</th>
-              <th className="px-3 py-2 font-medium">Status</th>
-            </tr>
-          </thead>
-          <tbody>
-            {items.map((item) => (
-              <tr
-                key={item.id}
-                className="cursor-pointer border-b border-surface/60 hover:bg-surface-soft/60"
-                onClick={() => void openDetail(item.id)}
-              >
-                <td className="whitespace-nowrap px-3 py-2.5">
-                  {formatReceivedAt(item.received_at)}
-                </td>
-                <td className="px-3 py-2.5 font-mono text-xs">
-                  {item.event_type ?? '—'}
-                </td>
-                <td className="px-3 py-2.5 text-text-muted">
-                  {item.alert_kind ?? '—'}
-                </td>
-                <td className="px-3 py-2.5">
-                  {item.error ? (
-                    <span className="text-red-300" title={item.error}>
-                      Erro
-                    </span>
-                  ) : (
-                    <span className="text-emerald-300">OK</span>
-                  )}
-                </td>
-              </tr>
-            ))}
-            {!loading && items.length === 0 ? (
-              <tr>
-                <td colSpan={4} className="px-3 py-8 text-center text-text-muted">
-                  Ajuste os filtros ou aguarde novos webhooks.
-                </td>
-              </tr>
-            ) : null}
-          </tbody>
-        </table>
+        {error ? (
+          <div
+            role="alert"
+            className="mb-5 rounded-xl border border-red-500/40 bg-red-500/10 px-4 py-3 text-sm text-red-200"
+          >
+            {error}
+          </div>
+        ) : null}
+
+        {initialLoading ? (
+          <EventsSkeleton label={t('results.loading')} />
+        ) : !showTable ? (
+          <EmptyState
+            icon={<WebhookEventsIcon className="h-5 w-5" />}
+            title={t('empty.title')}
+            description={t('empty.description')}
+          />
+        ) : (
+          <>
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-3 text-sm text-text-muted">
+              <span aria-live="polite">
+                {loading
+                  ? t('results.loading')
+                  : t('results.showing', {
+                      start: String(pageStart),
+                      end: String(pageEnd),
+                      total: String(total),
+                    })}
+              </span>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  disabled={!canPrev || loading}
+                  onClick={() => void loadEvents(Math.max(0, offset - PAGE_SIZE))}
+                  className={buttonClassName({ variant: 'secondary', size: 'sm' })}
+                >
+                  {t('results.previous')}
+                </button>
+                <button
+                  type="button"
+                  disabled={!canNext || loading}
+                  onClick={() => void loadEvents(offset + PAGE_SIZE)}
+                  className={buttonClassName({ variant: 'secondary', size: 'sm' })}
+                >
+                  {t('results.next')}
+                </button>
+              </div>
+            </div>
+
+            <div className="overflow-x-auto rounded-xl border border-surface/60 bg-bg-soft/40">
+              <table className="w-full min-w-[44rem] border-collapse text-left text-sm">
+                <thead className="border-b border-surface/60 bg-bg-soft/80 text-xs uppercase tracking-wide text-text-muted">
+                  <tr>
+                    <th className="px-4 py-2.5 font-medium">{t('table.received')}</th>
+                    <th className="px-4 py-2.5 font-medium">{t('table.type')}</th>
+                    <th className="px-4 py-2.5 font-medium">{t('table.alert')}</th>
+                    <th className="px-4 py-2.5 font-medium">{t('table.status')}</th>
+                    <th className="px-4 py-2.5 text-right font-medium">
+                      <span className="sr-only">{t('table.view')}</span>
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {items.map((item) => (
+                    <tr
+                      key={item.id}
+                      className="border-b border-surface/40 last:border-0 hover:bg-surface-soft/40"
+                    >
+                      <td className="whitespace-nowrap px-4 py-3 tabular-nums">
+                        {formatReceivedAt(item.received_at)}
+                      </td>
+                      <td className="px-4 py-3 font-mono text-xs">
+                        {item.event_type ?? t('table.emptyValue')}
+                      </td>
+                      <td className="px-4 py-3 text-text-muted">
+                        {item.alert_kind ?? t('table.emptyValue')}
+                      </td>
+                      <td className="px-4 py-3">
+                        {item.error ? (
+                          <span
+                            className="inline-flex rounded-full border border-red-400/30 bg-red-500/10 px-2 py-0.5 text-xs font-medium text-red-300"
+                            title={item.error}
+                          >
+                            {t('table.error')}
+                          </span>
+                        ) : (
+                          <span className="inline-flex rounded-full border border-emerald-400/30 bg-emerald-500/10 px-2 py-0.5 text-xs font-medium text-emerald-300">
+                            {t('table.ok')}
+                          </span>
+                        )}
+                      </td>
+                      <td className="px-4 py-3 text-right">
+                        <button
+                          type="button"
+                          aria-label={t('table.viewLabel', { id: String(item.id) })}
+                          onClick={(event) => void openDetail(item.id, event.currentTarget)}
+                          className={buttonClassName({ variant: 'secondary', size: 'sm' })}
+                        >
+                          {t('table.view')}
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
+        )}
       </div>
 
       {selectedId != null
         ? createPortal(
-            <>
+            <div className="fixed inset-0 z-[80] flex items-center justify-center p-4">
               <button
                 type="button"
-                aria-label="Fechar"
+                aria-hidden="true"
+                tabIndex={-1}
                 onClick={closeDetail}
-                className="fixed inset-0 z-[70] cursor-default bg-black/60"
+                className="absolute inset-0 cursor-default bg-black/70"
               />
               <div
+                ref={detailDialogRef}
                 role="dialog"
                 aria-modal="true"
-                aria-label="Detalhe do evento"
-                className="fixed left-1/2 top-1/2 z-[71] flex max-h-[85vh] w-full max-w-2xl -translate-x-1/2 -translate-y-1/2 flex-col rounded-lg border border-surface bg-bg shadow-2xl"
+                aria-label={t('detail.dialogLabel')}
+                className="relative flex max-h-[85vh] w-full max-w-2xl flex-col overflow-hidden rounded-xl border border-surface/70 bg-bg-soft shadow-2xl"
               >
-                <div className="flex items-center justify-between border-b border-surface/50 px-4 py-3">
-                  <h3 className="text-sm font-semibold">
-                    Evento #{selectedId}
+                <div className="flex shrink-0 items-center justify-between gap-3 border-b border-surface/50 px-4 py-3">
+                  <h2 className="text-sm font-semibold text-text">
+                    {t('detail.title', { id: String(selectedId) })}
                     {detail?.event_type ? ` · ${detail.event_type}` : ''}
-                  </h3>
+                  </h2>
                   <button
+                    ref={detailCloseRef}
                     type="button"
                     onClick={closeDetail}
-                    aria-label="Fechar"
-                    className="rounded-md px-2 py-1 text-xl leading-none text-text-muted hover:bg-surface-soft hover:text-text"
+                    aria-label={t('detail.close')}
+                    className={buttonClassName({ variant: 'secondary', size: 'sm' })}
                   >
-                    ×
+                    {t('detail.close')}
                   </button>
                 </div>
                 <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
                   {detailLoading ? (
-                    <p className="text-sm text-text-muted">Carregando…</p>
+                    <p className="text-sm text-text-muted">{t('detail.loading')}</p>
                   ) : null}
                   {detailError ? (
-                    <div className="rounded-md border border-red-500/40 bg-red-500/10 px-3 py-2 text-sm text-red-200">
+                    <div
+                      role="alert"
+                      className="rounded-lg border border-red-500/40 bg-red-500/10 px-3 py-2 text-sm text-red-200"
+                    >
                       {detailError}
                     </div>
                   ) : null}
                   {detail ? (
                     <>
-                      <dl className="grid grid-cols-1 gap-2 text-sm sm:grid-cols-2">
+                      <dl className="grid grid-cols-1 gap-3 text-sm sm:grid-cols-2">
                         <div>
-                          <dt className="text-text-muted">Recebido</dt>
-                          <dd>{formatReceivedAt(detail.received_at)}</dd>
+                          <dt className="text-xs font-medium text-text-muted">
+                            {t('detail.received')}
+                          </dt>
+                          <dd className="mt-0.5">{formatReceivedAt(detail.received_at)}</dd>
                         </div>
                         <div>
-                          <dt className="text-text-muted">Tipo</dt>
-                          <dd className="font-mono text-xs">{detail.event_type ?? '—'}</dd>
+                          <dt className="text-xs font-medium text-text-muted">
+                            {t('detail.type')}
+                          </dt>
+                          <dd className="mt-0.5 font-mono text-xs">
+                            {detail.event_type ?? t('table.emptyValue')}
+                          </dd>
                         </div>
                         <div>
-                          <dt className="text-text-muted">Alerta</dt>
-                          <dd>{detail.alert_kind ?? '—'}</dd>
+                          <dt className="text-xs font-medium text-text-muted">
+                            {t('detail.alert')}
+                          </dt>
+                          <dd className="mt-0.5">
+                            {detail.alert_kind ?? t('table.emptyValue')}
+                          </dd>
                         </div>
                         <div>
-                          <dt className="text-text-muted">Status</dt>
-                          <dd>
+                          <dt className="text-xs font-medium text-text-muted">
+                            {t('detail.status')}
+                          </dt>
+                          <dd className="mt-0.5">
                             {detail.error ? (
                               <span className="text-red-300">{detail.error}</span>
                             ) : (
-                              <span className="text-emerald-300">OK</span>
+                              <span className="text-emerald-300">{t('table.ok')}</span>
                             )}
                           </dd>
                         </div>
                       </dl>
                       <div>
-                        <h4 className="mb-2 text-sm font-medium">Payload JSON</h4>
-                        <pre className="overflow-x-auto rounded-md border border-surface bg-bg-soft p-3 text-xs leading-relaxed">
+                        <h3 className="mb-2 text-sm font-medium">{t('detail.payload')}</h3>
+                        <pre className="overflow-x-auto rounded-lg border border-surface/60 bg-bg p-3 text-xs leading-relaxed">
                           {formatJson(detail.payload)}
                         </pre>
                       </div>
                       {detail.alert != null ? (
                         <div>
-                          <h4 className="mb-2 text-sm font-medium">Alerta gerado</h4>
-                          <pre className="overflow-x-auto rounded-md border border-surface bg-bg-soft p-3 text-xs leading-relaxed">
+                          <h3 className="mb-2 text-sm font-medium">
+                            {t('detail.generatedAlert')}
+                          </h3>
+                          <pre className="overflow-x-auto rounded-lg border border-surface/60 bg-bg p-3 text-xs leading-relaxed">
                             {formatJson(detail.alert)}
                           </pre>
                         </div>
@@ -348,10 +446,34 @@ export default function StreamerBotEventsPage() {
                   ) : null}
                 </div>
               </div>
-            </>,
+            </div>,
             document.body,
           )
         : null}
+    </div>
+  );
+}
+
+function EventsSkeleton({ label }: { label: string }) {
+  return (
+    <div role="status" aria-live="polite">
+      <span className="sr-only">{label}</span>
+      <div
+        className="overflow-hidden rounded-xl border border-surface/40 bg-bg-soft/40"
+        aria-hidden="true"
+      >
+        {Array.from({ length: 6 }, (_, index) => (
+          <div
+            key={index}
+            className="flex items-center gap-4 border-b border-surface/30 px-4 py-3.5 last:border-0"
+          >
+            <div className="h-3 w-32 animate-pulse rounded bg-surface/40" />
+            <div className="h-3 w-40 animate-pulse rounded bg-surface/30" />
+            <div className="h-3 w-24 animate-pulse rounded bg-surface/30" />
+            <div className="ml-auto h-7 w-14 animate-pulse rounded-lg bg-surface/30" />
+          </div>
+        ))}
+      </div>
     </div>
   );
 }

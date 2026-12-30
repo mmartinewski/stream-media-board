@@ -13,9 +13,18 @@ import macros from './locales/en/macros';
 import nav from './locales/en/nav';
 import panels from './locales/en/panels';
 import shell from './locales/en/shell';
+import streamerbotEvents from './locales/en/streamerbotEvents';
 
 export const defaultNS = 'common' as const;
-export const namespaces = ['common', 'nav', 'shell', 'panels', 'checklists', 'macros'] as const;
+export const namespaces = [
+  'common',
+  'nav',
+  'shell',
+  'panels',
+  'checklists',
+  'macros',
+  'streamerbotEvents',
+] as const;
 
 export const resources = {
   en: {
@@ -25,6 +34,7 @@ export const resources = {
     panels,
     checklists,
     macros,
+    streamerbotEvents,
   },
 } as const;
 
