@@ -1,14 +1,29 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Link, useNavigate } from 'react-router-dom';
 import { useTopCenterToast } from '../components/TopCenterToast';
+import { ChecklistsIcon } from '../components/navigation/navIcons';
+import CardActionMenu from '../components/ui/CardActionMenu';
+import ConfirmDialog from '../components/ui/ConfirmDialog';
+import EmptyState from '../components/ui/EmptyState';
+import PageHeader from '../components/ui/PageHeader';
+import SearchField, { SearchIcon } from '../components/ui/SearchField';
+import { PlusIcon } from '../components/ui/icons';
+import { buttonClassName } from '../components/ui/buttonStyles';
+import { PAGE_CONTENT_CLASS } from '../components/ui/pageLayout';
 import { api } from '../lib/api';
 import type { TodoListSummaryDto } from '../lib/todoOverlay';
 
 export default function ChecklistsListPage() {
+  const { t } = useTranslation('checklists');
   const navigate = useNavigate();
   const [lists, setLists] = useState<TodoListSummaryDto[]>([]);
   const [activeId, setActiveId] = useState<number | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [creating, setCreating] = useState(false);
   const [deletingId, setDeletingId] = useState<number | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<TodoListSummaryDto | null>(null);
+  const deleteReturnFocusRef = useRef<HTMLElement | null>(null);
   const [search, setSearch] = useState('');
   const overlayActionRef = useRef(false);
   const { showToast, toastPortal } = useTopCenterToast();
@@ -27,7 +42,10 @@ export default function ChecklistsListPage() {
   }, []);
 
   useEffect(() => {
-    void reload().catch(showError);
+    setLoading(true);
+    void reload()
+      .catch(showError)
+      .finally(() => setLoading(false));
   }, [reload, showError]);
 
   const handleShow = async (id: number) => {
@@ -56,13 +74,27 @@ export default function ChecklistsListPage() {
     }
   };
 
-  const handleDelete = async (id: number, name: string) => {
-    if (!window.confirm(`Delete checklist "${name}"?`)) return;
+  const openDelete = (list: TodoListSummaryDto, trigger: HTMLButtonElement | null) => {
+    deleteReturnFocusRef.current = trigger;
+    setDeleteTarget(list);
+  };
+
+  const closeDelete = () => {
+    if (deletingId != null) return;
+    setDeleteTarget(null);
+    const target = deleteReturnFocusRef.current;
+    window.requestAnimationFrame(() => target?.focus());
+  };
+
+  const handleDeleteConfirm = async () => {
+    if (!deleteTarget) return;
+    const id = deleteTarget.id;
     setDeletingId(id);
     try {
       await api.deleteTodoList(id);
       if (activeId === id) setActiveId(null);
       setLists((prev) => prev.filter((list) => list.id !== id));
+      setDeleteTarget(null);
     } catch (err: unknown) {
       showError(err);
     } finally {
@@ -71,14 +103,18 @@ export default function ChecklistsListPage() {
   };
 
   const handleCreate = async () => {
+    setCreating(true);
     try {
+      const defaultName = t('defaultName');
       const created = await api.createTodoList({
-        name: 'New checklist',
-        title: 'New checklist',
+        name: defaultName,
+        title: defaultName,
       });
       navigate(`/checklists/${created.id}`);
     } catch (err: unknown) {
       showError(err);
+    } finally {
+      setCreating(false);
     }
   };
 
@@ -88,112 +124,201 @@ export default function ChecklistsListPage() {
     return lists.filter((list) => list.name.toLowerCase().includes(query));
   }, [lists, search]);
 
+  const createButton = (className = '') => (
+    <button
+      type="button"
+      onClick={() => void handleCreate()}
+      disabled={creating}
+      className={buttonClassName({ variant: 'primary', className })}
+    >
+      {creating ? (
+        t('actions.creating')
+      ) : (
+        <>
+          <PlusIcon className="h-4 w-4" />
+          {t('actions.new')}
+        </>
+      )}
+    </button>
+  );
+
   return (
     <>
       {toastPortal}
-      <div className="w-full max-w-3xl pb-8">
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-xl font-semibold">Checklists</h1>
-        <button
-          type="button"
-          onClick={() => void handleCreate()}
-          className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-bg"
-        >
-          New checklist
-        </button>
-      </div>
+      <div className="pb-10">
+        <PageHeader
+          title={t('title')}
+          description={t('description')}
+          actions={createButton('w-full sm:w-auto')}
+        />
 
-      {lists.length > 0 ? (
-        <div className="relative mb-4">
-          <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-text-muted">
-            <SearchIcon />
-          </span>
-          <input
-            type="search"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search checklists"
-            aria-label="Search checklists"
-            className="w-full rounded-md border border-surface bg-bg-soft py-2 pl-9 pr-3 text-sm outline-none focus:border-accent"
-          />
+        <div className={PAGE_CONTENT_CLASS}>
+          {loading ? (
+            <ChecklistsSkeleton label={t('loading')} />
+          ) : lists.length === 0 ? (
+            <EmptyState
+              icon={<ChecklistsIcon className="h-5 w-5" />}
+              title={t('empty.title')}
+              description={t('empty.description')}
+              action={createButton()}
+            />
+          ) : (
+            <>
+              <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <SearchField
+                  value={search}
+                  onChange={setSearch}
+                  placeholder={t('search.placeholder')}
+                  ariaLabel={t('search.label')}
+                  clearLabel={t('actions.clearSearch')}
+                  className="w-full sm:max-w-sm"
+                />
+                <p className="text-sm text-text-muted sm:ml-auto" aria-live="polite">
+                  {t('count', { count: filteredLists.length })}
+                </p>
+              </div>
+
+              {filteredLists.length === 0 ? (
+                <EmptyState
+                  icon={<SearchIcon className="h-5 w-5" />}
+                  title={t('noResults.title')}
+                  description={t('noResults.description', { query: search.trim() })}
+                  action={
+                    <button
+                      type="button"
+                      onClick={() => setSearch('')}
+                      className={buttonClassName({ variant: 'secondary', size: 'sm' })}
+                    >
+                      {t('actions.clearSearch')}
+                    </button>
+                  }
+                />
+              ) : (
+                <ul className="grid gap-3 sm:grid-cols-2">
+                  {filteredLists.map((list) => {
+                    const onAir = activeId === list.id;
+                    const isDeleting = deletingId === list.id;
+                    return (
+                      <li key={list.id}>
+                        <article
+                          className={
+                            'flex h-full flex-col rounded-xl border p-4 transition-colors ' +
+                            (onAir
+                              ? 'border-emerald-400/40 bg-emerald-500/[0.04] hover:border-emerald-400/60'
+                              : 'border-surface/60 bg-bg-soft/60 hover:border-accent/35 hover:bg-bg-soft')
+                          }
+                        >
+                          <div className="flex items-start gap-3">
+                            <span
+                              aria-hidden="true"
+                              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-surface/60 bg-surface/20 text-accent-highlight"
+                            >
+                              <ChecklistsIcon className="h-[18px] w-[18px]" />
+                            </span>
+                            <div className="min-w-0 flex-1">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <h2 className="min-w-0 truncate text-base font-semibold leading-6 tracking-tight text-text">
+                                  <Link
+                                    to={`/checklists/${list.id}`}
+                                    aria-label={t('card.editLabel', { name: list.name })}
+                                    className="rounded-sm outline-none transition-colors hover:text-accent-highlight focus-visible:ring-2 focus-visible:ring-accent/70"
+                                  >
+                                    {list.name}
+                                  </Link>
+                                </h2>
+                                {onAir ? (
+                                  <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-emerald-400/30 bg-emerald-500/10 px-2 py-0.5 text-[11px] font-medium text-emerald-300">
+                                    <span
+                                      aria-hidden="true"
+                                      className="h-1.5 w-1.5 rounded-full bg-emerald-400"
+                                    />
+                                    {t('card.onAir')}
+                                  </span>
+                                ) : null}
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="mt-5 flex items-center justify-end gap-1.5 border-t border-surface/40 pt-3">
+                            <Link
+                              to={`/checklists/${list.id}`}
+                              className={buttonClassName({ variant: 'secondary', size: 'sm' })}
+                            >
+                              {t('actions.edit')}
+                            </Link>
+                            <CardActionMenu
+                              triggerLabel={t('actions.more', { name: list.name })}
+                              menuLabel={t('actions.menuLabel')}
+                              items={[
+                                {
+                                  key: 'toggle-overlay',
+                                  type: 'button',
+                                  label: onAir ? t('actions.hide') : t('actions.show'),
+                                  onSelect: () => {
+                                    if (onAir) void handleHide();
+                                    else void handleShow(list.id);
+                                  },
+                                },
+                                { key: 'separator', type: 'separator' },
+                                {
+                                  key: 'delete',
+                                  type: 'button',
+                                  label: isDeleting ? t('actions.deleting') : t('actions.delete'),
+                                  disabled: isDeleting,
+                                  danger: true,
+                                  onSelect: (trigger) => openDelete(list, trigger),
+                                },
+                              ]}
+                            />
+                          </div>
+                        </article>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </>
+          )}
         </div>
-      ) : null}
-
-      {lists.length === 0 ? (
-        <p className="text-sm text-text-muted">No checklists yet. Create one to show on the overlay.</p>
-      ) : filteredLists.length === 0 ? (
-        <p className="text-sm text-text-muted">{`No checklists match "${search.trim()}".`}</p>
-      ) : (
-        <ul className="flex flex-col gap-2">
-          {filteredLists.map((list) => {
-            const onAir = activeId === list.id;
-            return (
-              <li
-                key={list.id}
-                className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-surface bg-surface-soft/40 px-3 py-3"
-              >
-                <div className="min-w-0 flex-1">
-                  <Link
-                    to={`/checklists/${list.id}`}
-                    className="font-medium text-text hover:text-accent"
-                  >
-                    {list.name}
-                  </Link>
-                  {onAir ? (
-                    <span className="ml-2 text-xs font-medium uppercase tracking-wide text-accent">
-                      on air
-                    </span>
-                  ) : null}
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    onClick={() => void handleShow(list.id)}
-                    className="rounded-md border border-surface px-3 py-1.5 text-sm hover:border-accent"
-                  >
-                    Show
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void handleHide()}
-                    className="rounded-md border border-surface px-3 py-1.5 text-sm hover:border-accent"
-                  >
-                    Hide
-                  </button>
-                  <Link
-                    to={`/checklists/${list.id}`}
-                    className="rounded-md border border-surface px-3 py-1.5 text-sm hover:border-accent"
-                  >
-                    Edit
-                  </Link>
-                  <button
-                    type="button"
-                    disabled={deletingId === list.id}
-                    onClick={() => void handleDelete(list.id, list.name)}
-                    className="rounded-md border border-red-500/40 px-3 py-1.5 text-sm text-red-300 hover:bg-red-500/10 disabled:opacity-50"
-                  >
-                    Delete
-                  </button>
-                </div>
-              </li>
-            );
-          })}
-        </ul>
-      )}
       </div>
+
+      {deleteTarget ? (
+        <ConfirmDialog
+          title={t('delete.title')}
+          description={t('delete.description', { name: deleteTarget.name })}
+          confirmLabel={t('delete.confirm')}
+          cancelLabel={t('delete.cancel')}
+          busyLabel={t('delete.deleting')}
+          busy={deletingId === deleteTarget.id}
+          onCancel={closeDelete}
+          onConfirm={() => void handleDeleteConfirm()}
+        />
+      ) : null}
     </>
   );
 }
 
-function SearchIcon() {
+function ChecklistsSkeleton({ label }: { label: string }) {
   return (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <path
-        d="M10.5 18a7.5 7.5 0 1 1 0-15 7.5 7.5 0 0 1 0 15Z"
-        stroke="currentColor"
-        strokeWidth="2"
-      />
-      <path d="M16.5 16.5 21 21" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
-    </svg>
+    <div role="status" aria-live="polite">
+      <span className="sr-only">{label}</span>
+      <div className="grid gap-3 sm:grid-cols-2" aria-hidden="true">
+        {[0, 1, 2, 3].map((item) => (
+          <div key={item} className="rounded-xl border border-surface/40 bg-bg-soft/40 p-4">
+            <div className="flex gap-3">
+              <div className="h-10 w-10 animate-pulse rounded-lg bg-surface/40" />
+              <div className="flex-1 space-y-2.5 pt-1">
+                <div className="h-3.5 w-2/3 animate-pulse rounded bg-surface/40" />
+                <div className="h-2.5 w-1/3 animate-pulse rounded bg-surface/30" />
+              </div>
+            </div>
+            <div className="mt-5 flex justify-end gap-2 border-t border-surface/30 pt-3">
+              <div className="h-9 w-16 animate-pulse rounded-lg bg-surface/25" />
+              <div className="h-9 w-9 animate-pulse rounded-lg bg-surface/30" />
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
   );
 }

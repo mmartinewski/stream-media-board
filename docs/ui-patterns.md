@@ -26,6 +26,9 @@ Componentes e utilitários compartilhados em `frontend/src/components/ui/`:
 | `PageHeader` | Cabeçalho sticky de páginas comuns. Assume que o `<main>` do shell tem `py-4` e `px-3 sm:px-4`; não usar em telas com `MediaToolbar`. |
 | `SearchField` | Campo de busca com ícone, botão de limpar e rótulos acessíveis. |
 | `EmptyState` | Estado vazio ou sem resultados, com ícone, título, descrição e ação opcional. |
+| `ConfirmDialog` | Modal de confirmação destrutiva reutilizável (foco em Cancel, `alertdialog`, `dangerSolid`, estado ocupado). |
+| `CardActionMenu` | Menu **⋯** de ações de cartão com links, botões, separador, item perigoso, teclado e foco. |
+| `icons.tsx` | Ícones de UI compartilhados (ex.: `PlusIcon`). |
 | `buttonClassName` (`buttonStyles.ts`) | Classes de botão por variante e tamanho. |
 
 Variantes de botão em `buttonStyles.ts`:
@@ -73,16 +76,16 @@ Referência: `RenamePanelDialog` em `ControlDashboardsListPage.tsx`.
 
 ### Modal de confirmação destrutiva
 
-Referência: `DeletePanelDialog` em `ControlDashboardsListPage.tsx`.
+Referência: `frontend/src/components/ui/ConfirmDialog.tsx`, usado por Panels e Checklists.
 
-- Título em forma de pergunta (`Delete panel?`) e descrição com o nome do item e aviso de irreversibilidade.
+- Título em forma de pergunta (`Delete panel?`, `Delete checklist?`) e descrição com o nome do item e aviso de irreversibilidade.
 - Ação destrutiva com variante `dangerSolid` e rótulo explícito (`Delete`, não apenas “OK”).
 - Foco inicial em **Cancel**.
 - Se o item não puder ser excluído (por exemplo, último painel), a ação já fica desabilitada no menu com explicação, e a API também rejeita a operação.
 
-### Evolução
+### Formulários curtos
 
-`RenamePanelDialog` e `DeletePanelDialog` ainda vivem na página Panels. Quando outra tela precisar de um modal de confirmação, extrair um `ConfirmDialog`/`Modal` reutilizável para `frontend/src/components/ui/` usando essas implementações como referência. Não criar uma terceira cópia local.
+`RenamePanelDialog` em `ControlDashboardsListPage.tsx` ainda é local à página Panels. Se outra tela precisar de um modal de formulário curto, extrair um componente compartilhado para `frontend/src/components/ui/` usando-o como referência, em vez de criar outra cópia local.
 
 ## Notificações (toasts)
 
@@ -121,11 +124,12 @@ Referência: `DeletePanelDialog` em `ControlDashboardsListPage.tsx`.
 
 Padrão usado nos cartões de Panels:
 
-- Ação principal visível: **Open** (link para a tela de detalhe).
-- Ações secundárias ficam no menu **⋯** (`MoreIcon`), com `aria-haspopup="menu"`, `aria-expanded`, `role="menu"` e itens `role="menuitem"`.
-- Ordem do menu: **Edit layout**, **Duplicate**, **Rename**, separador, **Delete**.
+- Ação principal visível: **Open** (link para a tela de detalhe) ou **Edit**, conforme a entidade.
+- Ações secundárias ficam no menu **⋯** (`frontend/src/components/ui/CardActionMenu.tsx`), com `aria-haspopup="menu"`, `aria-expanded`, `role="menu"` e itens `role="menuitem"`.
+- Em Panels, a ordem é **Edit layout**, **Duplicate**, **Rename**, separador, **Delete**; em Checklists, **Show/Hide on overlay**, separador, **Delete**.
 - O menu foca o primeiro item habilitado ao abrir; ↑/↓ percorrem itens habilitados; `Escape` fecha e devolve o foco ao gatilho; clique fora fecha.
 - `Delete` fica separado visualmente e desabilitado quando a regra de negócio impede a exclusão.
+- O callback `onSelect` recebe o botão gatilho, permitindo que o modal aberto em seguida devolva o foco a ele ao cancelar.
 
 ### Create
 

@@ -6,26 +6,21 @@ import {
   useRef,
   useState,
   type FormEvent,
-  type KeyboardEvent as ReactKeyboardEvent,
 } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate } from 'react-router-dom';
 import { useTopCenterToast } from '../components/TopCenterToast';
 import { PanelIcon } from '../components/navigation/navIcons';
+import CardActionMenu from '../components/ui/CardActionMenu';
+import ConfirmDialog from '../components/ui/ConfirmDialog';
 import EmptyState from '../components/ui/EmptyState';
 import PageHeader from '../components/ui/PageHeader';
 import SearchField, { SearchIcon } from '../components/ui/SearchField';
+import { PlusIcon } from '../components/ui/icons';
 import { buttonClassName } from '../components/ui/buttonStyles';
 import { PAGE_CONTENT_CLASS } from '../components/ui/pageLayout';
-import { useDismissOnOutsidePointerDown } from '../hooks/useDismissOnOutsidePointerDown';
 import { api, type ControlDashboardSummary } from '../lib/api';
-
-const MENU_ITEM_CLASS =
-  'flex w-full items-center rounded-md px-2.5 py-2 text-left text-sm text-text-muted transition-colors hover:bg-surface-soft hover:text-text focus-visible:bg-surface-soft focus-visible:text-text focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-45 disabled:hover:bg-transparent disabled:hover:text-text-muted';
-
-const MENU_ITEM_DANGER_CLASS =
-  'flex w-full items-center rounded-md px-2.5 py-2 text-left text-sm text-red-300 transition-colors hover:bg-red-500/10 hover:text-red-200 focus-visible:bg-red-500/10 focus-visible:text-red-200 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-45 disabled:hover:bg-transparent disabled:hover:text-red-300';
 
 export default function ControlDashboardsListPage() {
   const { t, i18n } = useTranslation('panels');
@@ -302,14 +297,42 @@ export default function ControlDashboardsListPage() {
                             >
                               {t('actions.open')}
                             </Link>
-                            <PanelCardMenu
-                              dashboard={dashboard}
-                              isLastPanel={isLastPanel}
-                              deleting={isDeleting}
-                              duplicating={isDuplicating}
-                              onDuplicate={(item) => void handleDuplicate(item)}
-                              onRename={openRename}
-                              onDelete={openDelete}
+                            <CardActionMenu
+                              triggerLabel={t('actions.more', { name: dashboard.name })}
+                              menuLabel={t('actions.menuLabel')}
+                              items={[
+                                {
+                                  key: 'edit-layout',
+                                  type: 'link',
+                                  label: t('actions.editLayout'),
+                                  to: `/panel/${dashboard.id}?edit=1`,
+                                },
+                                {
+                                  key: 'duplicate',
+                                  type: 'button',
+                                  label: isDuplicating
+                                    ? t('actions.duplicating')
+                                    : t('actions.duplicate'),
+                                  disabled: isDuplicating,
+                                  onSelect: () => void handleDuplicate(dashboard),
+                                },
+                                {
+                                  key: 'rename',
+                                  type: 'button',
+                                  label: t('actions.rename'),
+                                  onSelect: (trigger) => openRename(dashboard, trigger),
+                                },
+                                { key: 'separator', type: 'separator' },
+                                {
+                                  key: 'delete',
+                                  type: 'button',
+                                  label: isDeleting ? t('actions.deleting') : t('actions.delete'),
+                                  disabled: isDeleting || isLastPanel,
+                                  title: isLastPanel ? t('delete.keepOne') : undefined,
+                                  danger: true,
+                                  onSelect: (trigger) => openDelete(dashboard, trigger),
+                                },
+                              ]}
                             />
                           </div>
                         </article>
@@ -334,153 +357,18 @@ export default function ControlDashboardsListPage() {
       ) : null}
 
       {deleteTarget ? (
-        <DeletePanelDialog
-          name={deleteTarget.name}
-          deleting={deletingId === deleteTarget.id}
+        <ConfirmDialog
+          title={t('delete.title')}
+          description={t('delete.description', { name: deleteTarget.name })}
+          confirmLabel={t('delete.confirm')}
+          cancelLabel={t('delete.cancel')}
+          busyLabel={t('delete.deleting')}
+          busy={deletingId === deleteTarget.id}
           onCancel={closeDelete}
           onConfirm={() => void handleDeleteConfirm()}
         />
       ) : null}
     </>
-  );
-}
-
-interface PanelCardMenuProps {
-  dashboard: ControlDashboardSummary;
-  isLastPanel: boolean;
-  deleting: boolean;
-  duplicating: boolean;
-  onDuplicate: (dashboard: ControlDashboardSummary) => void;
-  onRename: (dashboard: ControlDashboardSummary, trigger: HTMLButtonElement | null) => void;
-  onDelete: (dashboard: ControlDashboardSummary, trigger: HTMLButtonElement | null) => void;
-}
-
-function PanelCardMenu({
-  dashboard,
-  isLastPanel,
-  deleting,
-  duplicating,
-  onDuplicate,
-  onRename,
-  onDelete,
-}: PanelCardMenuProps) {
-  const { t } = useTranslation('panels');
-  const [open, setOpen] = useState(false);
-  const containerRef = useRef<HTMLDivElement | null>(null);
-  const triggerRef = useRef<HTMLButtonElement | null>(null);
-  const menuRef = useRef<HTMLDivElement | null>(null);
-
-  useDismissOnOutsidePointerDown(
-    open,
-    () => setOpen(false),
-    (target) => Boolean(containerRef.current?.contains(target)),
-  );
-
-  useEffect(() => {
-    if (!open) return;
-    const firstItem = menuRef.current?.querySelector<HTMLElement>(
-      '[role="menuitem"]:not([disabled])',
-    );
-    firstItem?.focus();
-
-    const handleEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') triggerRef.current?.focus();
-    };
-    document.addEventListener('keydown', handleEscape);
-    return () => document.removeEventListener('keydown', handleEscape);
-  }, [open]);
-
-  const handleMenuKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
-    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
-    event.preventDefault();
-    const items = Array.from(
-      menuRef.current?.querySelectorAll<HTMLElement>(
-        '[role="menuitem"]:not([disabled])',
-      ) ?? [],
-    );
-    if (items.length === 0) return;
-    const currentIndex = items.indexOf(document.activeElement as HTMLElement);
-    const delta = event.key === 'ArrowDown' ? 1 : -1;
-    const nextIndex =
-      currentIndex < 0
-        ? delta > 0
-          ? 0
-          : items.length - 1
-        : (currentIndex + delta + items.length) % items.length;
-    items[nextIndex]?.focus();
-  };
-
-  return (
-    <div ref={containerRef} className="relative">
-      <button
-        ref={triggerRef}
-        type="button"
-        aria-haspopup="menu"
-        aria-expanded={open}
-        aria-label={t('actions.more', { name: dashboard.name })}
-        title={t('actions.more', { name: dashboard.name })}
-        onClick={() => setOpen((current) => !current)}
-        className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-surface/70 bg-bg-soft text-text-muted transition-colors hover:border-accent/50 hover:text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/70"
-      >
-        <MoreIcon className="h-4 w-4" />
-      </button>
-
-      {open ? (
-        <div
-          ref={menuRef}
-          role="menu"
-          aria-label={t('actions.menuLabel')}
-          onKeyDown={handleMenuKeyDown}
-          className="absolute right-0 top-full z-30 mt-1.5 w-48 rounded-lg border border-surface/70 bg-bg-soft p-1 shadow-xl shadow-black/40"
-        >
-          <Link
-            role="menuitem"
-            to={`/panel/${dashboard.id}?edit=1`}
-            onClick={() => setOpen(false)}
-            className={MENU_ITEM_CLASS}
-          >
-            {t('actions.editLayout')}
-          </Link>
-          <button
-            role="menuitem"
-            type="button"
-            disabled={duplicating}
-            onClick={() => {
-              setOpen(false);
-              onDuplicate(dashboard);
-            }}
-            className={MENU_ITEM_CLASS}
-          >
-            {duplicating ? t('actions.duplicating') : t('actions.duplicate')}
-          </button>
-          <button
-            role="menuitem"
-            type="button"
-            onClick={() => {
-              setOpen(false);
-              onRename(dashboard, triggerRef.current);
-            }}
-            className={MENU_ITEM_CLASS}
-          >
-            {t('actions.rename')}
-          </button>
-          <div role="separator" className="my-1 border-t border-surface/50" />
-          <button
-            role="menuitem"
-            type="button"
-            disabled={deleting || isLastPanel}
-            title={isLastPanel ? t('delete.keepOne') : undefined}
-            onClick={() => {
-              setOpen(false);
-              onDelete(dashboard, triggerRef.current);
-            }}
-            className={MENU_ITEM_DANGER_CLASS}
-          >
-            {deleting ? t('actions.deleting') : t('actions.delete')}
-          </button>
-        </div>
-      ) : null}
-    </div>
   );
 }
 
@@ -610,114 +498,6 @@ function RenamePanelDialog({
   );
 }
 
-interface DeletePanelDialogProps {
-  name: string;
-  deleting: boolean;
-  onCancel: () => void;
-  onConfirm: () => void;
-}
-
-const DELETE_DIALOG_FOCUSABLE =
-  'button:not([disabled]), [tabindex]:not([tabindex="-1"])';
-
-function DeletePanelDialog({
-  name,
-  deleting,
-  onCancel,
-  onConfirm,
-}: DeletePanelDialogProps) {
-  const { t } = useTranslation('panels');
-  const titleId = useId();
-  const descriptionId = useId();
-  const dialogRef = useRef<HTMLDivElement | null>(null);
-  const cancelRef = useRef<HTMLButtonElement | null>(null);
-
-  useEffect(() => {
-    cancelRef.current?.focus();
-  }, []);
-
-  useEffect(() => {
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        if (!deleting) onCancel();
-        return;
-      }
-      if (event.key !== 'Tab') return;
-
-      const dialog = dialogRef.current;
-      if (!dialog) return;
-      const focusable = Array.from(
-        dialog.querySelectorAll<HTMLElement>(DELETE_DIALOG_FOCUSABLE),
-      );
-      if (focusable.length === 0) return;
-      const first = focusable[0]!;
-      const last = focusable[focusable.length - 1]!;
-      const active = document.activeElement;
-
-      if (event.shiftKey && active === first) {
-        event.preventDefault();
-        last.focus();
-      } else if (!event.shiftKey && active === last) {
-        event.preventDefault();
-        first.focus();
-      }
-    };
-
-    document.addEventListener('keydown', handleKeyDown);
-    return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [deleting, onCancel]);
-
-  return createPortal(
-    <div className="fixed inset-0 z-[80] flex items-center justify-center p-4">
-      <button
-        type="button"
-        aria-hidden="true"
-        tabIndex={-1}
-        disabled={deleting}
-        onClick={onCancel}
-        className="absolute inset-0 cursor-default bg-black/70"
-      />
-      <div
-        ref={dialogRef}
-        role="alertdialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-        aria-describedby={descriptionId}
-        className="relative w-full max-w-md rounded-xl border border-surface/70 bg-bg-soft p-5 shadow-2xl"
-      >
-        <h2 id={titleId} className="text-lg font-semibold tracking-tight text-text">
-          {t('delete.title')}
-        </h2>
-        <p id={descriptionId} className="mt-1 text-sm leading-6 text-text-muted">
-          {t('delete.description', { name })}
-        </p>
-
-        <div className="mt-5 flex justify-end gap-2">
-          <button
-            ref={cancelRef}
-            type="button"
-            onClick={onCancel}
-            disabled={deleting}
-            className={buttonClassName({ variant: 'secondary', size: 'sm' })}
-          >
-            {t('delete.cancel')}
-          </button>
-          <button
-            type="button"
-            onClick={onConfirm}
-            disabled={deleting}
-            className={buttonClassName({ variant: 'dangerSolid', size: 'sm' })}
-          >
-            {deleting ? t('delete.deleting') : t('delete.confirm')}
-          </button>
-        </div>
-      </div>
-    </div>,
-    document.body,
-  );
-}
-
 function PanelsSkeleton({ label }: { label: string }) {
   return (
     <div role="status" aria-live="polite">
@@ -752,33 +532,3 @@ function formatUpdatedAt(value: string, formatter: Intl.DateTimeFormat): string 
   return formatter.format(date);
 }
 
-function PlusIcon({ className }: { className?: string }) {
-  return (
-    <svg
-      aria-hidden="true"
-      viewBox="0 0 20 20"
-      className={className}
-      fill="none"
-      stroke="currentColor"
-      strokeLinecap="round"
-      strokeWidth="2"
-    >
-      <path d="M10 4v12M4 10h12" />
-    </svg>
-  );
-}
-
-function MoreIcon({ className }: { className?: string }) {
-  return (
-    <svg
-      aria-hidden="true"
-      viewBox="0 0 20 20"
-      className={className}
-      fill="currentColor"
-    >
-      <circle cx="4.5" cy="10" r="1.4" />
-      <circle cx="10" cy="10" r="1.4" />
-      <circle cx="15.5" cy="10" r="1.4" />
-    </svg>
-  );
-}

@@ -49,7 +49,7 @@ Documentos relacionados: [`docs/ui-patterns.md`](ui-patterns.md) (padrões já d
 
 ## 2. Dívida técnica combinada para depois
 
-- **Extrair `Modal`/`ConfirmDialog` compartilhado:** `RenamePanelDialog` e `DeletePanelDialog` estão em `ControlDashboardsListPage.tsx`. Quando a próxima tela precisar de um modal de confirmação/formulário curto, extrair o componente para `frontend/src/components/ui/` usando essas implementações como referência. Não criar uma terceira cópia local.
+- **Extrair modal de formulário curto compartilhado:** `ConfirmDialog` e `CardActionMenu` já foram extraídos para `frontend/src/components/ui/` e são usados por Panels e Checklists. `RenamePanelDialog` ainda é local a Panels; se outra tela precisar de um formulário curto em modal, extrair um componente compartilhado usando-o como referência.
 - **Unificar notificações (toasts):** a tela Panels usa `TopCenterToast`, mas ainda existem implementações legadas em outras telas (por exemplo, `MediaToolbar`, `DashboardPage` e erros inline). Consolidar quando essas telas forem revisadas, sem criar novos toasts paralelos.
 - **Remover `window.confirm`/`alert`/`prompt` restantes:** substituir por modais próprios conforme cada tela for revisada.
 - **Barra de rolagem nativa clara:** com a rolagem interna do shell, a barra de rolagem do Windows/Chrome aparece clara no tema escuro. Avaliar `color-scheme: dark` ou estilo de scrollbar no shell.
