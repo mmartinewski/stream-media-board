@@ -117,11 +117,9 @@ export default function ControlDashboardsListPage() {
 
     try {
       const copy = await api.duplicateControlDashboard(source.id, { name: copyName });
-      setDashboards((prev) => [...prev, copy]);
-      showToast(t('toast.duplicated', { name: copy.name }), 'success');
+      navigate(`/panel/${copy.id}?edit=1`);
     } catch (err) {
       showError(err);
-    } finally {
       setDuplicatingId(null);
     }
   };

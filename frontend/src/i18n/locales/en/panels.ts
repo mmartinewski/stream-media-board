@@ -52,7 +52,6 @@ const panels = {
     saving: 'Saving…',
   },
   toast: {
-    duplicated: 'Panel duplicated as "{{name}}".',
     renamed: 'Panel renamed to "{{name}}".',
   },
   defaultName: 'New panel',
