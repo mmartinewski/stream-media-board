@@ -83,6 +83,7 @@ export interface TodoListDetailDto {
   animation_duration_ms: number;
   panel_width_percent: number;
   panel_max_height_percent: number;
+  panel_fill_height: boolean;
   panel_anchor_vertical: TodoPanelAnchorVertical;
   panel_anchor_horizontal: TodoPanelAnchorHorizontal;
   panel_padding_x_percent: number;
@@ -121,6 +122,7 @@ export interface TodoListInput {
   animation_duration_ms?: number;
   panel_width_percent?: number;
   panel_max_height_percent?: number;
+  panel_fill_height?: boolean;
   panel_anchor_vertical?: TodoPanelAnchorVertical;
   panel_anchor_horizontal?: TodoPanelAnchorHorizontal;
   panel_padding_x_percent?: number;

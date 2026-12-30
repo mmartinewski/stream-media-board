@@ -21,7 +21,7 @@ Este documento descreve o desenho de **checklists** (listas to-do) cadastráveis
 | **Coexistência com clips** | Lista e clips **podem aparecer juntos**: vídeo/áudio tocam na camada de mídia; a lista fica em `.todo-overlay` (z-index acima do vídeo no v1). `POST .../show` **não** chama `publishBrowserSourceStopAll()`. |
 | **Item completo** | Texto **riscado** (`text-decoration: line-through`) na classe `.is-completed`; cores de título de item permanecem as mesmas (sem checkmark obrigatório no v1). |
 | **Ocultar lista (somente explícito)** | Apenas `todo_hide` dispara a **animação de saída** (`exit_animation` guardada no cliente); remove DOM ao fim da transição. |
-| **Tamanho do painel** | **Configurável no cadastro** por lista: largura e altura máxima do painel em % do stage (`panel_width_percent`, `panel_max_height_percent`). |
+| **Tamanho do painel** | **Configurável no cadastro** por lista: largura e altura máxima do painel em % do stage (`panel_width_percent`, `panel_max_height_percent`). `panel_fill_height` (default `0`) estica o painel para preencher a altura disponível entre os insets; nesse modo `panel_max_height_percent` é ignorado. |
 | **Fonte (`font_family`)** | Campo **livre** (qualquer string CSS); UI pode sugerir fontes comuns, sem whitelist obrigatória. |
 | **`stop` e mídia de clips** | `stop` e novo `play` afetam **somente** vídeo/áudio (comportamento atual de clips). **Não** alteram `activeTodoListId` nem removem a lista do overlay. |
 | **Estado de animação no cliente** | No `todo_show`, o overlay **guarda** `exit_animation` e `animation_duration_ms` (e demais tema) em memória; só `todo_hide` usa esse estado para saída — o payload de `todo_hide` **não** repete `exit_animation`. |
@@ -197,6 +197,7 @@ erDiagram
     int animation_duration_ms
     float panel_width_percent
     float panel_max_height_percent
+    bool panel_fill_height
   }
   todo_groups {
     int id PK
@@ -238,6 +239,8 @@ CREATE TABLE IF NOT EXISTS todo_lists (
         CHECK (panel_width_percent > 0 AND panel_width_percent <= 100),
     panel_max_height_percent REAL NOT NULL DEFAULT 90
         CHECK (panel_max_height_percent > 0 AND panel_max_height_percent <= 100),
+    panel_fill_height INTEGER NOT NULL DEFAULT 0
+        CHECK (panel_fill_height IN (0, 1)),
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
@@ -269,7 +272,8 @@ CREATE TABLE IF NOT EXISTS todo_items (
 | `enter_animation` / `exit_animation` | Independentes (ex.: enter `slide_left`, exit `fade`). |
 | `animation_duration_ms` | Default **400** (alinhado a `FADE_MS` em `BrowserSourcePage`). |
 | `panel_width_percent` | Largura máxima do `.todo-panel` em % da largura do stage (default **80**). |
-| `panel_max_height_percent` | Altura máxima do painel em % da altura do stage; conteúdo excedente com scroll interno (default **90**). |
+| `panel_max_height_percent` | Altura máxima do painel em % da altura do stage; conteúdo excedente com scroll interno (default **90**). Ignorado quando `panel_fill_height` está ativo. |
+| `panel_fill_height` | Quando `true`, o painel usa `height: 100%` da área disponível entre os insets e o fundo cobre toda essa área; o conteúdo continua com scroll interno (default **false**). |
 | `thumbnail_path` | Arquivo relativo sob `media/todo-thumbnails/`. |
 | `background_image_path` | Sob `media/todo-backgrounds/`; limite de upload sugerido **2 MB**. |
 | Thumbnails grupo/item | Limite sugerido **1 MB** (consistente com clips). |
@@ -348,6 +352,7 @@ Router proposto: `/api/todo-lists`, registrado em [`backend/src/app.ts`](../back
   "animation_duration_ms": 400,
   "panel_width_percent": 80,
   "panel_max_height_percent": 90,
+  "panel_fill_height": false,
   "groups": [
     {
       "id": 10,
@@ -536,7 +541,7 @@ Implementação sugerida: componente `TodoOverlayLayer.tsx` importado por `Brows
 ### 8.3 Layout do painel
 
 - `.todo-overlay`: full stage (`inset: 0`), flex ou grid para centralizar o painel.
-- `.todo-panel`: largura e altura máximas via `--todo-panel-width` e `--todo-panel-max-height` (valores vindos do cadastro, defaults 80% × 90%).
+- `.todo-panel`: largura e altura máximas via `--todo-panel-width` e `--todo-panel-max-height` (valores vindos do cadastro, defaults 80% × 90%). Com `panel_fill_height`, o painel recebe `data-todo-fill-height="true"` e usa `height: 100%` da área do `.todo-layer`.
 - Cadastro: controles numéricos ou sliders para `panel_width_percent` e `panel_max_height_percent` (intervalo sugerido **20–100**).
 - Preview no editor de Checklists usa os mesmos percentuais.
 

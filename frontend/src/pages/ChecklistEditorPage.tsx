@@ -199,6 +199,7 @@ const DEFAULT_LIST: TodoListInput = {
   animation_duration_ms: 400,
   panel_width_percent: 80,
   panel_max_height_percent: 90,
+  panel_fill_height: false,
   panel_anchor_vertical: 'top',
   panel_anchor_horizontal: 'left',
   panel_padding_x_percent: 8,
@@ -374,6 +375,7 @@ export default function ChecklistEditorPage({ mode }: { mode: 'create' | 'edit' 
       animation_duration_ms: list.animation_duration_ms,
       panel_width_percent: list.panel_width_percent,
       panel_max_height_percent: list.panel_max_height_percent,
+      panel_fill_height: list.panel_fill_height ?? false,
       panel_anchor_vertical: list.panel_anchor_vertical ?? 'top',
       panel_anchor_horizontal: list.panel_anchor_horizontal ?? 'left',
       panel_padding_x_percent: list.panel_padding_x_percent ?? 8,
@@ -426,6 +428,7 @@ export default function ChecklistEditorPage({ mode }: { mode: 'create' | 'edit' 
       animation_duration_ms: form.animation_duration_ms ?? 400,
       panel_width_percent: form.panel_width_percent ?? 80,
       panel_max_height_percent: form.panel_max_height_percent ?? 90,
+      panel_fill_height: form.panel_fill_height ?? false,
       panel_anchor_vertical: form.panel_anchor_vertical ?? 'top',
       panel_anchor_horizontal: form.panel_anchor_horizontal ?? 'left',
       panel_padding_x_percent: form.panel_padding_x_percent ?? 8,
@@ -2068,7 +2071,32 @@ export default function ChecklistEditorPage({ mode }: { mode: 'create' | 'edit' 
                         className="w-full"
                       />
                     </label>
-                    <label className="block text-sm">
+                    <div>
+                      <label className="flex items-start gap-2 text-sm">
+                        <input
+                          type="checkbox"
+                          className="mt-1 accent-accent"
+                          checked={form.panel_fill_height ?? false}
+                          onChange={(e) =>
+                            setForm((f) => ({
+                              ...f,
+                              panel_fill_height: e.target.checked,
+                            }))
+                          }
+                        />
+                        <span>
+                          <span className="block">{t('sections.layout.fillHeightLabel')}</span>
+                          <span className="mt-0.5 block text-xs leading-5 text-text-muted">
+                            {t('sections.layout.fillHeightHint')}
+                          </span>
+                        </span>
+                      </label>
+                    </div>
+                    <label
+                      className={
+                        'block text-sm' + (form.panel_fill_height ? ' opacity-60' : '')
+                      }
+                    >
                       <span className="mb-1 block text-text-muted">
                         Max height ({form.panel_max_height_percent ?? 90}%)
                       </span>
@@ -2077,15 +2105,21 @@ export default function ChecklistEditorPage({ mode }: { mode: 'create' | 'edit' 
                         min={20}
                         max={100}
                         value={form.panel_max_height_percent ?? 90}
+                        disabled={form.panel_fill_height ?? false}
                         onChange={(e) =>
                           setForm((f) => ({
                             ...f,
                             panel_max_height_percent: Number(e.target.value),
                           }))
                         }
-                        className="w-full"
+                        className="w-full disabled:cursor-not-allowed"
                       />
                     </label>
+                    {form.panel_fill_height ? (
+                      <p className="text-xs leading-5 text-text-muted">
+                        {t('sections.layout.maxHeightDisabledHint')}
+                      </p>
+                    ) : null}
                     <p className="text-xs text-text-muted">Screen edge inset</p>
                     <label className="block text-sm">
                       <span className="mb-1 block text-text-muted">

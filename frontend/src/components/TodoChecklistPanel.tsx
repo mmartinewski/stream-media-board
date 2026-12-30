@@ -140,6 +140,7 @@ export default function TodoChecklistPanel({
       className={panelClass}
       style={panelStyle}
       data-todo-bg-mode={todoPanelBgMode(list)}
+      data-todo-fill-height={list.panel_fill_height ? 'true' : undefined}
       {...animAttrs}
       onTransitionEnd={onTransitionEnd}
     >

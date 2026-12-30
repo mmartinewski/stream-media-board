@@ -40,6 +40,7 @@ export function serializeTodoListForm(form: TodoListInput): string {
     animation_duration_ms: form.animation_duration_ms ?? 400,
     panel_width_percent: form.panel_width_percent ?? 80,
     panel_max_height_percent: form.panel_max_height_percent ?? 90,
+    panel_fill_height: form.panel_fill_height ?? false,
     panel_anchor_vertical: form.panel_anchor_vertical ?? 'top',
     panel_anchor_horizontal: form.panel_anchor_horizontal ?? 'left',
     panel_padding_x_percent: form.panel_padding_x_percent ?? 8,

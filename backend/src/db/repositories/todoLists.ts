@@ -42,6 +42,7 @@ interface TodoListRow {
   animation_duration_ms: number;
   panel_width_percent: number;
   panel_max_height_percent: number;
+  panel_fill_height: number;
   background_opacity_percent: number;
   background_blur_px: number;
   background_mode: string;
@@ -98,6 +99,8 @@ export function ensureTodoListsSchema(db: BetterDatabase): void {
         CHECK (panel_width_percent > 0 AND panel_width_percent <= 100),
       panel_max_height_percent REAL NOT NULL DEFAULT 90
         CHECK (panel_max_height_percent > 0 AND panel_max_height_percent <= 100),
+      panel_fill_height INTEGER NOT NULL DEFAULT 0
+        CHECK (panel_fill_height IN (0, 1)),
       background_opacity_percent REAL NOT NULL DEFAULT 45
         CHECK (background_opacity_percent >= 0 AND background_opacity_percent <= 100),
       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
@@ -135,6 +138,7 @@ export function ensureTodoListsSchema(db: BetterDatabase): void {
   ensurePanelAnchorColumns(db);
   ensurePanelPaddingColumns(db);
   ensurePanelInsetColumns(db);
+  ensurePanelFillHeightColumn(db);
   ensureItemZebraColumn(db);
   ensureColumnGroupVisibleColumns(db);
   ensureFontSizeColumn(db);
@@ -322,6 +326,15 @@ function ensurePanelInsetColumns(db: BetterDatabase): void {
   }
 }
 
+function ensurePanelFillHeightColumn(db: BetterDatabase): void {
+  const rows = db.prepare(`PRAGMA table_info(todo_lists)`).all() as Array<{ name: string }>;
+  if (rows.some((row) => row.name === 'panel_fill_height')) return;
+  db.exec(
+    `ALTER TABLE todo_lists ADD COLUMN panel_fill_height INTEGER NOT NULL DEFAULT 0
+      CHECK (panel_fill_height IN (0, 1))`,
+  );
+}
+
 function ensureItemZebraColumn(db: BetterDatabase): void {
   const rows = db.prepare(`PRAGMA table_info(todo_lists)`).all() as Array<{ name: string }>;
   if (rows.some((row) => row.name === 'item_zebra_opacity_percent')) return;
@@ -473,6 +486,7 @@ export function buildTodoListDetailDto(
     animation_duration_ms: row.animation_duration_ms,
     panel_width_percent: row.panel_width_percent,
     panel_max_height_percent: row.panel_max_height_percent,
+    panel_fill_height: row.panel_fill_height === 1,
     panel_anchor_vertical: (row.panel_anchor_vertical ??
       'top') as TodoListDetailDto['panel_anchor_vertical'],
     panel_anchor_horizontal: (row.panel_anchor_horizontal ??
@@ -525,14 +539,14 @@ export function createTodoList(db: BetterDatabase, input: TodoListInput): TodoLi
       `INSERT INTO todo_lists (
         name, title, sort_order, font_family, font_size, title_font_size, title_align, color_title, color_group, color_item,
         enter_animation, exit_animation, animation_duration_ms,
-        panel_width_percent, panel_max_height_percent, background_opacity_percent, background_blur_px,
+        panel_width_percent, panel_max_height_percent, panel_fill_height, background_opacity_percent, background_blur_px,
         background_mode, background_color, panel_anchor_vertical, panel_anchor_horizontal,
         panel_padding_x_percent, panel_padding_y_percent,
         panel_inset_x_percent, panel_inset_y_percent,
         item_zebra_opacity_percent,
         max_display_seconds, auto_show_on_item_update, auto_show_display_seconds,
         auto_show_preview_scope
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .run(
       name,
@@ -550,6 +564,7 @@ export function createTodoList(db: BetterDatabase, input: TodoListInput): TodoLi
       input.animation_duration_ms ?? 400,
       input.panel_width_percent ?? 80,
       input.panel_max_height_percent ?? 90,
+      input.panel_fill_height ? 1 : 0,
       input.background_opacity_percent ?? 45,
       0,
       input.background_mode ?? 'image',
@@ -617,6 +632,7 @@ export function updateTodoList(
       animation_duration_ms = ?,
       panel_width_percent = ?,
       panel_max_height_percent = ?,
+      panel_fill_height = ?,
       background_opacity_percent = ?,
       background_blur_px = ?,
       background_mode = ?,
@@ -654,6 +670,11 @@ export function updateTodoList(
     input.animation_duration_ms ?? existing.animation_duration_ms,
     input.panel_width_percent ?? existing.panel_width_percent,
     input.panel_max_height_percent ?? existing.panel_max_height_percent,
+    input.panel_fill_height !== undefined
+      ? input.panel_fill_height
+        ? 1
+        : 0
+      : (existing.panel_fill_height ?? 0),
       input.background_opacity_percent ?? existing.background_opacity_percent,
       existing.background_blur_px ?? 0,
       input.background_mode ?? existing.background_mode ?? 'image',

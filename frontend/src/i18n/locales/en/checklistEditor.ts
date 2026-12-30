@@ -38,6 +38,11 @@ const checklistEditor = {
     layout: {
       title: 'Panel layout',
       description: 'Anchor, size, insets, and inner spacing. Watch the live preview while adjusting.',
+      fillHeightLabel: 'Fill available height',
+      fillHeightHint:
+        'Stretches the panel to fill the height between the screen edge insets. The background covers the full area and content scrolls inside when needed.',
+      maxHeightDisabledHint:
+        'Max height is ignored while Fill available height is on.',
     },
     transitions: {
       title: 'Transitions',

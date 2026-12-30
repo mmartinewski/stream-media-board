@@ -615,6 +615,9 @@ function parseListInput(body: unknown): TodoListInput {
   if (b.panel_max_height_percent !== undefined) {
     input.panel_max_height_percent = parsePercent(b.panel_max_height_percent, 90);
   }
+  if (b.panel_fill_height !== undefined) {
+    input.panel_fill_height = parseVisibleFlag(b.panel_fill_height, false);
+  }
   if (b.background_opacity_percent !== undefined) {
     input.background_opacity_percent = parseOpacityPercent(b.background_opacity_percent, 45);
   }
