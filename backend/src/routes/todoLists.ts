@@ -542,11 +542,14 @@ function buildChangedGroupPreview(
   list: TodoListOverlayDto,
   itemId: number,
 ): TodoListOverlayDto | null {
+  const columnCount = Math.max(1, list.columns.length);
   for (const column of list.columns) {
     for (const group of column.groups) {
       if (!group.items.some((item) => item.id === itemId)) continue;
       return {
         ...list,
+        // Keep the spotlight group at roughly one column width of the full checklist.
+        panel_width_percent: list.panel_width_percent / columnCount,
         columns: [
           {
             ...column,

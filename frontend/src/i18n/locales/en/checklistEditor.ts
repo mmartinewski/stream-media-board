@@ -19,7 +19,7 @@ const checklistEditor = {
         'Shows the checklist using its visible columns and groups. Items in hidden columns or groups do not trigger the overlay.',
       changedGroupLabel: 'Changed group only',
       changedGroupHint:
-        'Shows only the group containing the toggled item, even if its column or group is hidden. Visibility settings are not changed.',
+        'Shows only the group containing the toggled item, even if its column or group is hidden. Uses the width of one column from the full checklist. Visibility settings are not changed.',
     },
     timeoutLabel: 'Hide item preview after',
     timeoutUnit: 'seconds',
