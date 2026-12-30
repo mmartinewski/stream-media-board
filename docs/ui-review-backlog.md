@@ -54,20 +54,27 @@ Documentos relacionados: [`docs/ui-patterns.md`](ui-patterns.md) (padrões já d
 - **Remover `window.confirm`/`alert`/`prompt` restantes:** substituir por modais próprios conforme cada tela for revisada.
 - **Barra de rolagem nativa clara:** com a rolagem interna do shell, a barra de rolagem do Windows/Chrome aparece clara no tema escuro. Avaliar `color-scheme: dark` ou estilo de scrollbar no shell.
 - **Mensagem de painel vazio em modo de edição:** em `ControlPanelPage`, ao abrir um painel vazio já em edição, a mensagem ainda diz “Entre em Editar painel e adicione widgets”. Ajustar quando a tela de detalhe/edição de painel for revisada.
-- **Passe de inglês nas telas ainda não revisadas:** a navegação, o shell e Panels já estão em inglês, mas várias telas ainda misturam português e inglês. A estratégia atual é traduzir cada tela ao revisá-la; reavaliar se será necessário um passe global antes de fechar a revisão.
+- **Passe de inglês nas telas ainda não revisadas:** navegação, shell, Panels, Checklists, OBS macros, Streamer.bot events e Cue sound já estão em inglês, mas GIFs, Alert triggers, Twitch presets, Layout areas, Checklist editor, ControlPanelPage e telas de clipes ainda misturam português e inglês. A estratégia atual é traduzir cada tela ao revisá-la; reavaliar se será necessário um passe global antes de fechar a revisão.
+- **Filtros de Streamer.bot events:** hoje aplicam automaticamente ao mudar data/tipo e também pelo botão Apply; confirmar se deve permanecer assim.
 
 ## 3. Fila sugerida de telas
 
 | Ordem | Tela | Observações |
 | --- | --- | --- |
-| — | **Panels (lista)** | Revisada; itens adiados estão neste backlog. |
-| 1 | **Checklists (lista)** | Próxima tela de consulta; reaproveitar `PageHeader`, `SearchField`, `EmptyState`, cartões e ações. |
-| 2 | **OBS macros** | Grade de macros; definir se usa o mesmo template de consulta com cartões. |
-| 3 | **GIFs** | Galeria + configuração da integração; revisar também estados da busca. |
-| 4 | **Alert triggers** | Lista de configuração; avaliar modal de seleção de mídia e ações por gatilho. |
-| 5 | **Twitch presets** | Lista mestre-detalhe + editor; revisar formulário e estados de conexão. |
-| 6 | **Streamer.bot events** | Consulta com filtros e paginação; revisar densidade e estados. |
-| 7 | **Editores e detalhes** | Checklist editor, painel (detalhe/edição), Layout areas, Cue sound, Macros, editor de clipes etc. |
+| — | **Panels (lista + ações)** | Revisada em `0.45.0`. |
+| — | **Checklists (lista)** | Revisada em `0.45.0`. |
+| — | **OBS macros + modal** | Revisada em `0.45.0`. |
+| — | **Streamer.bot events** | Revisada em `0.45.0`. |
+| — | **Cue sound** | Revisada em `0.45.0`. |
+| 1 | **GIFs** | Galeria + configuração da integração; revisar também estados da busca. |
+| 2 | **Alert triggers** | Lista de configuração; avaliar modal de seleção de mídia e ações por gatilho. |
+| 3 | **Twitch presets** | Lista mestre-detalhe + editor; revisar formulário e estados de conexão. |
+| 4 | **Layout areas** | Editor de palco e preview ao vivo; revisar barra de ações e estados. |
+| 5 | **Checklist editor** | Formulário grande com abas; aplicar barra sticky e i18n. |
+| 6 | **Painel — detalhe/edição** (`ControlPanelPage`) | Aplicar padrões de edição e i18n; corrigir mensagem de painel vazio em edição. |
+| 7 | **Clipes e formulários** | Media Board, categorias, favoritos, editor de clipes; são exceção deliberada ao template de consulta, mas devem usar tokens/componentes compartilhados. |
+
+Perguntas específicas desta versão para revisar depois: [`docs/ui-review-questions.md`](ui-review-questions.md).
 
 ## 4. Ideias de produto adiadas
 
@@ -88,7 +95,16 @@ Documentos relacionados: [`docs/ui-patterns.md`](ui-patterns.md) (padrões já d
 - **Ações destrutivas:** considerar **Desfazer** em vez de confirmação quando a operação permitir reverter com segurança (ex.: exclusão reversível). Não usar como desculpa para remover confirmações de ações irreversíveis.
 - **Busca de painéis na lista:** hoje filtra localmente por nome; se a lista crescer muito ou ganhar mais metadados, avaliar busca no servidor.
 
-## 5. O que já foi fechado na tela Panels
+## 5. O que já foi fechado nas telas revisadas
+
+### Outras telas entregues em `0.45.0`
+
+- **Checklists:** lista em inglês com busca, contagem, cartões, badge **On air**, menu ⋯ com **Show/Hide on overlay** e **Delete** via `ConfirmDialog`; edição abre o editor existente.
+- **OBS macros:** grade de cartões com busca local, estado de conexão AdvSS, criação/edição em modal traduzido, `ConfirmDialog` para exclusão e foco devolvido ao gatilho ao fechar.
+- **Streamer.bot events:** cabeçalho sticky, filtros por data/tipo, tabela com paginação e botão **View**, estado vazio, detalhe em modal com payload JSON e foco preso/devolvido.
+- **Cue sound:** dois cartões (OBS Browser Source e Sound and volume), URL/status de conexão, teste local e no OBS, volume com salvamento automático, tudo em inglês.
+
+### Panels
 
 Para evitar reabrir decisões já tomadas:
 
