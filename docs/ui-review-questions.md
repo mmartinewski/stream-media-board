@@ -11,7 +11,7 @@ Decisões estruturais já registradas: [`docs/ui-review-backlog.md`](ui-review-b
 
 ## Checklists
 
-3. **Show on overlay / Hide overlay** fica dentro do menu **⋯**, e **Edit** é a ação visível do cartão. Confirmar se não prefere o toggle de overlay exposto diretamente no cartão.
+3. **Resolvido na revisão:** **Show on overlay / Hide overlay** fica visível no cartão; **Edit** e **Delete** ficam no menu **⋯**.
 4. Excluir um checklist que está no ar é permitido: a exclusão remove o item e limpa o estado “on air”. Confirmar se essa regra está correta.
 5. Não foram implementados progresso de itens, duplicação de checklist nem criação a partir de modelo — continuam no backlog.
 

@@ -240,24 +240,25 @@ export default function ChecklistsListPage() {
                           </div>
 
                           <div className="mt-5 flex items-center justify-end gap-1.5 border-t border-surface/40 pt-3">
-                            <Link
-                              to={`/checklists/${list.id}`}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (onAir) void handleHide();
+                                else void handleShow(list.id);
+                              }}
                               className={buttonClassName({ variant: 'secondary', size: 'sm' })}
                             >
-                              {t('actions.edit')}
-                            </Link>
+                              {onAir ? t('actions.hide') : t('actions.show')}
+                            </button>
                             <CardActionMenu
                               triggerLabel={t('actions.more', { name: list.name })}
                               menuLabel={t('actions.menuLabel')}
                               items={[
                                 {
-                                  key: 'toggle-overlay',
-                                  type: 'button',
-                                  label: onAir ? t('actions.hide') : t('actions.show'),
-                                  onSelect: () => {
-                                    if (onAir) void handleHide();
-                                    else void handleShow(list.id);
-                                  },
+                                  key: 'edit',
+                                  type: 'link',
+                                  label: t('actions.edit'),
+                                  to: `/checklists/${list.id}`,
                                 },
                                 { key: 'separator', type: 'separator' },
                                 {

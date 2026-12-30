@@ -99,7 +99,7 @@ Perguntas específicas desta versão para revisar depois: [`docs/ui-review-quest
 
 ### Outras telas entregues em `0.45.0`
 
-- **Checklists:** lista em inglês com busca, contagem, cartões, badge **On air**, menu ⋯ com **Show/Hide on overlay** e **Delete** via `ConfirmDialog`; edição abre o editor existente.
+- **Checklists:** lista em inglês com busca, contagem, cartões, badge **On air**, botão visível **Show/Hide on overlay** e menu ⋯ com **Edit** e **Delete** (via `ConfirmDialog`); edição abre o editor existente.
 - **OBS macros:** grade de cartões com busca local, estado de conexão AdvSS, criação/edição em modal traduzido, `ConfirmDialog` para exclusão e foco devolvido ao gatilho ao fechar.
 - **Streamer.bot events:** cabeçalho sticky, filtros por data/tipo, tabela com paginação e botão **View**, estado vazio, detalhe em modal com payload JSON e foco preso/devolvido.
 - **Cue sound:** dois cartões (OBS Browser Source e Sound and volume), URL/status de conexão, teste local e no OBS, volume com salvamento automático, tudo em inglês.
