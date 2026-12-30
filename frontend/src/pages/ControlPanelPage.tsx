@@ -19,6 +19,7 @@ import {
   type MacroDto,
   type MediaSearchResult,
 } from '../lib/api';
+import { fetchGlobalSearchClips } from '../lib/browseSearchScope';
 import { renderSimpleMarkdownToHtml } from '../lib/simpleMarkdown';
 import { useTopCenterToast } from '../components/TopCenterToast';
 import {
@@ -28,6 +29,9 @@ import {
 } from '../components/clips/ClipCardIcons';
 
 const PLAY_PULSE_MS = 337;
+const CLIP_SEARCH_DEBOUNCE_MS = 200;
+const GIF_SEARCH_DEBOUNCE_MS = 300;
+const GIF_PICKER_LIMIT = 200;
 
 type LocalWidget = {
   key: string;
@@ -107,8 +111,6 @@ export default function ControlPanelPage() {
   const [dirty, setDirty] = useState(false);
   const [picker, setPicker] = useState<PickerMode>(null);
   const [macros, setMacros] = useState<MacroDto[]>([]);
-  const [clips, setClips] = useState<ClipDto[]>([]);
-  const [gifs, setGifs] = useState<MediaSearchResult[]>([]);
   const [playPulse, setPlayPulse] = useState<{ key: string; token: number } | null>(null);
   const [width, setWidth] = useState(0);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -207,22 +209,10 @@ export default function ControlPanelPage() {
 
   const openPicker = async (mode: 'macro' | 'clip' | 'gif') => {
     setPicker(mode);
+    if (mode !== 'macro') return;
     try {
-      if (mode === 'macro') {
-        const res = await api.getMacros();
-        setMacros(res.macros);
-      } else if (mode === 'clip') {
-        const res = await api.getClips();
-        const flat = res.sections.flatMap((section) => section.clips);
-        const byId = new Map<number, ClipDto>();
-        for (const clip of flat) byId.set(clip.id, clip);
-        setClips([...byId.values()].sort((a, b) => a.title.localeCompare(b.title)));
-      } else {
-        const res = await api.searchMedia({ local: true, limit: 200 });
-        setGifs(
-          [...res.results].sort((a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: 'base' })),
-        );
-      }
+      const res = await api.getMacros();
+      setMacros(res.macros);
     } catch (err) {
       showToast(err instanceof Error ? err.message : String(err), 'error');
       setPicker(null);
@@ -665,8 +655,6 @@ export default function ControlPanelPage() {
         <PickerModal
           mode={picker}
           macros={macros}
-          clips={clips}
-          gifs={gifs}
           onClose={() => setPicker(null)}
           onPickMacro={addMacro}
           onPickClip={addClip}
@@ -927,8 +915,6 @@ function MarkdownWidget({
 function PickerModal({
   mode,
   macros,
-  clips,
-  gifs,
   onClose,
   onPickMacro,
   onPickClip,
@@ -936,32 +922,95 @@ function PickerModal({
 }: {
   mode: 'macro' | 'clip' | 'gif';
   macros: MacroDto[];
-  clips: ClipDto[];
-  gifs: MediaSearchResult[];
   onClose: () => void;
   onPickMacro: (macro: MacroDto) => void;
   onPickClip: (clip: ClipDto) => void;
   onPickGif: (gif: MediaSearchResult) => void;
 }) {
   const [q, setQ] = useState('');
+  const [clipResults, setClipResults] = useState<ClipDto[]>([]);
+  const [clipLoading, setClipLoading] = useState(mode === 'clip');
+  const [clipError, setClipError] = useState<string | null>(null);
+  const [gifResults, setGifResults] = useState<MediaSearchResult[]>([]);
+  const [gifLoading, setGifLoading] = useState(mode === 'gif');
+  const [gifError, setGifError] = useState<string | null>(null);
   const query = q.trim().toLowerCase();
+
+  useEffect(() => {
+    if (mode !== 'clip') return;
+    let cancelled = false;
+    const search = q.trim();
+    const timer = window.setTimeout(
+      () => {
+        setClipLoading(true);
+        setClipError(null);
+        void fetchGlobalSearchClips(search)
+          .then((items) => {
+            if (cancelled) return;
+            setClipResults([...items].sort((a, b) => a.title.localeCompare(b.title)));
+          })
+          .catch((err: unknown) => {
+            if (cancelled) return;
+            setClipResults([]);
+            setClipError(err instanceof Error ? err.message : String(err));
+          })
+          .finally(() => {
+            if (!cancelled) setClipLoading(false);
+          });
+      },
+      search ? CLIP_SEARCH_DEBOUNCE_MS : 0,
+    );
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [mode, q]);
+
+  useEffect(() => {
+    if (mode !== 'gif') return;
+    let cancelled = false;
+    const search = q.trim();
+    const timer = window.setTimeout(
+      () => {
+        setGifLoading(true);
+        setGifError(null);
+        void api
+          .searchMedia({
+            q: search || undefined,
+            local: true,
+            limit: GIF_PICKER_LIMIT,
+          })
+          .then((res) => {
+            if (cancelled) return;
+            setGifResults(
+              [...res.results].sort((a, b) =>
+                a.title.localeCompare(b.title, undefined, { sensitivity: 'base' }),
+              ),
+            );
+          })
+          .catch((err: unknown) => {
+            if (cancelled) return;
+            setGifResults([]);
+            setGifError(err instanceof Error ? err.message : String(err));
+          })
+          .finally(() => {
+            if (!cancelled) setGifLoading(false);
+          });
+      },
+      search ? GIF_SEARCH_DEBOUNCE_MS : 0,
+    );
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [mode, q]);
 
   const filteredMacros = macros.filter((m) => {
     if (!query) return true;
     return (
       m.name.toLowerCase().includes(query) || m.event_message.toLowerCase().includes(query)
-    );
-  });
-  const filteredClips = clips.filter((c) => {
-    if (!query) return true;
-    return c.title.toLowerCase().includes(query);
-  });
-  const filteredGifs = gifs.filter((g) => {
-    if (!query) return true;
-    return (
-      g.title.toLowerCase().includes(query) ||
-      g.externalId.toLowerCase().includes(query) ||
-      g.provider.toLowerCase().includes(query)
     );
   });
 
@@ -971,8 +1020,12 @@ function PickerModal({
     mode === 'macro'
       ? filteredMacros.length
       : mode === 'clip'
-        ? filteredClips.length
-        : filteredGifs.length;
+        ? clipResults.length
+        : gifResults.length;
+  const activeLoading =
+    mode === 'clip' ? clipLoading : mode === 'gif' ? gifLoading : false;
+  const activeError = mode === 'clip' ? clipError : mode === 'gif' ? gifError : null;
+  const showEmpty = emptyCount === 0 && !activeLoading && activeError == null;
 
   return createPortal(
     <div
@@ -1020,44 +1073,66 @@ function PickerModal({
                 </li>
               ))
             : mode === 'clip'
-              ? filteredClips.map((clip) => (
-                  <li key={clip.id}>
-                    <button
-                      type="button"
-                      onClick={() => onPickClip(clip)}
-                      className="flex w-full items-center gap-3 rounded-md px-3 py-2 text-left hover:bg-surface-soft"
-                    >
-                      <Thumb url={clip.thumbnail_cropped_url} label={clip.title} />
-                      <span className="min-w-0">
-                        <span className="block truncate text-sm font-medium">{clip.title}</span>
-                        <span className="block truncate text-xs text-text-muted">
-                          {clip.clip_type}
-                        </span>
-                      </span>
-                    </button>
-                  </li>
-                ))
-              : filteredGifs.map((gif) => (
-                  <li key={`${gif.provider}:${gif.externalId}`}>
-                    <button
-                      type="button"
-                      onClick={() => onPickGif(gif)}
-                      className="flex w-full items-center gap-3 rounded-md px-3 py-2 text-left hover:bg-surface-soft"
-                    >
-                      <Thumb url={gif.previewUrl} label={gif.title} />
-                      <span className="min-w-0">
-                        <span className="block truncate text-sm font-medium">{gif.title}</span>
-                        <span className="block truncate text-xs text-text-muted">
-                          {gif.isAnimated ? 'gif' : 'imagem'} · {gif.provider}
-                        </span>
-                      </span>
-                    </button>
-                  </li>
-                ))}
-          {emptyCount === 0 ? (
+              ? clipLoading
+                ? (
+                    <li className="px-3 py-6 text-center text-sm text-text-muted">
+                      Carregando clipes…
+                    </li>
+                  )
+                : clipError
+                  ? (
+                      <li className="px-3 py-6 text-center text-sm text-red-300">{clipError}</li>
+                    )
+                  : clipResults.map((clip) => (
+                      <li key={clip.id}>
+                        <button
+                          type="button"
+                          onClick={() => onPickClip(clip)}
+                          className="flex w-full items-center gap-3 rounded-md px-3 py-2 text-left hover:bg-surface-soft"
+                        >
+                          <Thumb url={clip.thumbnail_cropped_url} label={clip.title} />
+                          <span className="min-w-0">
+                            <span className="block truncate text-sm font-medium">{clip.title}</span>
+                            <span className="block truncate text-xs text-text-muted">
+                              {clip.clip_type}
+                            </span>
+                          </span>
+                        </button>
+                      </li>
+                    ))
+              : gifLoading
+                ? (
+                    <li className="px-3 py-6 text-center text-sm text-text-muted">
+                      Carregando GIFs…
+                    </li>
+                  )
+                : gifError
+                  ? (
+                      <li className="px-3 py-6 text-center text-sm text-red-300">{gifError}</li>
+                    )
+                  : gifResults.map((gif) => (
+                      <li key={`${gif.provider}:${gif.externalId}`}>
+                        <button
+                          type="button"
+                          onClick={() => onPickGif(gif)}
+                          className="flex w-full items-center gap-3 rounded-md px-3 py-2 text-left hover:bg-surface-soft"
+                        >
+                          <Thumb url={gif.previewUrl} label={gif.title} />
+                          <span className="min-w-0">
+                            <span className="block truncate text-sm font-medium">{gif.title}</span>
+                            <span className="block truncate text-xs text-text-muted">
+                              {gif.isAnimated ? 'gif' : 'imagem'} · {gif.provider}
+                            </span>
+                          </span>
+                        </button>
+                      </li>
+                    ))}
+          {showEmpty ? (
             <li className="px-3 py-6 text-center text-sm text-text-muted">
               {mode === 'gif'
-                ? 'Nenhum GIF salvo. Salve GIFs na tela de GIFs primeiro.'
+                ? q.trim()
+                  ? 'Nenhum GIF salvo encontrado.'
+                  : 'Nenhum GIF salvo. Salve GIFs na tela de GIFs primeiro.'
                 : 'Nenhum item.'}
             </li>
           ) : null}
