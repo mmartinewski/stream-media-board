@@ -56,6 +56,7 @@ interface TodoListRow {
   max_display_seconds: number | null;
   auto_show_on_item_update: number;
   auto_show_display_seconds: number;
+  auto_show_preview_scope: string;
 }
 
 interface TodoGroupRow {
@@ -176,6 +177,12 @@ function ensureDisplayBehaviorColumns(db: BetterDatabase): void {
        END
        WHERE auto_show_on_item_update = 1`,
     ).run();
+  }
+  if (!rows.some((row) => row.name === 'auto_show_preview_scope')) {
+    db.exec(
+      `ALTER TABLE todo_lists ADD COLUMN auto_show_preview_scope TEXT NOT NULL DEFAULT 'full'
+        CHECK (auto_show_preview_scope IN ('full', 'changed_group'))`,
+    );
   }
 }
 
@@ -484,6 +491,8 @@ export function buildTodoListDetailDto(
     auto_show_on_item_update: row.auto_show_on_item_update === 1,
     auto_show_display_seconds:
       row.auto_show_display_seconds > 0 ? row.auto_show_display_seconds : DEFAULT_AUTO_SHOW_DISPLAY_SECONDS,
+    auto_show_preview_scope:
+      row.auto_show_preview_scope === 'changed_group' ? 'changed_group' : 'full',
     columns: columns.map((column) => mapColumn(db, column)),
   };
 }
@@ -521,8 +530,9 @@ export function createTodoList(db: BetterDatabase, input: TodoListInput): TodoLi
         panel_padding_x_percent, panel_padding_y_percent,
         panel_inset_x_percent, panel_inset_y_percent,
         item_zebra_opacity_percent,
-        max_display_seconds, auto_show_on_item_update, auto_show_display_seconds
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        max_display_seconds, auto_show_on_item_update, auto_show_display_seconds,
+        auto_show_preview_scope
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .run(
       name,
@@ -554,6 +564,7 @@ export function createTodoList(db: BetterDatabase, input: TodoListInput): TodoLi
       input.max_display_seconds ?? null,
       input.auto_show_on_item_update ? 1 : 0,
       input.auto_show_display_seconds ?? DEFAULT_AUTO_SHOW_DISPLAY_SECONDS,
+      input.auto_show_preview_scope ?? 'full',
     );
   const listId = Number(result.lastInsertRowid);
   db.prepare(`INSERT INTO todo_columns (list_id, sort_order) VALUES (?, 10)`).run(listId);
@@ -620,6 +631,7 @@ export function updateTodoList(
       max_display_seconds = ?,
       auto_show_on_item_update = ?,
       auto_show_display_seconds = ?,
+      auto_show_preview_scope = ?,
       updated_at = CURRENT_TIMESTAMP
     WHERE id = ?`,
   ).run(
@@ -664,6 +676,8 @@ export function updateTodoList(
     input.auto_show_display_seconds ??
       existing.auto_show_display_seconds ??
       DEFAULT_AUTO_SHOW_DISPLAY_SECONDS,
+    input.auto_show_preview_scope ??
+      (existing.auto_show_preview_scope === 'changed_group' ? 'changed_group' : 'full'),
     id,
   );
   const updated = getTodoListById(db, id);

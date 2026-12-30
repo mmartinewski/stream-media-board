@@ -218,6 +218,7 @@ const DEFAULT_LIST: TodoListInput = {
   max_display_seconds: null,
   auto_show_on_item_update: false,
   auto_show_display_seconds: 5,
+  auto_show_preview_scope: 'full',
 };
 
 export default function ChecklistEditorPage({ mode }: { mode: 'create' | 'edit' }) {
@@ -390,6 +391,7 @@ export default function ChecklistEditorPage({ mode }: { mode: 'create' | 'edit' 
       max_display_seconds: list.max_display_seconds ?? null,
       auto_show_on_item_update: list.auto_show_on_item_update ?? false,
       auto_show_display_seconds: list.auto_show_display_seconds ?? 5,
+      auto_show_preview_scope: list.auto_show_preview_scope ?? 'full',
     };
     setForm(nextForm);
     savedFormSnapshotRef.current = serializeTodoListForm(nextForm);
@@ -438,6 +440,7 @@ export default function ChecklistEditorPage({ mode }: { mode: 'create' | 'edit' 
       max_display_seconds: form.max_display_seconds ?? null,
       auto_show_on_item_update: form.auto_show_on_item_update ?? false,
       auto_show_display_seconds: form.auto_show_display_seconds ?? 5,
+      auto_show_preview_scope: form.auto_show_preview_scope ?? 'full',
       columns: filterVisibleTodoColumns(columns),
     };
   }, [backgroundCacheBust, backgroundUrl, columns, form, listId]);
@@ -1732,49 +1735,96 @@ export default function ChecklistEditorPage({ mode }: { mode: 'create' | 'edit' 
                       ...f,
                       auto_show_on_item_update: e.target.checked,
                       auto_show_display_seconds: f.auto_show_display_seconds ?? 5,
+                      auto_show_preview_scope: f.auto_show_preview_scope ?? 'full',
                     }))
                   }
                 />
                 <span>{t('itemBehavior.toggleLabel')}</span>
               </label>
-              <p className="mt-1 pl-6 text-xs leading-5 text-text-muted">
-                {t('itemBehavior.toggleHint')}
-              </p>
             </div>
 
             {form.auto_show_on_item_update ? (
-              <div>
-                <label htmlFor="checklist-auto-show-seconds" className="block text-sm">
-                  <span className="mb-1 block text-text-muted">
-                    {t('itemBehavior.timeoutLabel')}
-                  </span>
-                  <span className="flex items-center gap-2">
-                    <input
-                      id="checklist-auto-show-seconds"
-                      type="number"
-                      min={1}
-                      max={300}
-                      step={1}
-                      value={form.auto_show_display_seconds ?? 5}
-                      onChange={(e) => {
-                        const raw = Number(e.target.value);
-                        setForm((f) => ({
-                          ...f,
-                          auto_show_display_seconds:
-                            !Number.isFinite(raw) || raw <= 0
-                              ? 5
-                              : Math.min(300, Math.max(1, Math.round(raw))),
-                        }));
-                      }}
-                      className="w-24 rounded-md border border-surface bg-bg px-3 py-2 text-sm text-text outline-none focus:border-accent"
-                    />
-                    <span className="text-text-muted">{t('itemBehavior.timeoutUnit')}</span>
-                  </span>
-                </label>
-                <p className="mt-1.5 text-xs leading-5 text-text-muted">
-                  {t('itemBehavior.timeoutHint')}
-                </p>
-              </div>
+              <>
+                <fieldset className="space-y-2">
+                  <legend className="mb-2 text-sm text-text-muted">
+                    {t('itemBehavior.previewScopeLabel')}
+                  </legend>
+                  {(
+                    [
+                      ['full', 'fullLabel', 'fullHint'],
+                      ['changed_group', 'changedGroupLabel', 'changedGroupHint'],
+                    ] as const
+                  ).map(([value, labelKey, hintKey]) => {
+                    const selected = (form.auto_show_preview_scope ?? 'full') === value;
+                    return (
+                      <label
+                        key={value}
+                        className={
+                          'flex cursor-pointer items-start gap-3 rounded-lg border p-3 transition-colors ' +
+                          (selected
+                            ? 'border-accent/60 bg-accent/[0.06]'
+                            : 'border-surface/60 bg-bg/40 hover:border-accent/35')
+                        }
+                      >
+                        <input
+                          type="radio"
+                          name="checklist-preview-scope"
+                          value={value}
+                          checked={selected}
+                          onChange={() =>
+                            setForm((f) => ({
+                              ...f,
+                              auto_show_preview_scope: value,
+                            }))
+                          }
+                          className="mt-1 shrink-0 accent-accent"
+                        />
+                        <span className="min-w-0">
+                          <span className="block text-sm font-medium text-text">
+                            {t(`itemBehavior.scope.${labelKey}`)}
+                          </span>
+                          <span className="mt-0.5 block text-xs leading-5 text-text-muted">
+                            {t(`itemBehavior.scope.${hintKey}`)}
+                          </span>
+                        </span>
+                      </label>
+                    );
+                  })}
+                </fieldset>
+
+                <div>
+                  <label htmlFor="checklist-auto-show-seconds" className="block text-sm">
+                    <span className="mb-1 block text-text-muted">
+                      {t('itemBehavior.timeoutLabel')}
+                    </span>
+                    <span className="flex items-center gap-2">
+                      <input
+                        id="checklist-auto-show-seconds"
+                        type="number"
+                        min={1}
+                        max={300}
+                        step={1}
+                        value={form.auto_show_display_seconds ?? 5}
+                        onChange={(e) => {
+                          const raw = Number(e.target.value);
+                          setForm((f) => ({
+                            ...f,
+                            auto_show_display_seconds:
+                              !Number.isFinite(raw) || raw <= 0
+                                ? 5
+                                : Math.min(300, Math.max(1, Math.round(raw))),
+                          }));
+                        }}
+                        className="w-24 rounded-md border border-surface bg-bg px-3 py-2 text-sm text-text outline-none focus:border-accent"
+                      />
+                      <span className="text-text-muted">{t('itemBehavior.timeoutUnit')}</span>
+                    </span>
+                  </label>
+                  <p className="mt-1.5 text-xs leading-5 text-text-muted">
+                    {t('itemBehavior.timeoutHint')}
+                  </p>
+                </div>
+              </>
             ) : null}
 
             <p className="border-t border-surface/40 pt-4 text-xs leading-5 text-text-muted">

@@ -304,6 +304,10 @@ export function publishBrowserSourceTodoShow(
   scheduleTodoDisplayTimer(list, displayMode);
 }
 
+export function isTodoItemPreviewActive(): boolean {
+  return todoDisplayMode === 'item-preview';
+}
+
 export function publishBrowserSourceTodoHide(): void {
   clearTodoDisplayTimer();
   activeTodoListId = null;
@@ -320,6 +324,11 @@ export function publishBrowserSourceTodoSync(
   options?: { itemToggle?: boolean },
 ): void {
   if (activeTodoListId !== list.id) return;
+  if (todoDisplayMode === 'item-preview' && !options?.itemToggle) {
+    // Never replace a group/item preview with the full checklist mid-preview.
+    return;
+  }
+
   activeTodoListSnapshot = list;
   const payload = JSON.stringify({
     type: 'todo_sync',
@@ -330,9 +339,8 @@ export function publishBrowserSourceTodoSync(
   writeToTodoClients(payload);
 
   if (todoDisplayMode === 'item-preview') {
-    // A new visible item toggle restarts the preview timer; unrelated syncs
-    // keep the remaining preview time untouched.
-    if (options?.itemToggle) scheduleTodoDisplayTimer(list, 'item-preview');
+    // A new item toggle replaces the preview content and restarts its timer.
+    scheduleTodoDisplayTimer(list, 'item-preview');
     return;
   }
   todoDisplayMode = 'panel';

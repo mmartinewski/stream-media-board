@@ -189,9 +189,12 @@ Padrão usado nos cartões de Panels:
 ## Checklist overlay timers
 
 - `max_display_seconds` controls the checklist panel when shown manually or already visible; `0`/empty means it stays until manual Hide.
-- `auto_show_on_item_update` only shows/highlights when the toggled item is in a visible column and a visible group. Items in hidden columns/groups do not show the overlay, highlight, or restart timers.
+- `auto_show_on_item_update` controls whether an item toggle may open the overlay preview. `auto_show_preview_scope` has two modes:
+  - `full`: shows the normal checklist; only items in visible columns and visible groups trigger it.
+  - `changed_group`: shows only a transient copy of the group containing the toggled item, even if its column or group is hidden. Visibility settings are never changed in the database. Hidden columns/groups still stay hidden in manual Show and normal full syncs.
 - `auto_show_display_seconds` (default 5, range 1–300) controls the timeout when the overlay opens because of an item toggle. It is independent from `max_display_seconds`.
-- If the checklist is already visible manually, item toggles sync/highlight but keep the checklist timeout; a new visible item toggle while an item preview is open restarts the preview timeout.
+- If the checklist is already visible manually, item toggles only sync/highlight items visible in the normal checklist and keep the checklist timeout; they do not switch to spotlight. A new item toggle while an item preview is open replaces the preview content and restarts the preview timeout.
+- During an item preview, unrelated syncs are ignored so the full checklist cannot replace a spotlight preview mid-flight.
 - In the checklist editor, these item-triggered behaviors live in the dedicated **Item behavior** tab, separate from Display → Panel. The editor preview is local and unaffected by overlay timers.
 
 ## Checklist para a próxima tela

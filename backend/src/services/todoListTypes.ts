@@ -38,6 +38,9 @@ export interface TodoColumnDto {
   groups: TodoGroupDto[];
 }
 
+export const TODO_ITEM_PREVIEW_SCOPES = ['full', 'changed_group'] as const;
+export type TodoItemPreviewScope = (typeof TODO_ITEM_PREVIEW_SCOPES)[number];
+
 export const TODO_BACKGROUND_MODES = ['image', 'color'] as const;
 
 export type TodoBackgroundMode = (typeof TODO_BACKGROUND_MODES)[number];
@@ -95,6 +98,8 @@ export interface TodoListDetailDto {
   auto_show_on_item_update: boolean;
   /** Seconds before an item-triggered overlay preview hides. */
   auto_show_display_seconds: number;
+  /** Content shown when an item toggle opens the overlay preview. */
+  auto_show_preview_scope: TodoItemPreviewScope;
   columns: TodoColumnDto[];
 }
 
@@ -129,6 +134,7 @@ export interface TodoListInput {
   max_display_seconds?: number | null;
   auto_show_on_item_update?: boolean;
   auto_show_display_seconds?: number;
+  auto_show_preview_scope?: TodoItemPreviewScope;
 }
 
 export interface TodoColumnInput {
@@ -288,6 +294,14 @@ export function parseMaxDisplaySeconds(
 export function parseAutoShowOnItemUpdate(raw: unknown, fallback: boolean): boolean {
   if (raw === true || raw === 1 || raw === '1' || raw === 'true') return true;
   if (raw === false || raw === 0 || raw === '0' || raw === 'false') return false;
+  return fallback;
+}
+
+export function parseAutoShowPreviewScope(
+  raw: unknown,
+  fallback: TodoItemPreviewScope = 'full',
+): TodoItemPreviewScope {
+  if (raw === 'full' || raw === 'changed_group') return raw;
   return fallback;
 }
 

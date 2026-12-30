@@ -59,6 +59,9 @@ export const TODO_BACKGROUND_MODES = ['image', 'color'] as const;
 
 export type TodoBackgroundMode = (typeof TODO_BACKGROUND_MODES)[number];
 
+export const TODO_ITEM_PREVIEW_SCOPES = ['full', 'changed_group'] as const;
+export type TodoItemPreviewScope = (typeof TODO_ITEM_PREVIEW_SCOPES)[number];
+
 export type { TodoFontSizeId } from './todoFontSize';
 export { TODO_FONT_SIZES, TODO_FONT_SIZE_DEFAULT } from './todoFontSize';
 
@@ -102,6 +105,7 @@ export interface TodoListDetailDto {
   max_display_seconds: number | null;
   auto_show_on_item_update: boolean;
   auto_show_display_seconds: number;
+  auto_show_preview_scope: TodoItemPreviewScope;
   columns: TodoColumnDto[];
 }
 
@@ -141,6 +145,7 @@ export interface TodoListInput {
   max_display_seconds?: number | null;
   auto_show_on_item_update?: boolean;
   auto_show_display_seconds?: number;
+  auto_show_preview_scope?: TodoItemPreviewScope;
 }
 
 export interface TodoListOverlayState {

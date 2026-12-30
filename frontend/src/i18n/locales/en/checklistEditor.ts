@@ -11,8 +11,16 @@ const checklistEditor = {
     sectionTitle: 'Item behavior',
     sectionDescription:
       'Controls what happens on the overlay when items are checked or unchecked.',
-    toggleLabel: 'Show on overlay when a visible item is checked or unchecked',
-    toggleHint: 'Only items in visible columns and groups trigger the overlay.',
+    toggleLabel: 'Show on overlay when an item is checked or unchecked',
+    previewScopeLabel: 'Preview content',
+    scope: {
+      fullLabel: 'Full checklist',
+      fullHint:
+        'Shows the checklist using its visible columns and groups. Items in hidden columns or groups do not trigger the overlay.',
+      changedGroupLabel: 'Changed group only',
+      changedGroupHint:
+        'Shows only the group containing the toggled item, even if its column or group is hidden. Visibility settings are not changed.',
+    },
     timeoutLabel: 'Hide item preview after',
     timeoutUnit: 'seconds',
     timeoutHint:

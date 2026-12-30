@@ -53,5 +53,6 @@ export function serializeTodoListForm(form: TodoListInput): string {
     max_display_seconds: form.max_display_seconds ?? null,
     auto_show_on_item_update: form.auto_show_on_item_update ?? false,
     auto_show_display_seconds: form.auto_show_display_seconds ?? 5,
+    auto_show_preview_scope: form.auto_show_preview_scope ?? 'full',
   });
 }

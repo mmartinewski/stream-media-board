@@ -31,6 +31,7 @@ import { HttpError } from '../middleware/errorHandler.js';
 import { todoBackgroundMultipart, todoThumbMultipart } from '../middleware/multipart.js';
 import {
   getActiveTodoListId,
+  isTodoItemPreviewActive,
   publishBrowserSourceTodoHide,
   publishBrowserSourceTodoShow,
   publishBrowserSourceTodoSync,
@@ -54,7 +55,9 @@ import {
   parseMaxDisplaySeconds,
   parseAutoShowOnItemUpdate,
   parseAutoShowDisplaySeconds,
+  parseAutoShowPreviewScope,
   type TodoColumnInput,
+  type TodoGroupDto,
   type TodoGroupInput,
   type TodoItemInput,
   type TodoListInput,
@@ -435,13 +438,48 @@ export function todoListsRouter(): Router {
         const highlightItemId = itemId;
         const highlightItemMode = item.completed ? 'check' : 'uncheck';
         const overlay = getTodoListOverlayDto(db, listId);
-        if (overlay && isTodoItemVisibleOnOverlay(overlay, itemId)) {
-          if (listSettings?.auto_show_on_item_update) {
-            if (getActiveTodoListId() === listId) {
+        if (overlay) {
+          const active = getActiveTodoListId() === listId;
+          const itemVisibleInFull = isTodoItemVisibleOnOverlay(overlay, itemId);
+          const scope = listSettings?.auto_show_preview_scope ?? 'full';
+          const previewActive = active && isTodoItemPreviewActive();
+
+          if (active) {
+            if (previewActive && listSettings?.auto_show_on_item_update) {
+              // Another visible item toggle replaces the current preview and
+              // restarts its timer. In spotlight mode column/group visibility
+              // is intentionally ignored for the transient group copy.
+              if (scope === 'changed_group') {
+                const preview = buildChangedGroupPreview(overlay, itemId);
+                if (preview) {
+                  publishBrowserSourceTodoSync(preview, highlightItemId, highlightItemMode, {
+                    itemToggle: true,
+                  });
+                }
+              } else if (itemVisibleInFull) {
+                publishBrowserSourceTodoSync(overlay, highlightItemId, highlightItemMode, {
+                  itemToggle: true,
+                });
+              }
+            } else if (itemVisibleInFull) {
+              // A manually visible checklist stays in full mode; hidden items
+              // don't reveal their group or reset the panel timer.
               publishBrowserSourceTodoSync(overlay, highlightItemId, highlightItemMode, {
                 itemToggle: true,
               });
-            } else {
+            }
+          } else if (listSettings?.auto_show_on_item_update) {
+            if (scope === 'changed_group') {
+              const preview = buildChangedGroupPreview(overlay, itemId);
+              if (preview) {
+                publishBrowserSourceTodoShow(
+                  preview,
+                  highlightItemId,
+                  highlightItemMode,
+                  'item-preview',
+                );
+              }
+            } else if (itemVisibleInFull) {
               publishBrowserSourceTodoShow(
                 overlay,
                 highlightItemId,
@@ -449,8 +487,6 @@ export function todoListsRouter(): Router {
                 'item-preview',
               );
             }
-          } else {
-            syncIfActive(db, listId, highlightItemId, highlightItemMode);
           }
         }
       } else {
@@ -500,6 +536,28 @@ function isTodoItemVisibleOnOverlay(list: TodoListOverlayDto, itemId: number): b
           group.visible && group.items.some((item) => item.id === itemId),
       ),
   );
+}
+
+function buildChangedGroupPreview(
+  list: TodoListOverlayDto,
+  itemId: number,
+): TodoListOverlayDto | null {
+  for (const column of list.columns) {
+    for (const group of column.groups) {
+      if (!group.items.some((item) => item.id === itemId)) continue;
+      return {
+        ...list,
+        columns: [
+          {
+            ...column,
+            visible: true,
+            groups: [{ ...group, visible: true } satisfies TodoGroupDto],
+          },
+        ],
+      };
+    }
+  }
+  return null;
 }
 
 function parseId(raw: string | undefined): number {
@@ -595,6 +653,9 @@ function parseListInput(body: unknown): TodoListInput {
   }
   if (b.auto_show_display_seconds !== undefined) {
     input.auto_show_display_seconds = parseAutoShowDisplaySeconds(b.auto_show_display_seconds);
+  }
+  if (b.auto_show_preview_scope !== undefined) {
+    input.auto_show_preview_scope = parseAutoShowPreviewScope(b.auto_show_preview_scope);
   }
   return input;
 }
