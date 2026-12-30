@@ -548,6 +548,8 @@ function buildChangedGroupPreview(
       if (!group.items.some((item) => item.id === itemId)) continue;
       return {
         ...list,
+        // The spotlight shows one group at its natural content height.
+        panel_fill_height: false,
         // Keep the spotlight group at roughly one column width of the full checklist.
         panel_width_percent: list.panel_width_percent / columnCount,
         columns: [
