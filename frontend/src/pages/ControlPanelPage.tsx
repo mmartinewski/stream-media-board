@@ -6,6 +6,7 @@ import {
   useState,
 } from 'react';
 import { createPortal } from 'react-dom';
+import { useTranslation } from 'react-i18next';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import GridLayout, { type Layout } from 'react-grid-layout';
 import 'react-grid-layout/css/styles.css';
@@ -98,12 +99,13 @@ function findOpenSpot(widgets: LocalWidget[], w: number, h: number): { x: number
 }
 
 export default function ControlPanelPage() {
+  const { t } = useTranslation('panelEditor');
   const { id: idParam } = useParams();
   const dashboardId = Number(idParam);
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const { showToast, toastPortal } = useTopCenterToast();
-  const [name, setName] = useState('Painel');
+  const [name, setName] = useState<string>(() => t('defaultName'));
   const [editing, setEditing] = useState(() => searchParams.get('edit') === '1');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -134,7 +136,7 @@ export default function ControlPanelPage() {
 
   const load = useCallback(async () => {
     if (!Number.isInteger(dashboardId) || dashboardId < 1) {
-      showToast('Painel inválido.', 'error');
+      showToast(t('invalid'), 'error');
       navigate('/panel');
       return;
     }
@@ -329,7 +331,7 @@ export default function ControlPanelPage() {
         clip_id: null,
         gif_provider: null,
         gif_external_id: null,
-        markdown_body: '# Seção\n\nTexto de apoio.',
+        markdown_body: t('widget.defaultMarkdown'),
       },
     ]);
     setMarkdownSourceEditKey(key);
@@ -352,7 +354,7 @@ export default function ControlPanelPage() {
     if (!Number.isInteger(dashboardId) || dashboardId < 1) return;
     setSaving(true);
     try {
-      const trimmed = name.trim() || 'Painel';
+      const trimmed = name.trim() || t('defaultName');
       if (trimmed !== name) setName(trimmed);
       await api.updateControlDashboard(dashboardId, { name: trimmed });
       const payload: ControlDashboardWidgetInput[] = widgets.map((w) => ({
@@ -372,7 +374,7 @@ export default function ControlPanelPage() {
       setWidgets(fromServer(saved.widgets));
       setDirty(false);
       setEditingMode(false);
-      showToast('Painel salvo.', 'success');
+      showToast(t('saved'), 'success');
     } catch (err) {
       showToast(err instanceof Error ? err.message : String(err), 'error');
     } finally {
@@ -381,7 +383,7 @@ export default function ControlPanelPage() {
   };
 
   const cancelEdit = async () => {
-    if (dirty && !window.confirm('Descartar alterações não salvas?')) return;
+    if (dirty && !window.confirm(t('discardConfirm'))) return;
     setEditingMode(false);
     await load();
   };
@@ -398,14 +400,14 @@ export default function ControlPanelPage() {
 
   const triggerMacro = async (widget: LocalWidget) => {
     if (!widget.macro?.event_message) {
-      showToast('Macro indisponível (removida?).', 'error');
+      showToast(t('unavailable.macro'), 'error');
       return;
     }
     pulsePlay(widget.key);
     try {
       const res = await api.sendAdvssMessage(widget.macro.event_message);
       if (res.sent === 0) {
-        showToast('Nenhum cliente AdvSS conectado.', 'error');
+        showToast(t('unavailable.noAdvss'), 'error');
       }
     } catch (err) {
       showToast(err instanceof Error ? err.message : String(err), 'error');
@@ -414,7 +416,7 @@ export default function ControlPanelPage() {
 
   const triggerClip = async (widget: LocalWidget) => {
     if (!widget.clip_id) {
-      showToast('Clipe indisponível (removido?).', 'error');
+      showToast(t('unavailable.clip'), 'error');
       return;
     }
     pulsePlay(widget.key);
@@ -423,8 +425,8 @@ export default function ControlPanelPage() {
       if (result.playback === 'browser_source' && (result.connected_clients ?? 0) === 0) {
         showToast(
           result.stage_category_name
-            ? `Nenhum browser source do palco “${result.stage_category_name}” conectado.`
-            : 'Nenhum browser source conectado.',
+            ? t('unavailable.noStageSource', { name: result.stage_category_name ?? '' })
+            : t('unavailable.noBrowserSource'),
           'error',
         );
       }
@@ -435,7 +437,7 @@ export default function ControlPanelPage() {
 
   const triggerGif = async (widget: LocalWidget) => {
     if (!widget.gif_provider || !widget.gif_external_id) {
-      showToast('GIF indisponível (removido?).', 'error');
+      showToast(t('unavailable.gif'), 'error');
       return;
     }
     pulsePlay(widget.key);
@@ -445,7 +447,7 @@ export default function ControlPanelPage() {
         external_id: widget.gif_external_id,
       });
       if (res.connected_clients === 0) {
-        showToast('Nenhum browser source conectado.', 'error');
+        showToast(t('unavailable.noBrowserSource'), 'error');
       }
     } catch (err) {
       showToast(err instanceof Error ? err.message : String(err), 'error');
@@ -462,7 +464,7 @@ export default function ControlPanelPage() {
             to="/panel"
             className="text-sm text-text-muted hover:text-accent"
           >
-            ← Painéis
+            ← {t('nav.panels')}
           </Link>
           {editing ? (
             <input
@@ -472,14 +474,12 @@ export default function ControlPanelPage() {
                 setDirty(true);
               }}
               className="mt-1 block w-full max-w-md rounded-md border border-surface bg-bg-soft px-3 py-2 text-2xl font-semibold tracking-tight outline-none focus:border-accent"
-              aria-label="Nome do painel"
+              aria-label={t('editor.nameLabel')}
             />
           ) : (
             <h1 className="mt-1 text-2xl font-semibold tracking-tight">{name}</h1>
           )}
-          <p className="mt-1 text-sm text-text-muted">
-            Monte atalhos de macros, clipes e GIFs em uma grade editável.
-          </p>
+          <p className="mt-1 text-sm text-text-muted">{t('editor.description')}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {editing ? (
@@ -489,28 +489,28 @@ export default function ControlPanelPage() {
                 onClick={() => void openPicker('macro')}
                 className="rounded-md border border-surface px-3 py-2 text-sm hover:border-accent"
               >
-                + Macro
+                {t('editor.addMacro')}
               </button>
               <button
                 type="button"
                 onClick={() => void openPicker('clip')}
                 className="rounded-md border border-surface px-3 py-2 text-sm hover:border-accent"
               >
-                + Clipe
+                {t('editor.addClip')}
               </button>
               <button
                 type="button"
                 onClick={() => void openPicker('gif')}
                 className="rounded-md border border-surface px-3 py-2 text-sm hover:border-accent"
               >
-                + GIF
+                {t('editor.addGif')}
               </button>
               <button
                 type="button"
                 onClick={addMarkdown}
                 className="rounded-md border border-surface px-3 py-2 text-sm hover:border-accent"
               >
-                + Texto
+                {t('editor.addText')}
               </button>
               <button
                 type="button"
@@ -518,7 +518,7 @@ export default function ControlPanelPage() {
                 disabled={saving}
                 className="rounded-md border border-surface px-3 py-2 text-sm hover:border-accent disabled:opacity-50"
               >
-                Cancelar
+                {t('editor.cancel')}
               </button>
               <button
                 type="button"
@@ -526,7 +526,7 @@ export default function ControlPanelPage() {
                 disabled={saving}
                 className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-bg hover:opacity-90 disabled:opacity-50"
               >
-                {saving ? 'Salvando…' : 'Salvar'}
+                {saving ? t('editor.saving') : t('editor.save')}
               </button>
             </>
           ) : (
@@ -535,18 +535,17 @@ export default function ControlPanelPage() {
               onClick={() => setEditingMode(true)}
               className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-bg hover:opacity-90"
             >
-              Editar painel
+              {t('editor.editPanel')}
             </button>
           )}
         </div>
       </div>
 
-      {loading ? <p className="text-sm text-text-muted">Carregando…</p> : null}
+      {loading ? <p className="text-sm text-text-muted">{t('loading')}</p> : null}
 
       {!loading && widgets.length === 0 ? (
         <p className="text-sm text-text-muted">
-          Painel vazio. Entre em <span className="text-text">Editar painel</span> e adicione
-          widgets.
+          {editing ? t('editor.emptyEditing') : t('editor.emptyView')}
         </p>
       ) : null}
 
@@ -586,8 +585,8 @@ export default function ControlPanelPage() {
                   <>
                     <div
                       className="widget-drag-handle absolute left-1 top-1 z-20 flex h-7 w-7 cursor-grab items-center justify-center rounded-md border border-white/15 bg-bg/35 text-sm leading-none text-text-muted/90 backdrop-blur-[2px] active:cursor-grabbing hover:bg-bg/55"
-                      title="Arrastar"
-                      aria-label="Arrastar widget"
+                      title={t('widget.drag')}
+                      aria-label={t('widget.dragWidget')}
                     >
                       ⠿
                     </div>
@@ -595,8 +594,8 @@ export default function ControlPanelPage() {
                       type="button"
                       className="no-drag absolute right-1 top-1 z-20 flex h-7 w-7 items-center justify-center rounded-md border border-white/15 bg-bg/35 text-red-300/90 backdrop-blur-[2px] hover:border-red-400/50 hover:bg-bg/55 hover:text-red-300"
                       onClick={() => removeWidget(widget.key)}
-                      aria-label="Remover widget"
-                      title="Remover"
+                      aria-label={t('widget.removeWidget')}
+                      title={t('widget.remove')}
                     >
                       <svg
                         xmlns="http://www.w3.org/2000/svg"
@@ -634,7 +633,7 @@ export default function ControlPanelPage() {
                     />
                   ) : widget.widget_type === 'macro' ? (
                     <ActionCard
-                      title={widget.macro?.name ?? 'Macro removida'}
+                      title={widget.macro?.name ?? t('widget.removedMacro')}
                       subtitle="macro"
                       thumb={widget.macro?.thumbnail_cropped_url}
                       playPulse={playPulse?.key === widget.key}
@@ -644,8 +643,8 @@ export default function ControlPanelPage() {
                     />
                   ) : widget.widget_type === 'gif' ? (
                     <ActionCard
-                      title={widget.gif?.title ?? 'GIF removido'}
-                      subtitle={widget.gif?.is_animated ? 'gif' : 'imagem'}
+                      title={widget.gif?.title ?? t('widget.removedGif')}
+                      subtitle={widget.gif?.is_animated ? t('widget.gif') : t('widget.image')}
                       thumb={widget.gif?.preview_url}
                       playPulse={playPulse?.key === widget.key}
                       playStyle="gif"
@@ -654,7 +653,7 @@ export default function ControlPanelPage() {
                     />
                   ) : (
                     <ActionCard
-                      title={widget.clip?.title ?? 'Clipe removido'}
+                      title={widget.clip?.title ?? t('widget.removedClip')}
                       subtitle={widget.clip?.clip_type ?? '—'}
                       thumb={widget.clip?.thumbnail_cropped_url}
                       playPulse={playPulse?.key === widget.key}
@@ -861,6 +860,7 @@ function MarkdownWidget({
   body: string;
   onChange: (value: string) => void;
 }) {
+  const { t } = useTranslation('panelEditor');
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
 
@@ -884,14 +884,14 @@ function MarkdownWidget({
       >
         <div className="flex h-9 shrink-0 items-center justify-between border-b border-surface/50 pl-3 pr-1.5">
           <span className="text-[10px] font-semibold uppercase tracking-[0.12em] text-text-muted">
-            Texto
+            {t('widget.text')}
           </span>
           <button
             type="button"
             className="no-drag rounded-md border border-white/15 bg-bg/35 px-2 py-1 text-xs text-text-muted transition-colors hover:border-accent/50 hover:bg-bg/55 hover:text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/70"
             onClick={() => onSourceEditingChange(false)}
           >
-            Pronto
+            {t('widget.done')}
           </button>
         </div>
         <textarea
@@ -919,7 +919,7 @@ function MarkdownWidget({
       }
       role={editing ? 'button' : undefined}
       tabIndex={editing ? 0 : undefined}
-      title={editing ? 'Clique para editar o markdown' : undefined}
+      title={editing ? t('widget.editMarkdownTitle') : undefined}
       onClick={editing ? () => onSourceEditingChange(true) : undefined}
       onKeyDown={
         editing
@@ -938,7 +938,7 @@ function MarkdownWidget({
           dangerouslySetInnerHTML={{ __html: html }}
         />
       ) : editing ? (
-        <p className="text-text-muted">Clique para editar…</p>
+        <p className="text-text-muted">{t('widget.editMarkdownPlaceholder')}</p>
       ) : null}
     </div>
   );
@@ -959,6 +959,7 @@ function PickerModal({
   onPickClip: (clip: ClipDto) => void;
   onPickGif: (gif: MediaSearchResult) => void;
 }) {
+  const { t } = useTranslation('panelEditor');
   const [q, setQ] = useState('');
   const [clipResults, setClipResults] = useState<ClipDto[]>([]);
   const [clipLoading, setClipLoading] = useState(mode === 'clip');
@@ -1052,7 +1053,11 @@ function PickerModal({
   });
 
   const title =
-    mode === 'macro' ? 'Escolher macro' : mode === 'clip' ? 'Escolher clipe' : 'Escolher GIF';
+    mode === 'macro'
+      ? t('picker.macroTitle')
+      : mode === 'clip'
+        ? t('picker.clipTitle')
+        : t('picker.gifTitle');
   const emptyCount =
     mode === 'macro'
       ? filteredMacros.length
@@ -1077,7 +1082,7 @@ function PickerModal({
             type="button"
             onClick={onClose}
             className="rounded-md px-2 py-1 text-text-muted hover:text-text"
-            aria-label="Fechar"
+            aria-label={t('picker.close')}
           >
             ×
           </button>
@@ -1087,7 +1092,7 @@ function PickerModal({
             ref={searchInputRef}
             value={q}
             onChange={(e) => setQ(e.target.value)}
-            placeholder="Buscar…"
+            placeholder={t('picker.searchPlaceholder')}
             className="w-full rounded-md border border-surface bg-bg-soft px-3 py-2 text-sm outline-none focus:border-accent"
           />
         </div>
@@ -1114,7 +1119,7 @@ function PickerModal({
               ? clipLoading
                 ? (
                     <li className="px-3 py-6 text-center text-sm text-text-muted">
-                      Carregando clipes…
+                      {t('picker.loadingClips')}
                     </li>
                   )
                 : clipError
@@ -1141,7 +1146,7 @@ function PickerModal({
               : gifLoading
                 ? (
                     <li className="px-3 py-6 text-center text-sm text-text-muted">
-                      Carregando GIFs…
+                      {t('picker.loadingGifs')}
                     </li>
                   )
                 : gifError
@@ -1159,7 +1164,7 @@ function PickerModal({
                           <span className="min-w-0">
                             <span className="block truncate text-sm font-medium">{gif.title}</span>
                             <span className="block truncate text-xs text-text-muted">
-                              {gif.isAnimated ? 'gif' : 'imagem'} · {gif.provider}
+                              {gif.isAnimated ? t('widget.gif') : t('widget.image')} · {gif.provider}
                             </span>
                           </span>
                         </button>
@@ -1169,9 +1174,9 @@ function PickerModal({
             <li className="px-3 py-6 text-center text-sm text-text-muted">
               {mode === 'gif'
                 ? q.trim()
-                  ? 'Nenhum GIF salvo encontrado.'
-                  : 'Nenhum GIF salvo. Salve GIFs na tela de GIFs primeiro.'
-                : 'Nenhum item.'}
+                  ? t('picker.noGifSearch')
+                  : t('picker.noSavedGifs')
+                : t('picker.noItems')}
             </li>
           ) : null}
         </ul>

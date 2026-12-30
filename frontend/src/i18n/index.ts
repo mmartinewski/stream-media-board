@@ -7,11 +7,13 @@ import {
   writeStoredLanguage,
   type LanguageCode,
 } from './languages';
+import alerts from './locales/en/alerts';
 import checklists from './locales/en/checklists';
 import common from './locales/en/common';
 import cueSound from './locales/en/cueSound';
 import macros from './locales/en/macros';
 import nav from './locales/en/nav';
+import panelEditor from './locales/en/panelEditor';
 import panels from './locales/en/panels';
 import shell from './locales/en/shell';
 import streamerbotEvents from './locales/en/streamerbotEvents';
@@ -28,6 +30,8 @@ export const namespaces = [
   'streamerbotEvents',
   'cueSound',
   'twitchPresets',
+  'alerts',
+  'panelEditor',
 ] as const;
 
 export const resources = {
@@ -41,6 +45,8 @@ export const resources = {
     streamerbotEvents,
     cueSound,
     twitchPresets,
+    alerts,
+    panelEditor,
   },
 } as const;
 

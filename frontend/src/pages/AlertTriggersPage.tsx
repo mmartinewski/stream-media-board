@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+import { useTranslation } from 'react-i18next';
 import {
   api,
   type AlertKind,
@@ -8,7 +9,6 @@ import {
   type MediaSearchResult,
 } from '../lib/api';
 import AlertKindInfoTooltip from '../components/AlertKindInfoTooltip';
-import { ALERT_KIND_DESCRIPTIONS } from '../lib/alertsOverlay';
 
 const SEARCH_DEBOUNCE_MS = 300;
 
@@ -25,8 +25,8 @@ function flattenClips(sections: Awaited<ReturnType<typeof api.getClips>>['sectio
   return clips;
 }
 
-function clipTypeLabel(clipType: ClipDto['clip_type']): string {
-  return clipType === 'video' ? 'Vídeo' : 'Áudio';
+function clipTypeLabels(clipType: ClipDto['clip_type']): 'video' | 'audio' {
+  return clipType === 'video' ? 'video' : 'audio';
 }
 
 interface PickerModalProps {
@@ -36,6 +36,7 @@ interface PickerModalProps {
 }
 
 function PickerModal({ title, onClose, children }: PickerModalProps) {
+  const { t } = useTranslation('alerts');
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') onClose();
@@ -48,7 +49,7 @@ function PickerModal({ title, onClose, children }: PickerModalProps) {
     <>
       <button
         type="button"
-        aria-label="Fechar"
+        aria-label={t('pickers.close')}
         onClick={onClose}
         className="fixed inset-0 z-[70] cursor-default bg-black/60"
       />
@@ -63,7 +64,7 @@ function PickerModal({ title, onClose, children }: PickerModalProps) {
           <button
             type="button"
             onClick={onClose}
-            aria-label="Fechar"
+            aria-label={t('pickers.close')}
             className="rounded-md px-2 py-1 text-xl leading-none text-text-muted hover:bg-surface-soft hover:text-text"
           >
             ×
@@ -77,6 +78,8 @@ function PickerModal({ title, onClose, children }: PickerModalProps) {
 }
 
 export default function AlertTriggersPage() {
+  const { t } = useTranslation('alerts');
+  const tr = t as (key: string, options?: Record<string, unknown>) => string;
   const [rows, setRows] = useState<AlertTriggerRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -282,19 +285,19 @@ export default function AlertTriggersPage() {
   );
 
   if (loading) {
-    return <p className="text-sm text-text-muted">Carregando gatilhos…</p>;
+    return <p className="text-sm text-text-muted">{t('loading')}</p>;
   }
 
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-xl font-semibold tracking-tight">Gatilhos de alerta</h1>
-        <p className="mt-1 max-w-2xl text-sm text-text-muted">
-          Vincule um clip ou GIF a cada tipo de notificação do Streamer.bot. Quando o evento
-          chegar, a mídia será reproduzida no overlay com as mesmas configurações do play manual.
-        </p>
+        <h1 className="text-xl font-semibold tracking-tight">{t('title')}</h1>
+        <p className="mt-1 max-w-2xl text-sm text-text-muted">{t('description')}</p>
         <p className="mt-2 text-xs text-text-muted">
-          {configuredCount} de {rows.length} tipos configurados
+          {t('configured', {
+            configured: String(configuredCount),
+            total: String(rows.length),
+          })}
         </p>
       </div>
 
@@ -319,10 +322,12 @@ export default function AlertTriggersPage() {
                     <span aria-hidden="true" className="text-lg">
                       {row.icon}
                     </span>
-                    <h2 className="text-sm font-semibold">{row.label}</h2>
+                    <h2 className="text-sm font-semibold">
+                      {tr(`kinds.${row.kind}.label`)}
+                    </h2>
                     <AlertKindInfoTooltip
                       tooltipId={`alert-kind-info-${row.kind}`}
-                      description={ALERT_KIND_DESCRIPTIONS[row.kind]}
+                      description={tr(`kinds.${row.kind}.description`)}
                     />
                   </div>
 
@@ -343,15 +348,15 @@ export default function AlertTriggersPage() {
                         <p className="truncate text-sm font-medium">{trigger.title}</p>
                         <p className="text-xs text-text-muted">
                           {trigger.media_source === 'clip'
-                            ? clipTypeLabel(trigger.clip_type ?? 'audio')
+                            ? tr(`media.${clipTypeLabels(trigger.clip_type ?? 'audio')}`)
                             : trigger.is_animated
-                              ? 'GIF animado'
-                              : 'Imagem'}
+                              ? t('media.animatedGif')
+                              : t('media.image')}
                         </p>
                       </div>
                     </div>
                   ) : (
-                    <p className="mt-2 text-sm text-text-muted">Nenhuma mídia vinculada</p>
+                    <p className="mt-2 text-sm text-text-muted">{t('media.none')}</p>
                   )}
                 </div>
 
@@ -380,7 +385,7 @@ export default function AlertTriggersPage() {
                         onClick={() => void handleTest(row.kind)}
                         className="rounded-md border border-accent/50 bg-accent/10 px-3 py-1.5 text-xs font-medium text-text hover:bg-accent/20 disabled:opacity-50"
                       >
-                        {testingKind === row.kind ? 'Testando…' : 'Testar'}
+                        {testingKind === row.kind ? t('actions.testing') : t('actions.test')}
                       </button>
                       <button
                         type="button"
@@ -388,7 +393,7 @@ export default function AlertTriggersPage() {
                         onClick={() => void handleRemove(row.kind)}
                         className="rounded-md border border-surface px-3 py-1.5 text-xs font-medium text-text-muted hover:border-red-500/50 hover:text-red-300 disabled:opacity-50"
                       >
-                        Remover
+                        {t('actions.remove')}
                       </button>
                     </>
                   ) : null}
@@ -400,7 +405,7 @@ export default function AlertTriggersPage() {
       </div>
 
       {clipPickerKind ? (
-        <PickerModal title="Escolher clip" onClose={() => setClipPickerKind(null)}>
+        <PickerModal title={t('pickers.clipTitle')} onClose={() => setClipPickerKind(null)}>
           <form
             onSubmit={(event) => {
               event.preventDefault();
@@ -412,14 +417,14 @@ export default function AlertTriggersPage() {
               type="search"
               value={clipSearch}
               onChange={(event) => setClipSearch(event.target.value)}
-              placeholder="Buscar clips…"
+              placeholder={t('pickers.clipPlaceholder')}
               className="mb-3 w-full rounded-md border border-surface bg-bg px-3 py-2 text-sm"
             />
           </form>
           {clipSearchLoading ? (
-            <p className="text-sm text-text-muted">Buscando…</p>
+            <p className="text-sm text-text-muted">{t('pickers.searching')}</p>
           ) : clipResults.length === 0 ? (
-            <p className="text-sm text-text-muted">Nenhum clip encontrado.</p>
+            <p className="text-sm text-text-muted">{t('pickers.noClips')}</p>
           ) : (
             <ul className="space-y-2">
               {clipResults.map((clip) => (
@@ -437,7 +442,9 @@ export default function AlertTriggersPage() {
                     />
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-sm font-medium">{clip.title}</span>
-                      <span className="text-xs text-text-muted">{clipTypeLabel(clip.clip_type)}</span>
+                      <span className="text-xs text-text-muted">
+                        {tr(`media.${clipTypeLabels(clip.clip_type)}`)}
+                      </span>
                     </span>
                   </button>
                 </li>
@@ -448,7 +455,7 @@ export default function AlertTriggersPage() {
       ) : null}
 
       {gifPickerKind ? (
-        <PickerModal title="Escolher GIF" onClose={() => setGifPickerKind(null)}>
+        <PickerModal title={t('pickers.gifTitle')} onClose={() => setGifPickerKind(null)}>
           <form
             onSubmit={(event) => {
               event.preventDefault();
@@ -460,14 +467,14 @@ export default function AlertTriggersPage() {
               type="search"
               value={gifSearch}
               onChange={(event) => setGifSearch(event.target.value)}
-              placeholder="Buscar GIFs locais…"
+              placeholder={t('pickers.gifPlaceholder')}
               className="mb-3 w-full rounded-md border border-surface bg-bg px-3 py-2 text-sm"
             />
           </form>
           {gifSearchLoading ? (
-            <p className="text-sm text-text-muted">Buscando…</p>
+            <p className="text-sm text-text-muted">{t('pickers.searching')}</p>
           ) : gifResults.length === 0 ? (
-            <p className="text-sm text-text-muted">Nenhum GIF local encontrado.</p>
+            <p className="text-sm text-text-muted">{t('pickers.noGifs')}</p>
           ) : (
             <ul className="grid grid-cols-2 gap-2 sm:grid-cols-3">
               {gifResults.map((gif) => (
