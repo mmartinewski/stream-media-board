@@ -89,6 +89,12 @@ const twitchPresets = {
     editTitle: 'Edit preset',
     detailsSection: 'Preset details',
     streamSection: 'Stream settings',
+    screensSection: 'Content panels',
+    screensHint:
+      'Choose what each reserved panel displays when this preset is applied. Panels left on "Panel default" use their own default content.',
+    screensEmpty: 'No content panels registered yet.',
+    screensUseDefault: 'Panel default ({{name}})',
+    screensUseDefaultEmpty: 'Panel default (no content)',
     unsaved: 'Unsaved changes',
     saveBeforeApply: 'Save changes before applying to Twitch.',
     nameLabel: 'Preset name',

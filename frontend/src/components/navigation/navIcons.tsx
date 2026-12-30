@@ -167,6 +167,24 @@ export function LayoutAreasIcon({ className }: IconProps) {
   );
 }
 
+export function ContentPanelsIcon({ className }: IconProps) {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 20 20"
+      className={className}
+      fill="none"
+      stroke="currentColor"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      strokeWidth="1.8"
+    >
+      <rect x="2.5" y="3.5" width="15" height="10.5" rx="1.5" />
+      <path d="M7 17h6M10 14v3M6 7.5h8M6 10.5h5" />
+    </svg>
+  );
+}
+
 export function TwitchIcon({ className }: IconProps) {
   return (
     <svg aria-hidden="true" viewBox="0 0 20 20" className={className} fill="currentColor">

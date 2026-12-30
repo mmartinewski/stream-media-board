@@ -18,6 +18,9 @@ import StreamerBotEventsPage from './pages/StreamerBotEventsPage';
 import MacrosPage from './pages/MacrosPage';
 import ControlDashboardsListPage from './pages/ControlDashboardsListPage';
 import ControlPanelPage from './pages/ControlPanelPage';
+import ContentPanelsPage from './pages/ContentPanelsPage';
+import ContentEditorPage from './pages/ContentEditorPage';
+import ContentPanelOverlayPage from './pages/ContentPanelOverlayPage';
 
 export default function App() {
   return (
@@ -25,11 +28,14 @@ export default function App() {
       <Route path="/overlay/browser" element={<BrowserSourcePage />} />
       <Route path="/overlay/alerts" element={<AlertsOverlayPage />} />
       <Route path="/overlay/cue" element={<CueOverlayPage />} />
+      <Route path="/overlay/panel/:key" element={<ContentPanelOverlayPage />} />
       <Route element={<AppShell />}>
         <Route path="/" element={<DashboardPage />} />
         <Route path="/browse" element={<BrowseCategoriesPage />} />
         <Route path="/browse/favorites" element={<BrowseCategoryClipsPage />} />
         <Route path="/browse/categories/:categoryId" element={<BrowseCategoryClipsPage />} />
+        <Route path="/content" element={<ContentPanelsPage />} />
+        <Route path="/content/:id" element={<ContentEditorPage />} />
         <Route path="/checklists" element={<ChecklistsListPage />} />
         <Route path="/gifs" element={<GifsPage />} />
         <Route path="/macros" element={<MacrosPage />} />

@@ -10,6 +10,7 @@ import {
   layoutAreasForStageCategory,
   resolveClipStageCategory,
 } from '../lib/clipPlaybackLayout';
+import { copyTextToClipboard } from '../lib/clipboard';
 import { getBrowserOverlayUrl } from '../lib/overlay';
 import type { VideoOrientation } from '../lib/api';
 import {
@@ -92,8 +93,10 @@ function BrowserSourceInstructionsCard({
             <button
               type="button"
               onClick={() => {
-                void navigator.clipboard.writeText(getBrowserOverlayUrl(mode)).catch(() => {
-                  onCopyError?.('Could not copy the overlay URL to the clipboard.');
+                void copyTextToClipboard(getBrowserOverlayUrl(mode)).then((copied) => {
+                  if (!copied) {
+                    onCopyError?.('Could not copy the overlay URL to the clipboard.');
+                  }
                 });
               }}
               className="shrink-0 rounded-md border border-surface bg-bg px-2 py-1 text-xs font-medium hover:border-accent"

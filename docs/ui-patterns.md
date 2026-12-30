@@ -27,6 +27,8 @@ Componentes e utilitários compartilhados em `frontend/src/components/ui/`:
 | `SearchField` | Campo de busca com ícone, botão de limpar e rótulos acessíveis. |
 | `EmptyState` | Estado vazio ou sem resultados, com ícone, título, descrição e ação opcional. |
 | `ConfirmDialog` | Modal de confirmação destrutiva reutilizável (foco em Cancel, `alertdialog`, `dangerSolid`, estado ocupado). |
+| `ShortFormDialog` | Modal de formulário curto reutilizável (foco no primeiro campo, `Enter` envia, estado ocupado, ações Cancel/Save). |
+| `SearchableSelect` | Seletor único com busca local por rótulo (ignora acentos), menu em portal, teclado e estado sem resultados. |
 | `CardActionMenu` | Menu **⋯** de ações de cartão com links, botões, separador, item perigoso, teclado e foco. |
 | `icons.tsx` | Ícones de UI compartilhados (ex.: `PlusIcon`). |
 | `buttonClassName` (`buttonStyles.ts`) | Classes de botão por variante e tamanho. |
@@ -85,7 +87,7 @@ Referência: `frontend/src/components/ui/ConfirmDialog.tsx`, usado por Panels e 
 
 ### Formulários curtos
 
-`RenamePanelDialog` em `ControlDashboardsListPage.tsx` ainda é local à página Panels. Se outra tela precisar de um modal de formulário curto, extrair um componente compartilhado para `frontend/src/components/ui/` usando-o como referência, em vez de criar outra cópia local.
+Para novos modais, usar `ShortFormDialog` em `frontend/src/components/ui/ShortFormDialog.tsx`: ele aplica a estrutura acima, prende o foco, envia com `Enter`, mantém o modal aberto em erro e desabilita as ações durante a operação. `RenamePanelDialog` em `ControlDashboardsListPage.tsx` continua local à página Panels como referência histórica; não criar uma terceira cópia local.
 
 ## Notificações (toasts)
 
@@ -184,6 +186,17 @@ Padrão usado nos cartões de Panels:
   - **GIFs salvos:** `api.searchMedia({ q, local: true, limit: 200 })`, mesma busca local da tela de GIFs.
 - Buscas de seletores são feitas no servidor, com debounce (200 ms para clipes, 300 ms para GIFs) e proteção contra respostas fora de ordem; exibem carregamento, erro e vazio.
 - Regra geral: se o seletor adiciona um tipo de item que já tem tela de consulta, ele deve reutilizar a mesma consulta/helper dessa tela, e não uma aproximação local. Se não houver tela de consulta equivalente (por exemplo, macros), o filtro local por nome/descrição é aceitável.
+### Seletor pesquisável de opções
+
+Para escolher um item de um cadastro que pode crescer (por exemplo, conteúdo da Content library), usar `SearchableSelect` em vez de um `<select>` nativo:
+
+- O gatilho mostra o rótulo selecionado e abre um menu em portal com campo de busca focado.
+- A busca é local, por rótulo, sem diferenciar maiúsculas ou acentos; opções que não correspondem somem e há estado “No content found.”.
+- `↑`/`↓` percorrem resultados, `Enter` seleciona, `Escape` fecha o menu sem fechar um modal pai e devolve o foco ao gatilho; clique fora fecha.
+- O menu reposiciona ao rolar/redimensionar e abre para cima quando não cabe abaixo.
+- O componente só dispara `onChange`; a tela continua responsável por atualizar o estado apenas com a resposta do servidor quando a ação for assíncrona.
+- Textos de placeholder, busca, lista e vazio chegam por props traduzidas; o componente não contém strings visíveis.
+
 - `+ Texto` não abre modal: cria o widget de markdown já em modo de edição, com o `textarea` focado.
 - Durante a edição de um texto markdown, esconder os controles sobrepostos do widget (arrastar, remover e redimensionar) e usar uma barra própria em fluxo com **Pronto**. A edição termina por **Pronto**, `Escape` ou perda de foco para fora do widget. No modo de edição com o markdown renderizado, reservar espaço no topo para o conteúdo não ficar sob os controles.
 

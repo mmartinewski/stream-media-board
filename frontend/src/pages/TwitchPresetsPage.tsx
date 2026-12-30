@@ -18,9 +18,11 @@ import ConfirmDialog from '../components/ui/ConfirmDialog';
 import EmptyState from '../components/ui/EmptyState';
 import PageHeader from '../components/ui/PageHeader';
 import SearchField, { SearchIcon } from '../components/ui/SearchField';
+import SearchableSelect from '../components/ui/SearchableSelect';
 import { PlusIcon } from '../components/ui/icons';
 import { buttonClassName } from '../components/ui/buttonStyles';
 import { PAGE_CONTENT_CLASS } from '../components/ui/pageLayout';
+import type { ContentItemDto, ContentPanelDto } from '../lib/contentPanels';
 
 type PresetForm = TwitchStreamPresetInput;
 
@@ -35,6 +37,7 @@ const EMPTY_FORM: PresetForm = {
   broadcaster_language: 'pt',
   content_classification_labels: [],
   is_branded_content: false,
+  content_panels: [],
 };
 
 const FIELD_CLASS =
@@ -52,16 +55,20 @@ function presetToForm(preset: TwitchStreamPreset): PresetForm {
     broadcaster_language: preset.broadcaster_language,
     content_classification_labels: [...preset.content_classification_labels],
     is_branded_content: preset.is_branded_content,
+    content_panels: preset.content_panels.map((mapping) => ({ ...mapping })),
   };
 }
 
 export default function TwitchPresetsPage() {
   const { t } = useTranslation('twitchPresets');
+  const { t: tContent } = useTranslation('contentPanels');
   const [searchParams, setSearchParams] = useSearchParams();
   const [status, setStatus] = useState<TwitchIntegrationStatus | null>(null);
   const [presets, setPresets] = useState<TwitchStreamPreset[]>([]);
   const [search, setSearch] = useState('');
   const [contentLabels, setContentLabels] = useState<TwitchContentClassificationLabel[]>([]);
+  const [contentPanels, setContentPanels] = useState<ContentPanelDto[]>([]);
+  const [contentItems, setContentItems] = useState<ContentItemDto[]>([]);
   const [lockedContentLabels, setLockedContentLabels] = useState<string[]>([]);
   const [lockedLabelsLoading, setLockedLabelsLoading] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -110,12 +117,16 @@ export default function TwitchPresetsPage() {
   const reload = useCallback(async () => {
     setLoadError(null);
     try {
-      const [statusRes, presetsRes] = await Promise.all([
+      const [statusRes, presetsRes, panelsRes, itemsRes] = await Promise.all([
         api.getTwitchStatus(),
         api.getTwitchPresets(),
+        api.getContentPanels(),
+        api.getContentItems(),
       ]);
       setStatus(statusRes);
       setPresets(presetsRes.presets);
+      setContentPanels(panelsRes.panels);
+      setContentItems(itemsRes.items);
       if (statusRes.connected) {
         try {
           const labelsRes = await api.getTwitchContentLabels();
@@ -354,6 +365,22 @@ export default function TwitchPresetsPage() {
     } finally {
       setApplyingId(null);
     }
+  };
+
+  const setPanelMapping = (panelId: number, rawValue: string) => {
+    setForm((f) => {
+      const rest = f.content_panels.filter((mapping) => mapping.panel_id !== panelId);
+      const next = rawValue
+        ? [...rest, { panel_id: panelId, content_id: Number(rawValue) }]
+        : rest;
+      next.sort((a, b) => a.panel_id - b.panel_id);
+      return { ...f, content_panels: next };
+    });
+  };
+
+  const mappingForPanel = (panelId: number): string => {
+    const mapping = form.content_panels.find((entry) => entry.panel_id === panelId);
+    return mapping ? String(mapping.content_id) : '';
   };
 
   const openDelete = (preset: TwitchStreamPreset, trigger: HTMLButtonElement | null) => {
@@ -1227,6 +1254,60 @@ export default function TwitchPresetsPage() {
                         />
                         <span>{t('editor.brandedContent')}</span>
                       </label>
+                    </div>
+
+                    <div className="space-y-4 border-t border-surface/40 pt-4">
+                      <p className="text-xs font-semibold uppercase tracking-wide text-text-muted">
+                        {t('editor.screensSection')}
+                      </p>
+                      <p className="text-xs leading-5 text-text-muted">
+                        {t('editor.screensHint')}
+                      </p>
+                      {contentPanels.length === 0 ? (
+                        <p className="rounded-lg border border-dashed border-surface/60 p-3 text-xs text-text-muted">
+                          {t('editor.screensEmpty')}
+                        </p>
+                      ) : (
+                        <div className="space-y-3">
+                          {contentPanels.map((panel) => {
+                            const value = mappingForPanel(panel.id);
+                            const selectId = `twitch-preset-panel-${panel.id}`;
+                            return (
+                              <div key={panel.id} className="block text-sm">
+                                <label htmlFor={selectId} className="text-text-muted">
+                                  {panel.name}
+                                </label>
+                                <SearchableSelect
+                                  id={selectId}
+                                  value={value}
+                                  options={[
+                                    {
+                                      value: '',
+                                      label: panel.default_content_name
+                                        ? t('editor.screensUseDefault', {
+                                            name: panel.default_content_name,
+                                          })
+                                        : t('editor.screensUseDefaultEmpty'),
+                                    },
+                                    ...contentItems.map((item) => ({
+                                      value: String(item.id),
+                                      label: item.name,
+                                    })),
+                                  ]}
+                                  onChange={(nextValue) =>
+                                    setPanelMapping(panel.id, nextValue)
+                                  }
+                                  searchPlaceholder={tContent('common.searchContentPlaceholder')}
+                                  searchLabel={tContent('common.searchContentLabel')}
+                                  noResultsLabel={tContent('common.searchContentNoResults')}
+                                  optionsLabel={tContent('common.searchContentOptionsLabel')}
+                                  className="mt-1"
+                                />
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2 border-t border-surface/40 pt-4">

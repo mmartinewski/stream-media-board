@@ -1,3 +1,5 @@
+import type { TwitchPresetContentPanelMapping } from './contentPanelTypes.js';
+
 export interface TwitchIntegrationConfigPublic {
   client_id_configured: boolean;
   connected: boolean;
@@ -48,6 +50,7 @@ export interface TwitchStreamPresetDto {
   broadcaster_language: string;
   content_classification_labels: string[];
   is_branded_content: boolean;
+  content_panels: TwitchPresetContentPanelMapping[];
   created_at: string;
   updated_at: string;
 }
@@ -63,6 +66,7 @@ export interface TwitchStreamPresetInput {
   broadcaster_language: string;
   content_classification_labels: string[];
   is_branded_content: boolean;
+  content_panels: TwitchPresetContentPanelMapping[];
 }
 
 export interface TwitchChannelUpdatePayload {

@@ -480,6 +480,7 @@ export interface TwitchStreamPreset {
   broadcaster_language: string;
   content_classification_labels: string[];
   is_branded_content: boolean;
+  content_panels: import('./contentPanels').TwitchPresetContentPanelMapping[];
   created_at: string;
   updated_at: string;
 }
@@ -1063,6 +1064,83 @@ export const api = {
     request<{ locked: string[] }>(
       `/api/integrations/twitch/content-labels/locked?game_id=${encodeURIComponent(gameId)}`,
     ),
+  getContentItems: () =>
+    request<{ items: import('./contentPanels').ContentItemDto[] }>('/api/content-items'),
+  getContentItem: (id: number) =>
+    request<import('./contentPanels').ContentItemDto>(`/api/content-items/${id}`),
+  createContentItem: (body: import('./contentPanels').ContentItemInput) =>
+    request<import('./contentPanels').ContentItemDto>('/api/content-items', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    }),
+  updateContentItem: (id: number, body: import('./contentPanels').ContentItemInput) =>
+    request<import('./contentPanels').ContentItemDto>(`/api/content-items/${id}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    }),
+  deleteContentItem: (id: number) =>
+    request<{ status: string; id: number }>(`/api/content-items/${id}`, {
+      method: 'DELETE',
+    }),
+  duplicateContentItem: (id: number) =>
+    request<import('./contentPanels').ContentItemDto>(`/api/content-items/${id}/duplicate`, {
+      method: 'POST',
+    }),
+  uploadContentBackground: (id: number, file: File) => {
+    const form = new FormData();
+    form.append('background', file);
+    return request<import('./contentPanels').ContentItemDto>(
+      `/api/content-items/${id}/background`,
+      { method: 'POST', body: form },
+    );
+  },
+  deleteContentBackground: (id: number) =>
+    request<import('./contentPanels').ContentItemDto>(`/api/content-items/${id}/background`, {
+      method: 'DELETE',
+    }),
+  getContentPanels: () =>
+    request<{ panels: import('./contentPanels').ContentPanelDto[] }>('/api/content-panels'),
+  createContentPanel: (body: import('./contentPanels').ContentPanelInput) =>
+    request<import('./contentPanels').ContentPanelDto>('/api/content-panels', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    }),
+  updateContentPanel: (id: number, body: import('./contentPanels').ContentPanelInput) =>
+    request<import('./contentPanels').ContentPanelDto>(`/api/content-panels/${id}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    }),
+  deleteContentPanel: (id: number) =>
+    request<{ status: string; id: number }>(`/api/content-panels/${id}`, {
+      method: 'DELETE',
+    }),
+  showContentOnPanel: (id: number, contentId: number | null) =>
+    request<import('./contentPanels').ContentPanelDto>(`/api/content-panels/${id}/show`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ content_id: contentId }),
+    }),
+  resetContentPanelDefault: (id: number) =>
+    request<import('./contentPanels').ContentPanelDto>(
+      `/api/content-panels/${id}/reset-default`,
+      { method: 'POST' },
+    ),
+  getContentPanelSnapshot: (key: string) =>
+    request<import('./contentPanels').ContentPanelSnapshot>(
+      `/api/content-panels/by-key/${encodeURIComponent(key)}`,
+    ),
+  getContentFonts: () =>
+    request<{ fonts: import('./contentPanels').ContentFontDto[] }>('/api/content-fonts'),
+  ensureContentFont: (family: string) =>
+    request<import('./contentPanels').ContentFontDto>('/api/content-fonts', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ family }),
+    }),
   getTwitchPresets: () =>
     request<{ presets: TwitchStreamPreset[] }>('/api/integrations/twitch/presets'),
   createTwitchPreset: (body: TwitchStreamPresetInput) =>

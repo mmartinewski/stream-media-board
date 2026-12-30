@@ -37,6 +37,18 @@ export const todoBackgroundMultipart = multer({
   },
 });
 
+const TEN_MB = 10 * 1024 * 1024;
+
+/** Content panel background image (<= 10 MB). */
+export const contentBackgroundMultipart = multer({
+  storage: multer.memoryStorage(),
+  limits: {
+    fileSize: TEN_MB,
+    files: 1,
+    fields: 4,
+  },
+});
+
 const FIVE_MB = 5 * 1024 * 1024;
 
 /** Notification cue custom sound upload (<= 5 MB). */

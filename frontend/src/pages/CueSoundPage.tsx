@@ -5,6 +5,7 @@ import PageHeader from '../components/ui/PageHeader';
 import { buttonClassName } from '../components/ui/buttonStyles';
 import { PAGE_CONTENT_CLASS } from '../components/ui/pageLayout';
 import { api, type CueSettingsResponse } from '../lib/api';
+import { copyTextToClipboard } from '../lib/clipboard';
 import { playCueSound } from '../lib/cueSound';
 
 const MAX_CUE_SOUND_BYTES = 5 * 1024 * 1024;
@@ -74,12 +75,8 @@ export default function CueSoundPage() {
   const obsUrl = `${window.location.origin}/overlay/cue`;
 
   const copyObsUrl = async () => {
-    try {
-      await navigator.clipboard.writeText(obsUrl);
-      showToast(t('obs.copied'), 'success');
-    } catch {
-      showToast(t('obs.copyError'), 'error');
-    }
+    const copied = await copyTextToClipboard(obsUrl);
+    showToast(t(copied ? 'obs.copied' : 'obs.copyError'), copied ? 'success' : 'error');
   };
 
   const onSoundFileChange = async (file: File | null) => {

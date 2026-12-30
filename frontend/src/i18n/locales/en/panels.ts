@@ -1,5 +1,5 @@
 const panels = {
-  title: 'Panels',
+  title: 'Control panels',
   description: 'Create and open control panels with macros, clips, GIFs, and text.',
   actions: {
     new: 'New panel',

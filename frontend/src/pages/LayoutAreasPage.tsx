@@ -6,6 +6,7 @@ import LayoutStagePreview, {
 } from '../components/layout/LayoutStagePreview';
 import MarginSliders from '../components/layout/MarginSliders';
 import { api, type LayoutAreaDto, type StageCategoryDto } from '../lib/api';
+import { copyTextToClipboard } from '../lib/clipboard';
 import {
   LAYOUT_PREVIEW_ASPECTS,
   toPreviewLayoutArea,
@@ -346,13 +347,11 @@ export default function LayoutAreasPage() {
 
   const copyStageUrl = () => {
     if (!stageUrl) return;
-    void navigator.clipboard
-      .writeText(stageUrl)
-      .then(() => {
-        setCopiedUrl(true);
-        window.setTimeout(() => setCopiedUrl(false), 1500);
-      })
-      .catch(() => {});
+    void copyTextToClipboard(stageUrl).then((copied) => {
+      if (!copied) return;
+      setCopiedUrl(true);
+      window.setTimeout(() => setCopiedUrl(false), 1500);
+    });
   };
 
   const formDisabled = form.is_fullscreen === 1;

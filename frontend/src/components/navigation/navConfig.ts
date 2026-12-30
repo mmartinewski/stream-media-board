@@ -4,6 +4,7 @@ import type nav from '../../i18n/locales/en/nav';
 import {
   AlertsIcon,
   ChecklistsIcon,
+  ContentPanelsIcon,
   CueSoundIcon,
   GifsIcon,
   LayoutAreasIcon,
@@ -85,6 +86,13 @@ export const NAV_GROUPS: readonly NavGroupDefinition[] = [
     id: 'overlays',
     labelKey: 'groups.overlays',
     items: [
+      {
+        id: 'contentPanels',
+        to: '/content',
+        labelKey: 'items.contentPanels',
+        icon: ContentPanelsIcon,
+        activeFor: ['/content'],
+      },
       {
         id: 'layoutAreas',
         to: '/settings/layout-areas',

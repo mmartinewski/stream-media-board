@@ -47,6 +47,8 @@ import {
 } from '../services/twitchOAuthConfig.js';
 import { TWITCH_BROADCAST_SCOPE } from '../services/twitchTypes.js';
 import { logger } from '../lib/logger.js';
+import { applyContentPanelsForPreset } from '../db/repositories/contentPanels.js';
+import { broadcastContentPanel } from '../services/contentPanelBroadcast.js';
 
 const TWITCH_AUTH_URL = 'https://id.twitch.tv/oauth2/authorize';
 
@@ -369,6 +371,9 @@ export function twitchIntegrationRouter(): Router {
       const db = getDb(paths.databaseFile);
       const id = parsePresetId(req.params.id);
       const preset = await applyTwitchStreamPreset(db, id);
+      // Twitch update succeeded: now materialize every content panel and notify OBS overlays.
+      const panels = applyContentPanelsForPreset(db, id);
+      for (const panel of panels) broadcastContentPanel(db, panel.key);
       res.json({ ok: true, preset });
     } catch (err) {
       next(err);

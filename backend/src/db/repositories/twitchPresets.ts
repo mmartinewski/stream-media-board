@@ -10,6 +10,14 @@ import {
   chunkContentClassificationLabelUpdates,
 } from '../../services/twitchContentLabels.js';
 import { saveGameLockedLabels } from './twitchGameLockedLabels.js';
+import {
+  getPresetContentPanelMappings,
+  setPresetContentPanelMappings,
+} from './contentPanels.js';
+import {
+  parsePresetPanelMappings,
+  type TwitchPresetContentPanelMapping,
+} from '../../services/contentPanelTypes.js';
 
 interface TwitchStreamPresetRow {
   id: number;
@@ -57,7 +65,10 @@ function parseJsonArray(raw: string): string[] {
   }
 }
 
-function rowToDto(row: TwitchStreamPresetRow): TwitchStreamPresetDto {
+function rowToDto(
+  row: TwitchStreamPresetRow,
+  contentPanels: TwitchPresetContentPanelMapping[] = [],
+): TwitchStreamPresetDto {
   return {
     id: row.id,
     name: row.name,
@@ -70,6 +81,7 @@ function rowToDto(row: TwitchStreamPresetRow): TwitchStreamPresetDto {
     broadcaster_language: row.broadcaster_language,
     content_classification_labels: parseJsonArray(row.content_classification_labels),
     is_branded_content: row.is_branded_content === 1,
+    content_panels: contentPanels,
     created_at: row.created_at,
     updated_at: row.updated_at,
   };
@@ -144,6 +156,7 @@ export function parseTwitchStreamPresetInput(body: unknown): TwitchStreamPresetI
     broadcaster_language: language,
     content_classification_labels: labels,
     is_branded_content: raw.is_branded_content === true || raw.is_branded_content === 1,
+    content_panels: parsePresetPanelMappings(raw.content_panels),
   };
 }
 
@@ -154,7 +167,7 @@ export function listTwitchStreamPresets(db: BetterDatabase): TwitchStreamPresetD
        ORDER BY sort_order ASC, name COLLATE NOCASE ASC`,
     )
     .all() as TwitchStreamPresetRow[];
-  return rows.map(rowToDto);
+  return rows.map((row) => rowToDto(row, getPresetContentPanelMappings(db, row.id)));
 }
 
 export function getTwitchStreamPresetById(
@@ -164,33 +177,39 @@ export function getTwitchStreamPresetById(
   const row = db
     .prepare('SELECT * FROM twitch_stream_presets WHERE id = ?')
     .get(id) as TwitchStreamPresetRow | undefined;
-  return row ? rowToDto(row) : null;
+  return row ? rowToDto(row, getPresetContentPanelMappings(db, id)) : null;
 }
 
 export function createTwitchStreamPreset(
   db: BetterDatabase,
   input: TwitchStreamPresetInput,
 ): TwitchStreamPresetDto {
-  const result = db
-    .prepare(
-      `INSERT INTO twitch_stream_presets (
-        name, sort_order, title, game_id, game_name, game_box_art_url,
-        tags, broadcaster_language, content_classification_labels, is_branded_content
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    )
-    .run(
-      input.name,
-      input.sort_order ?? 0,
-      input.title,
-      input.game_id,
-      input.game_name,
-      input.game_box_art_url ?? '',
-      JSON.stringify(input.tags),
-      input.broadcaster_language,
-      JSON.stringify(input.content_classification_labels),
-      input.is_branded_content ? 1 : 0,
-    );
-  const created = getTwitchStreamPresetById(db, Number(result.lastInsertRowid));
+  let createdId = 0;
+  const run = db.transaction(() => {
+    const result = db
+      .prepare(
+        `INSERT INTO twitch_stream_presets (
+          name, sort_order, title, game_id, game_name, game_box_art_url,
+          tags, broadcaster_language, content_classification_labels, is_branded_content
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        input.name,
+        input.sort_order ?? 0,
+        input.title,
+        input.game_id,
+        input.game_name,
+        input.game_box_art_url ?? '',
+        JSON.stringify(input.tags),
+        input.broadcaster_language,
+        JSON.stringify(input.content_classification_labels),
+        input.is_branded_content ? 1 : 0,
+      );
+    createdId = Number(result.lastInsertRowid);
+    setPresetContentPanelMappings(db, createdId, input.content_panels);
+  });
+  run();
+  const created = getTwitchStreamPresetById(db, createdId);
   if (!created) {
     throw new HttpError(500, 'Failed to create preset.', 'twitch_preset_create_failed');
   }
@@ -206,25 +225,29 @@ export function updateTwitchStreamPreset(
   if (!existing) {
     throw new HttpError(404, 'Preset not found.', 'twitch_preset_not_found');
   }
-  db.prepare(
-    `UPDATE twitch_stream_presets SET
-      name = ?, sort_order = ?, title = ?, game_id = ?, game_name = ?, game_box_art_url = ?,
-      tags = ?, broadcaster_language = ?, content_classification_labels = ?,
-      is_branded_content = ?, updated_at = CURRENT_TIMESTAMP
-     WHERE id = ?`,
-  ).run(
-    input.name,
-    input.sort_order ?? 0,
-    input.title,
-    input.game_id,
-    input.game_name,
-    input.game_box_art_url ?? '',
-    JSON.stringify(input.tags),
-    input.broadcaster_language,
-    JSON.stringify(input.content_classification_labels),
-    input.is_branded_content ? 1 : 0,
-    id,
-  );
+  const run = db.transaction(() => {
+    db.prepare(
+      `UPDATE twitch_stream_presets SET
+        name = ?, sort_order = ?, title = ?, game_id = ?, game_name = ?, game_box_art_url = ?,
+        tags = ?, broadcaster_language = ?, content_classification_labels = ?,
+        is_branded_content = ?, updated_at = CURRENT_TIMESTAMP
+       WHERE id = ?`,
+    ).run(
+      input.name,
+      input.sort_order ?? 0,
+      input.title,
+      input.game_id,
+      input.game_name,
+      input.game_box_art_url ?? '',
+      JSON.stringify(input.tags),
+      input.broadcaster_language,
+      JSON.stringify(input.content_classification_labels),
+      input.is_branded_content ? 1 : 0,
+      id,
+    );
+    setPresetContentPanelMappings(db, id, input.content_panels);
+  });
+  run();
   const updated = getTwitchStreamPresetById(db, id);
   if (!updated) {
     throw new HttpError(500, 'Failed to update preset.', 'twitch_preset_update_failed');
@@ -264,6 +287,7 @@ export function duplicateTwitchStreamPreset(
     broadcaster_language: existing.broadcaster_language,
     content_classification_labels: existing.content_classification_labels,
     is_branded_content: existing.is_branded_content,
+    content_panels: existing.content_panels,
   });
 }
 
