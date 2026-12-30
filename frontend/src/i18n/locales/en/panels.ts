@@ -36,7 +36,11 @@ const panels = {
     description: 'No panels match "{{query}}". Try a different search.',
   },
   delete: {
-    confirm: 'Delete panel "{{name}}"?',
+    title: 'Delete panel?',
+    description: 'This will permanently delete "{{name}}" and its layout. This action cannot be undone.',
+    cancel: 'Cancel',
+    confirm: 'Delete',
+    deleting: 'Deleting…',
     keepOne: 'You need to keep at least one panel.',
   },
   duplicate: {

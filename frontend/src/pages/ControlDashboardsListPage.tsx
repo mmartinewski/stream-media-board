@@ -41,6 +41,8 @@ export default function ControlDashboardsListPage() {
   const [renameValue, setRenameValue] = useState('');
   const [renaming, setRenaming] = useState(false);
   const renameReturnFocusRef = useRef<HTMLElement | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<ControlDashboardSummary | null>(null);
+  const deleteReturnFocusRef = useRef<HTMLElement | null>(null);
 
   const dateFormatter = useMemo(
     () =>
@@ -82,16 +84,30 @@ export default function ControlDashboardsListPage() {
     }
   };
 
-  const handleDelete = async (id: number, name: string) => {
+  const openDelete = (dashboard: ControlDashboardSummary, trigger: HTMLButtonElement | null) => {
     if (dashboards.length <= 1) {
       showToast(t('delete.keepOne'), 'error');
       return;
     }
-    if (!window.confirm(t('delete.confirm', { name }))) return;
+    deleteReturnFocusRef.current = trigger;
+    setDeleteTarget(dashboard);
+  };
+
+  const closeDelete = () => {
+    if (deletingId != null) return;
+    setDeleteTarget(null);
+    const target = deleteReturnFocusRef.current;
+    window.requestAnimationFrame(() => target?.focus());
+  };
+
+  const handleDeleteConfirm = async () => {
+    if (!deleteTarget) return;
+    const id = deleteTarget.id;
     setDeletingId(id);
     try {
       await api.deleteControlDashboard(id);
       setDashboards((prev) => prev.filter((d) => d.id !== id));
+      setDeleteTarget(null);
     } catch (err) {
       showError(err);
     } finally {
@@ -293,7 +309,7 @@ export default function ControlDashboardsListPage() {
                               duplicating={isDuplicating}
                               onDuplicate={(item) => void handleDuplicate(item)}
                               onRename={openRename}
-                              onDelete={(item) => void handleDelete(item.id, item.name)}
+                              onDelete={openDelete}
                             />
                           </div>
                         </article>
@@ -316,6 +332,15 @@ export default function ControlDashboardsListPage() {
           onSubmit={(event) => void handleRenameSubmit(event)}
         />
       ) : null}
+
+      {deleteTarget ? (
+        <DeletePanelDialog
+          name={deleteTarget.name}
+          deleting={deletingId === deleteTarget.id}
+          onCancel={closeDelete}
+          onConfirm={() => void handleDeleteConfirm()}
+        />
+      ) : null}
     </>
   );
 }
@@ -327,7 +352,7 @@ interface PanelCardMenuProps {
   duplicating: boolean;
   onDuplicate: (dashboard: ControlDashboardSummary) => void;
   onRename: (dashboard: ControlDashboardSummary, trigger: HTMLButtonElement | null) => void;
-  onDelete: (dashboard: ControlDashboardSummary) => void;
+  onDelete: (dashboard: ControlDashboardSummary, trigger: HTMLButtonElement | null) => void;
 }
 
 function PanelCardMenu({
@@ -447,7 +472,7 @@ function PanelCardMenu({
             title={isLastPanel ? t('delete.keepOne') : undefined}
             onClick={() => {
               setOpen(false);
-              onDelete(dashboard);
+              onDelete(dashboard, triggerRef.current);
             }}
             className={MENU_ITEM_DANGER_CLASS}
           >
@@ -579,6 +604,114 @@ function RenamePanelDialog({
             </button>
           </div>
         </form>
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
+interface DeletePanelDialogProps {
+  name: string;
+  deleting: boolean;
+  onCancel: () => void;
+  onConfirm: () => void;
+}
+
+const DELETE_DIALOG_FOCUSABLE =
+  'button:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+function DeletePanelDialog({
+  name,
+  deleting,
+  onCancel,
+  onConfirm,
+}: DeletePanelDialogProps) {
+  const { t } = useTranslation('panels');
+  const titleId = useId();
+  const descriptionId = useId();
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  const cancelRef = useRef<HTMLButtonElement | null>(null);
+
+  useEffect(() => {
+    cancelRef.current?.focus();
+  }, []);
+
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        if (!deleting) onCancel();
+        return;
+      }
+      if (event.key !== 'Tab') return;
+
+      const dialog = dialogRef.current;
+      if (!dialog) return;
+      const focusable = Array.from(
+        dialog.querySelectorAll<HTMLElement>(DELETE_DIALOG_FOCUSABLE),
+      );
+      if (focusable.length === 0) return;
+      const first = focusable[0]!;
+      const last = focusable[focusable.length - 1]!;
+      const active = document.activeElement;
+
+      if (event.shiftKey && active === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && active === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, [deleting, onCancel]);
+
+  return createPortal(
+    <div className="fixed inset-0 z-[80] flex items-center justify-center p-4">
+      <button
+        type="button"
+        aria-hidden="true"
+        tabIndex={-1}
+        disabled={deleting}
+        onClick={onCancel}
+        className="absolute inset-0 cursor-default bg-black/70"
+      />
+      <div
+        ref={dialogRef}
+        role="alertdialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        aria-describedby={descriptionId}
+        className="relative w-full max-w-md rounded-xl border border-surface/70 bg-bg-soft p-5 shadow-2xl"
+      >
+        <h2 id={titleId} className="text-lg font-semibold tracking-tight text-text">
+          {t('delete.title')}
+        </h2>
+        <p id={descriptionId} className="mt-1 text-sm leading-6 text-text-muted">
+          {t('delete.description', { name })}
+        </p>
+
+        <div className="mt-5 flex justify-end gap-2">
+          <button
+            ref={cancelRef}
+            type="button"
+            onClick={onCancel}
+            disabled={deleting}
+            className={buttonClassName({ variant: 'secondary', size: 'sm' })}
+          >
+            {t('delete.cancel')}
+          </button>
+          <button
+            type="button"
+            onClick={onConfirm}
+            disabled={deleting}
+            className={buttonClassName({ variant: 'dangerSolid', size: 'sm' })}
+          >
+            {deleting ? t('delete.deleting') : t('delete.confirm')}
+          </button>
+        </div>
       </div>
     </div>,
     document.body,

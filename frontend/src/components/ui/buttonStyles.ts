@@ -1,4 +1,4 @@
-export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger';
+export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'dangerSolid';
 export type ButtonSize = 'sm' | 'md';
 
 interface ButtonStyleOptions {
@@ -21,6 +21,7 @@ const VARIANT_CLASS: Record<ButtonVariant, string> = {
     'border border-surface/70 bg-bg-soft text-text hover:border-accent/50 hover:bg-surface-soft/50',
   ghost: 'text-text-muted hover:bg-surface-soft/60 hover:text-text',
   danger: 'text-red-300 hover:bg-red-500/10 hover:text-red-200',
+  dangerSolid: 'bg-red-600 text-white shadow-sm shadow-red-950/30 hover:bg-red-500',
 };
 
 export function buttonClassName({
