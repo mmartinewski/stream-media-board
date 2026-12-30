@@ -9,6 +9,7 @@ import {
 } from './languages';
 import checklists from './locales/en/checklists';
 import common from './locales/en/common';
+import cueSound from './locales/en/cueSound';
 import macros from './locales/en/macros';
 import nav from './locales/en/nav';
 import panels from './locales/en/panels';
@@ -24,6 +25,7 @@ export const namespaces = [
   'checklists',
   'macros',
   'streamerbotEvents',
+  'cueSound',
 ] as const;
 
 export const resources = {
@@ -35,6 +37,7 @@ export const resources = {
     checklists,
     macros,
     streamerbotEvents,
+    cueSound,
   },
 } as const;
 

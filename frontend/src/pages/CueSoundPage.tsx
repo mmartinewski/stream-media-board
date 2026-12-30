@@ -1,11 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { useTopCenterToast } from '../components/TopCenterToast';
+import PageHeader from '../components/ui/PageHeader';
+import { buttonClassName } from '../components/ui/buttonStyles';
+import { PAGE_CONTENT_CLASS } from '../components/ui/pageLayout';
 import { api, type CueSettingsResponse } from '../lib/api';
 import { playCueSound } from '../lib/cueSound';
 
 const MAX_CUE_SOUND_BYTES = 5 * 1024 * 1024;
 
 export default function CueSoundPage() {
+  const { t } = useTranslation('cueSound');
   const { showToast, toastPortal } = useTopCenterToast();
   const [config, setConfig] = useState<CueSettingsResponse | null>(null);
   const [volume, setVolume] = useState(70);
@@ -71,16 +76,16 @@ export default function CueSoundPage() {
   const copyObsUrl = async () => {
     try {
       await navigator.clipboard.writeText(obsUrl);
-      showToast('URL copied to the clipboard.', 'success');
+      showToast(t('obs.copied'), 'success');
     } catch {
-      showToast('Could not copy the URL to the clipboard.', 'error');
+      showToast(t('obs.copyError'), 'error');
     }
   };
 
   const onSoundFileChange = async (file: File | null) => {
     if (!file) return;
     if (file.size > MAX_CUE_SOUND_BYTES) {
-      showToast('Sound file is too large (max 5 MB).', 'error');
+      showToast(t('sound.tooLarge'), 'error');
       if (fileInputRef.current) fileInputRef.current.value = '';
       return;
     }
@@ -89,7 +94,10 @@ export default function CueSoundPage() {
       const next = await api.uploadCueSound(file);
       setConfig(next);
       setVolume(next.volume);
-      showToast(`Custom sound imported: ${next.custom_sound?.original_name ?? file.name}.`, 'success');
+      showToast(
+        t('sound.imported', { name: next.custom_sound?.original_name ?? file.name }),
+        'success',
+      );
     } catch (e) {
       showToast(e instanceof Error ? e.message : String(e), 'error');
     } finally {
@@ -104,7 +112,7 @@ export default function CueSoundPage() {
       const next = await api.deleteCueSound();
       setConfig(next);
       setVolume(next.volume);
-      showToast('Using the default ding again.', 'success');
+      showToast(t('sound.usingDefault'), 'success');
     } catch (e) {
       showToast(e instanceof Error ? e.message : String(e), 'error');
     } finally {
@@ -124,8 +132,8 @@ export default function CueSoundPage() {
       setConnectedCue(res.connected_cue_clients);
       showToast(
         res.connected_cue_clients > 0
-          ? `Test ding sent to ${res.connected_cue_clients} OBS cue source(s).`
-          : 'No OBS cue source is connected yet. Add the Browser Source in OBS using the URL above.',
+          ? t('obs.testSent', { count: res.connected_cue_clients })
+          : t('obs.testNoSource'),
         res.connected_cue_clients > 0 ? 'success' : 'error',
       );
     } catch (e) {
@@ -135,174 +143,199 @@ export default function CueSoundPage() {
     }
   };
 
-  if (loading) {
-    return <p className="text-text-muted">Loading cue sound settings...</p>;
-  }
+  const connected = (connectedCue ?? 0) > 0;
 
   return (
-    <section className="space-y-6">
-      <header>
-        <h2 className="text-xl font-semibold">Cue sound</h2>
-        <p className="text-sm text-text-muted">
-          Plays a notification sound when a video, image, or GIF is triggered. Audio clips do
-          not trigger it. Use a separate Browser Source in OBS with monitoring only so the
-          audience does not hear it.
-        </p>
-      </header>
-
+    <>
       {toastPortal}
+      <div className="pb-10">
+        <PageHeader title={t('title')} description={t('description')} />
 
-      <div className="rounded-md border border-surface bg-surface-soft p-4">
-        <h3 className="text-sm font-medium">1. Browser Source no OBS</h3>
-        <p className="mt-1 text-xs text-text-muted">
-          No OBS: Sources → + → Browser. Use this URL (1×1 size is enough because the page is
-          invisible):
-        </p>
-        <div className="mt-3 flex flex-wrap items-center gap-2">
-          <code className="min-w-0 flex-1 break-all rounded-md border border-surface bg-bg px-2 py-1.5 text-sm text-text">
-            {obsUrl}
-          </code>
-          <button
-            type="button"
-            onClick={() => void copyObsUrl()}
-            className="shrink-0 rounded-md border border-surface bg-bg px-3 py-1.5 text-sm font-medium hover:border-accent"
-          >
-            Copy
-          </button>
-        </div>
-        <div className="mt-3 space-y-1.5 rounded-md border border-sky-500/40 bg-sky-500/10 p-3 text-xs text-text-muted">
-          <p>
-            <span className="font-medium text-text">Para só quem está no PC ouvir:</span> no
-            Browser Source, ative <span className="font-medium text-text">Control audio via OBS</span>.
-            Depois abra <span className="font-medium text-text">Advanced Audio Properties</span> e
-            deixe o source com{' '}
-            <span className="font-medium text-text">Audio Monitoring = Monitor Only (mute output)</span>{' '}
-            e sem nenhuma track de saída marcada.
-          </p>
-          <p>
-            Em OBS → Settings → Audio → Advanced, escolha o dispositivo de monitoramento (seu
-            fone). Assim o ding toca para você, mas não vai para a live nem para a gravação.
-          </p>
-          <p>
-            A página é invisível e reconecta sozinha se o OBS recarregar o source.
-          </p>
-        </div>
-        <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-text-muted">
-          <span
-            className={
-              'inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 font-medium ' +
-              ((connectedCue ?? 0) > 0
-                ? 'bg-emerald-500/20 text-emerald-200'
-                : 'bg-amber-500/15 text-amber-200')
-            }
-          >
-            <span
-              className={
-                'h-1.5 w-1.5 rounded-full ' +
-                ((connectedCue ?? 0) > 0 ? 'bg-emerald-300' : 'bg-amber-300')
-              }
-            />
-            {connectedCue === null
-              ? 'Checking OBS connection...'
-              : `${connectedCue} OBS cue source${connectedCue === 1 ? '' : 's'} connected`}
-          </span>
-          <button
-            type="button"
-            disabled={testing}
-            onClick={() => void testInObs()}
-            className="rounded-md border border-surface bg-bg px-3 py-1.5 text-sm font-medium text-text hover:border-accent disabled:cursor-not-allowed disabled:opacity-40"
-          >
-            {testing ? 'Sending...' : 'Send test ding to OBS'}
-          </button>
+        <div className={PAGE_CONTENT_CLASS + ' space-y-4'}>
+          {loading ? (
+            <CueSkeleton label={t('loading')} />
+          ) : (
+            <>
+              <section className="rounded-xl border border-surface/60 bg-bg-soft/60 p-4 sm:p-5">
+                <h2 className="text-base font-semibold tracking-tight text-text">
+                  {t('obs.title')}
+                </h2>
+                <p className="mt-1 max-w-3xl text-sm leading-6 text-text-muted">
+                  {t('obs.description')}
+                </p>
+
+                <div className="mt-4">
+                  <p className="text-xs font-medium text-text-muted">{t('obs.urlLabel')}</p>
+                  <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                    <code className="min-w-0 flex-1 break-all rounded-lg border border-surface/60 bg-bg px-3 py-2 text-sm text-text">
+                      {obsUrl}
+                    </code>
+                    <button
+                      type="button"
+                      onClick={() => void copyObsUrl()}
+                      className={buttonClassName({ variant: 'secondary', size: 'sm' })}
+                    >
+                      {t('obs.copy')}
+                    </button>
+                  </div>
+                </div>
+
+                <div className="mt-4 space-y-2 rounded-lg border border-sky-500/30 bg-sky-500/[0.06] p-3.5 text-xs leading-5 text-text-muted">
+                  <p>
+                    <span className="font-medium text-sky-100">{t('obs.monitoringTitle')}</span>{' '}
+                    {t('obs.monitoringControlAudio')}
+                  </p>
+                  <p>{t('obs.monitoringProperties')}</p>
+                  <p>{t('obs.monitoringDevice')}</p>
+                  <p>{t('obs.monitoringReconnect')}</p>
+                </div>
+
+                <div className="mt-4 flex flex-wrap items-center gap-2.5">
+                  <span
+                    className={
+                      'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium ' +
+                      (connected
+                        ? 'border-emerald-400/30 bg-emerald-500/10 text-emerald-300'
+                        : 'border-amber-400/30 bg-amber-500/10 text-amber-200')
+                    }
+                  >
+                    <span
+                      aria-hidden="true"
+                      className={
+                        'h-1.5 w-1.5 rounded-full ' +
+                        (connected
+                          ? 'bg-emerald-400'
+                          : connectedCue == null
+                            ? 'animate-pulse bg-amber-300'
+                            : 'bg-amber-400')
+                      }
+                    />
+                    {connectedCue == null
+                      ? t('obs.statusChecking')
+                      : connected
+                        ? t('obs.statusConnected', { count: connectedCue })
+                        : t('obs.statusDisconnected')}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={testing}
+                    onClick={() => void testInObs()}
+                    className={buttonClassName({ variant: 'secondary', size: 'sm' })}
+                  >
+                    {testing ? t('obs.testing') : t('obs.testObs')}
+                  </button>
+                </div>
+              </section>
+
+              <section className="rounded-xl border border-surface/60 bg-bg-soft/60 p-4 sm:p-5">
+                <h2 className="text-base font-semibold tracking-tight text-text">
+                  {t('sound.title')}
+                </h2>
+
+                <div className="mt-4 rounded-lg border border-surface/60 bg-bg/60 p-3.5">
+                  <p className="text-sm">
+                    <span className="text-text-muted">{t('sound.current')}:</span>{' '}
+                    <span className="font-medium text-text">
+                      {config?.custom_sound
+                        ? t('sound.custom', { name: config.custom_sound.original_name })
+                        : t('sound.defaultName')}
+                    </span>
+                  </p>
+
+                  <div className="mt-3 flex flex-wrap items-center gap-2.5">
+                    <label htmlFor="cue-sound-file" className="sr-only">
+                      {t('sound.fileLabel')}
+                    </label>
+                    <input
+                      ref={fileInputRef}
+                      id="cue-sound-file"
+                      type="file"
+                      accept="audio/*,.mp3,.wav,.ogg,.m4a,.aac,.opus,.webm"
+                      disabled={uploading}
+                      onChange={(e) => void onSoundFileChange(e.target.files?.[0] ?? null)}
+                      className="block min-w-[200px] flex-1 text-sm text-text-muted file:mr-3 file:rounded-md file:border-0 file:bg-accent-strong file:px-3 file:py-1.5 file:text-sm file:font-medium file:text-white disabled:opacity-50"
+                    />
+                    {config?.custom_sound ? (
+                      <button
+                        type="button"
+                        disabled={deleting || uploading}
+                        onClick={() => void removeCustomSound()}
+                        className={buttonClassName({ variant: 'secondary', size: 'sm' })}
+                      >
+                        {deleting ? t('sound.removing') : t('sound.useDefault')}
+                      </button>
+                    ) : null}
+                  </div>
+                  <p className="mt-2 text-xs leading-5 text-text-muted">
+                    {uploading ? t('sound.importing') : t('sound.hint')}
+                  </p>
+                </div>
+
+                <div className="mt-5">
+                  <label htmlFor="cue-volume" className="block text-sm font-medium">
+                    {t('sound.volumeLabel', { volume: String(volume) })}
+                  </label>
+                  <div className="mt-2 flex items-center gap-3">
+                    <input
+                      id="cue-volume"
+                      type="range"
+                      min={0}
+                      max={100}
+                      value={volume}
+                      onChange={(e) => setVolume(Number(e.target.value))}
+                      className="w-full accent-accent"
+                    />
+                    <input
+                      type="number"
+                      min={0}
+                      max={100}
+                      value={volume}
+                      onChange={(e) => {
+                        const next = Number(e.target.value);
+                        if (!Number.isFinite(next)) return;
+                        setVolume(Math.max(0, Math.min(100, Math.round(next))));
+                      }}
+                      aria-label={t('sound.volumeNumberLabel')}
+                      className="h-9 w-20 rounded-lg border border-surface/70 bg-bg px-2.5 text-sm text-text outline-none transition-colors focus:border-accent focus:ring-2 focus:ring-accent/20"
+                    />
+                  </div>
+                  <p className="mt-2 text-xs leading-5 text-text-muted">{t('sound.volumeHint')}</p>
+                </div>
+
+                <div className="mt-5 flex flex-wrap items-center gap-3 border-t border-surface/40 pt-4">
+                  <button
+                    type="button"
+                    disabled={!config}
+                    onClick={() => void testHere()}
+                    className={buttonClassName({ variant: 'primary', size: 'sm' })}
+                  >
+                    {t('sound.testHere')}
+                  </button>
+                  <span className="text-xs leading-5 text-text-muted">{t('sound.testHint')}</span>
+                </div>
+              </section>
+            </>
+          )}
         </div>
       </div>
+    </>
+  );
+}
 
-      <div className="rounded-md border border-surface bg-surface-soft p-4">
-        <h3 className="text-sm font-medium">2. Som e volume</h3>
-        <div className="mt-3 rounded-md border border-surface bg-bg/60 p-3">
-          <p className="text-sm">
-            Som atual:{' '}
-            <span className="font-medium text-text">
-              {config?.custom_sound
-                ? `Custom — ${config.custom_sound.original_name}`
-                : 'Default ding (built-in)'}
-            </span>
-          </p>
-          <div className="mt-3 flex flex-wrap items-center gap-3">
-            <input
-              ref={fileInputRef}
-              id="cue-sound-file"
-              type="file"
-              accept="audio/*,.mp3,.wav,.ogg,.m4a,.aac,.opus,.webm"
-              disabled={uploading}
-              onChange={(e) => void onSoundFileChange(e.target.files?.[0] ?? null)}
-              className="block min-w-[200px] flex-1 text-sm text-text-muted file:mr-3 file:rounded-md file:border-0 file:bg-accent file:px-3 file:py-1.5 file:text-sm file:font-medium file:text-white disabled:opacity-50"
-            />
-            {config?.custom_sound ? (
-              <button
-                type="button"
-                disabled={deleting || uploading}
-                onClick={() => void removeCustomSound()}
-                className="rounded-md border border-surface bg-bg px-3 py-1.5 text-sm font-medium hover:border-accent disabled:cursor-not-allowed disabled:opacity-40"
-              >
-                {deleting ? 'Removing...' : 'Use default ding'}
-              </button>
-            ) : null}
+function CueSkeleton({ label }: { label: string }) {
+  return (
+    <div role="status" aria-live="polite">
+      <span className="sr-only">{label}</span>
+      <div className="space-y-4" aria-hidden="true">
+        {[0, 1].map((item) => (
+          <div key={item} className="rounded-xl border border-surface/40 bg-bg-soft/40 p-5">
+            <div className="h-4 w-44 animate-pulse rounded bg-surface/40" />
+            <div className="mt-3 h-3 w-3/4 animate-pulse rounded bg-surface/30" />
+            <div className="mt-4 h-10 w-full animate-pulse rounded-lg bg-surface/25" />
+            <div className="mt-3 h-16 w-full animate-pulse rounded-lg bg-surface/20" />
           </div>
-          <p className="mt-1.5 text-xs text-text-muted">
-            {uploading
-              ? 'Importing sound...'
-              : 'MP3, WAV, OGG, M4A, AAC, OPUS or WebM — up to 5 MB. The default ding is built into the app.'}
-          </p>
-        </div>
-
-        <div className="mt-4">
-          <label htmlFor="cue-volume" className="block text-sm font-medium">
-            Cue volume: {volume}%
-          </label>
-          <div className="mt-1 flex items-center gap-3">
-            <input
-              id="cue-volume"
-              type="range"
-              min={0}
-              max={100}
-              value={volume}
-              onChange={(e) => setVolume(Number(e.target.value))}
-              className="w-full accent-accent"
-            />
-            <input
-              type="number"
-              min={0}
-              max={100}
-              value={volume}
-              onChange={(e) => {
-                const next = Number(e.target.value);
-                if (!Number.isFinite(next)) return;
-                setVolume(Math.max(0, Math.min(100, Math.round(next))));
-              }}
-              aria-label="Cue volume number"
-              className="w-20 rounded-md border border-surface bg-bg px-2 py-1 text-sm outline-none focus:border-accent"
-            />
-          </div>
-          <p className="mt-1 text-xs text-text-muted">
-            0 mutes the ding. The volume is applied live in the OBS cue page.
-          </p>
-        </div>
-
-        <div className="mt-4 flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            disabled={!config}
-            onClick={() => void testHere()}
-            className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40"
-          >
-            Test sound here
-          </button>
-          <span className="text-xs text-text-muted">
-            Plays the sound in this browser tab only (useful to preview the sound/volume).
-          </span>
-        </div>
+        ))}
       </div>
-    </section>
+    </div>
   );
 }
