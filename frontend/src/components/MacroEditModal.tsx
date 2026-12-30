@@ -1,11 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { useTranslation } from 'react-i18next';
 import { api, type MacroDto } from '../lib/api';
+import ConfirmDialog from './ui/ConfirmDialog';
 import ImageThumbnailEditor, {
   parseServerCrop,
   type CropRect,
 } from './ImageThumbnailEditor';
+import { buttonClassName } from './ui/buttonStyles';
 import { cropToJson } from '../lib/imageCrop';
+
+const MODAL_FOCUSABLE =
+  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 interface Props {
   mode: 'create' | 'edit';
@@ -24,7 +30,9 @@ export default function MacroEditModal({
   onSaved,
   onDeleted,
 }: Props) {
+  const { t } = useTranslation('macros');
   const [loading, setLoading] = useState(mode === 'edit');
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [name, setName] = useState(initial?.name ?? '');
   const [eventMessage, setEventMessage] = useState(initial?.event_message ?? '');
   const [saving, setSaving] = useState(false);
@@ -41,6 +49,7 @@ export default function MacroEditModal({
   const [initialCropJson, setInitialCropJson] = useState<string | null>(null);
 
   const nameRef = useRef<HTMLInputElement>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
   const saveRef = useRef<() => void>(() => {});
 
   useEffect(() => {
@@ -111,15 +120,15 @@ export default function MacroEditModal({
     const trimmedName = name.trim();
     const trimmedEvent = eventMessage.trim();
     if (!trimmedName) {
-      setError('Nome é obrigatório.');
+      setError(t('modal.errors.nameRequired'));
       return;
     }
     if (!trimmedEvent) {
-      setError('Event é obrigatório.');
+      setError(t('modal.errors.eventRequired'));
       return;
     }
     if (previewSrc && !crop) {
-      setError('Aguarde a imagem carregar antes de salvar.');
+      setError(t('modal.errors.waitImage'));
       return;
     }
 
@@ -167,12 +176,12 @@ export default function MacroEditModal({
     previewSrc,
     removeThumbnail,
     saving,
+    t,
     thumbFile,
   ]);
 
   const remove = useCallback(async () => {
     if (mode !== 'edit' || macroId == null || saving || deleting) return;
-    if (!window.confirm('Excluir esta macro?')) return;
     setDeleting(true);
     setError(null);
     try {
@@ -181,23 +190,48 @@ export default function MacroEditModal({
       onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
+      setConfirmDeleteOpen(false);
     } finally {
       setDeleting(false);
     }
   }, [deleting, macroId, mode, onClose, onDeleted, saving]);
 
   saveRef.current = () => void save();
+  const busy = saving || deleting;
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose();
+      if (confirmDeleteOpen) return;
+      if (event.key === 'Escape') {
+        if (!busy) onClose();
+        return;
+      }
       if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
         saveRef.current();
+        return;
+      }
+      if (event.key !== 'Tab') return;
+
+      const dialog = dialogRef.current;
+      if (!dialog) return;
+      const focusable = Array.from(
+        dialog.querySelectorAll<HTMLElement>(MODAL_FOCUSABLE),
+      );
+      if (focusable.length === 0) return;
+      const first = focusable[0]!;
+      const last = focusable[focusable.length - 1]!;
+      const active = document.activeElement;
+      if (event.shiftKey && active === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && active === last) {
+        event.preventDefault();
+        first.focus();
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  }, [busy, confirmDeleteOpen, onClose]);
 
   useEffect(() => {
     if (!loading) {
@@ -206,115 +240,139 @@ export default function MacroEditModal({
     }
   }, [loading]);
 
-  const busy = saving || deleting;
-
-  return createPortal(
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="edit-macro-title"
-      className="fixed inset-0 z-[70] flex items-center justify-center bg-black/70 p-3 sm:p-4"
-    >
-      <div className="flex max-h-[min(100dvh-1.5rem,40rem)] w-full max-w-3xl flex-col overflow-hidden rounded-lg border border-surface bg-bg shadow-2xl">
-        <div className="shrink-0 border-b border-surface/50 px-4 py-3 sm:px-5">
-          <h2 id="edit-macro-title" className="text-base font-semibold sm:text-lg">
-            {mode === 'create' ? 'Nova macro' : 'Editar macro'}
-          </h2>
-        </div>
-
-        <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3 sm:px-5">
-          {loading ? (
-            <p className="text-sm text-text-muted">Carregando…</p>
-          ) : (
-            <div className="grid gap-3 md:grid-cols-2 md:gap-4">
-              <div className="space-y-3">
-                <div>
-                  <label htmlFor="edit-macro-name" className="block text-sm font-medium">
-                    Nome
-                  </label>
-                  <input
-                    ref={nameRef}
-                    id="edit-macro-name"
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    disabled={busy}
-                    className="mt-1 w-full rounded-md border border-surface bg-bg-soft px-3 py-2 text-sm outline-none focus:border-accent disabled:opacity-50"
-                  />
-                </div>
-
-                <div>
-                  <label htmlFor="edit-macro-event" className="block text-sm font-medium">
-                    Event
-                  </label>
-                  <input
-                    id="edit-macro-event"
-                    value={eventMessage}
-                    onChange={(e) => setEventMessage(e.target.value)}
-                    disabled={busy}
-                    spellCheck={false}
-                    className="mt-1 w-full rounded-md border border-surface bg-bg-soft px-3 py-2 font-mono text-sm outline-none focus:border-accent disabled:opacity-50"
-                    placeholder="ja-vai-comecar"
-                  />
-                </div>
-              </div>
-
-              <ImageThumbnailEditor
-                previewSrc={previewSrc}
-                crop={crop}
-                onPreviewSrcChange={setPreviewSrc}
-                onCropChange={setCrop}
-                onFileChange={handleFileChange}
-                pendingServerCrop={pendingServerCrop}
-                onPendingServerCropChange={setPendingServerCrop}
-                inputId="edit-macro-thumb"
-                label="Thumbnail"
-                showRemove={Boolean(previewSrc)}
-                onRemove={handleRemoveImage}
-                error={thumbError}
-                onError={setThumbError}
-                compact
-              />
+  return (
+    <>
+      {createPortal(
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="edit-macro-title"
+          className="fixed inset-0 z-[70] flex items-center justify-center bg-black/70 p-3 sm:p-4"
+        >
+          <div
+            ref={dialogRef}
+            className="flex max-h-[min(100dvh-1.5rem,40rem)] w-full max-w-3xl flex-col overflow-hidden rounded-xl border border-surface/70 bg-bg-soft shadow-2xl"
+          >
+            <div className="shrink-0 border-b border-surface/50 px-4 py-3.5 sm:px-5">
+              <h2 id="edit-macro-title" className="text-lg font-semibold tracking-tight text-text">
+                {mode === 'create' ? t('modal.createTitle') : t('modal.editTitle')}
+              </h2>
             </div>
-          )}
 
-          {error ? <p className="mt-2 text-sm text-red-200">{error}</p> : null}
-        </div>
+            <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-5">
+              {loading ? (
+                <p className="text-sm text-text-muted">{t('modal.loading')}</p>
+              ) : (
+                <div className="grid gap-4 md:grid-cols-2">
+                  <div className="space-y-3">
+                    <div>
+                      <label htmlFor="edit-macro-name" className="block text-sm font-medium">
+                        {t('modal.nameLabel')}
+                      </label>
+                      <input
+                        ref={nameRef}
+                        id="edit-macro-name"
+                        value={name}
+                        onChange={(e) => setName(e.target.value)}
+                        disabled={busy}
+                        className="mt-1 w-full rounded-lg border border-surface/70 bg-bg px-3 py-2 text-sm text-text outline-none transition-colors focus:border-accent focus:ring-2 focus:ring-accent/20 disabled:opacity-50"
+                      />
+                    </div>
 
-        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-surface/50 px-4 py-3 sm:px-5">
-          {mode === 'edit' ? (
-            <button
-              type="button"
-              onClick={() => void remove()}
-              disabled={busy || loading}
-              className="rounded-md border border-red-500/40 px-3 py-1.5 text-sm text-red-300 hover:border-red-400 disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              {deleting ? 'Excluindo…' : 'Excluir'}
-            </button>
-          ) : (
-            <span />
-          )}
-          <div className="flex gap-2">
-            <button
-              type="button"
-              onClick={onClose}
-              disabled={busy}
-              className="rounded-md border border-surface px-3 py-1.5 text-sm hover:border-accent disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              Cancelar
-            </button>
-            <button
-              type="button"
-              onClick={() => void save()}
-              title="Salvar (Ctrl+Enter)"
-              disabled={busy || loading}
-              className="rounded-md bg-accent px-3 py-1.5 text-sm font-medium text-bg hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              {saving ? 'Salvando…' : 'Salvar'}
-            </button>
+                    <div>
+                      <label htmlFor="edit-macro-event" className="block text-sm font-medium">
+                        {t('modal.eventLabel')}
+                      </label>
+                      <input
+                        id="edit-macro-event"
+                        value={eventMessage}
+                        onChange={(e) => setEventMessage(e.target.value)}
+                        disabled={busy}
+                        spellCheck={false}
+                        className="mt-1 w-full rounded-lg border border-surface/70 bg-bg px-3 py-2 font-mono text-sm text-text outline-none transition-colors focus:border-accent focus:ring-2 focus:ring-accent/20 disabled:opacity-50"
+                        placeholder={t('modal.eventPlaceholder')}
+                      />
+                    </div>
+                  </div>
+
+                  <ImageThumbnailEditor
+                    previewSrc={previewSrc}
+                    crop={crop}
+                    onPreviewSrcChange={setPreviewSrc}
+                    onCropChange={setCrop}
+                    onFileChange={handleFileChange}
+                    pendingServerCrop={pendingServerCrop}
+                    onPendingServerCropChange={setPendingServerCrop}
+                    inputId="edit-macro-thumb"
+                    label={t('modal.thumbnailLabel')}
+                    showRemove={Boolean(previewSrc)}
+                    onRemove={handleRemoveImage}
+                    error={thumbError}
+                    onError={setThumbError}
+                    compact
+                  />
+                </div>
+              )}
+
+              {error ? (
+                <p role="alert" className="mt-3 text-sm text-red-300">
+                  {error}
+                </p>
+              ) : null}
+            </div>
+
+            <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-surface/50 px-4 py-3 sm:px-5">
+              {mode === 'edit' ? (
+                <button
+                  type="button"
+                  onClick={() => setConfirmDeleteOpen(true)}
+                  disabled={busy || loading}
+                  className={buttonClassName({ variant: 'danger', size: 'sm' })}
+                >
+                  {deleting ? t('modal.deleting') : t('modal.delete')}
+                </button>
+              ) : (
+                <span />
+              )}
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={onClose}
+                  disabled={busy}
+                  className={buttonClassName({ variant: 'secondary', size: 'sm' })}
+                >
+                  {t('modal.cancel')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void save()}
+                  title={t('modal.saveHint')}
+                  disabled={busy || loading}
+                  className={buttonClassName({ variant: 'primary', size: 'sm' })}
+                >
+                  {saving ? t('modal.saving') : t('modal.save')}
+                </button>
+              </div>
+            </div>
           </div>
-        </div>
-      </div>
-    </div>,
-    document.body,
+        </div>,
+        document.body,
+      )}
+
+      {confirmDeleteOpen ? (
+        <ConfirmDialog
+          title={t('delete.title')}
+          description={t('delete.description', { name: initial?.name ?? name })}
+          confirmLabel={t('delete.confirm')}
+          cancelLabel={t('delete.cancel')}
+          busyLabel={t('delete.deleting')}
+          busy={deleting}
+          onCancel={() => {
+            if (!deleting) setConfirmDeleteOpen(false);
+          }}
+          onConfirm={() => void remove()}
+        />
+      ) : null}
+    </>
   );
 }

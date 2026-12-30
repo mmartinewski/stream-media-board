@@ -9,12 +9,13 @@ import {
 } from './languages';
 import checklists from './locales/en/checklists';
 import common from './locales/en/common';
+import macros from './locales/en/macros';
 import nav from './locales/en/nav';
 import panels from './locales/en/panels';
 import shell from './locales/en/shell';
 
 export const defaultNS = 'common' as const;
-export const namespaces = ['common', 'nav', 'shell', 'panels', 'checklists'] as const;
+export const namespaces = ['common', 'nav', 'shell', 'panels', 'checklists', 'macros'] as const;
 
 export const resources = {
   en: {
@@ -23,6 +24,7 @@ export const resources = {
     shell,
     panels,
     checklists,
+    macros,
   },
 } as const;
 

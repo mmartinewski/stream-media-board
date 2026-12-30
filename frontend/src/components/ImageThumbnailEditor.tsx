@@ -156,7 +156,7 @@ export default function ImageThumbnailEditor({
             onClick={onRemove}
             className="rounded-md border border-surface px-2.5 py-1 text-xs hover:border-red-400/60 hover:text-red-200"
           >
-            {compact ? 'Remover' : 'Remove image'}
+            Remove image
           </button>
         ) : null}
       </div>
@@ -165,7 +165,7 @@ export default function ImageThumbnailEditor({
           Select a file or drag an image here. JPEG, PNG, and WebP up to 1 MB.
         </p>
       ) : (
-        <p className="mt-0.5 text-xs text-text-muted">JPEG, PNG ou WebP · até 1 MB · arraste aqui</p>
+        <p className="mt-0.5 text-xs text-text-muted">JPEG, PNG, or WebP · up to 1 MB · drag here</p>
       )}
       <div className={compact ? 'mt-1.5' : 'mt-2'}>
         <input
