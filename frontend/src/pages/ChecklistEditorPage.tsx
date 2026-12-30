@@ -1128,12 +1128,12 @@ export default function ChecklistEditorPage({ mode }: { mode: 'create' | 'edit' 
               </button>
               <button
                 type="button"
-                aria-pressed={previewOpen}
+                aria-pressed={tab === 'content' ? undefined : previewOpen}
                 onClick={() => setPreviewOpen((open) => !open)}
                 className={buttonClassName({
                   variant: 'secondary',
                   size: 'sm',
-                  className: 'hidden xl:inline-flex',
+                  className: tab === 'content' ? 'hidden' : 'hidden xl:inline-flex',
                 })}
               >
                 {previewOpen ? t('header.hidePreview') : t('header.showPreview')}
@@ -1144,7 +1144,7 @@ export default function ChecklistEditorPage({ mode }: { mode: 'create' | 'edit' 
                 className={buttonClassName({
                   variant: 'secondary',
                   size: 'sm',
-                  className: 'xl:hidden',
+                  className: tab === 'content' ? 'inline-flex' : 'xl:hidden',
                 })}
               >
                 {t('header.showPreview')}
@@ -1187,11 +1187,34 @@ export default function ChecklistEditorPage({ mode }: { mode: 'create' | 'edit' 
           <div
             className={
               previewOpen
-                ? 'grid gap-6 xl:grid-cols-[minmax(0,1fr)_360px]'
+                ? 'grid gap-6 xl:grid-cols-[minmax(0,1fr)_380px]'
                 : 'grid gap-6'
             }
           >
-            <div className="min-w-0 space-y-4">
+            {previewOpen ? (
+              <aside className="hidden xl:block">
+                <div className="sticky top-20">
+                  <ChecklistPreviewCard
+                    previewList={previewList}
+                    previewPhase={previewPhase}
+                    previewEnterReady={previewEnterReady}
+                    onTogglePreview={togglePreviewVisibility}
+                    onPreviewTransitionEnd={handlePreviewTransitionEnd}
+                    groupThumbCacheBust={groupThumbCacheBust}
+                    itemThumbCacheBust={itemThumbCacheBust}
+                    onCollapse={() => setPreviewOpen(false)}
+                    collapseLabel={t('preview.collapse')}
+                  />
+                </div>
+              </aside>
+            ) : null}
+
+            <div
+              className={
+                'min-w-0 space-y-4' +
+                (tab !== 'content' && !previewOpen ? ' max-w-3xl' : '')
+              }
+            >
               {tab === 'content' ? (
                 <>
                   <section className="overflow-hidden rounded-xl border border-surface/60 bg-bg-soft/60">
@@ -1697,8 +1720,8 @@ export default function ChecklistEditorPage({ mode }: { mode: 'create' | 'edit' 
                       description={t('sections.background.description')}
                     />
                     <div className="p-4 md:p-5">
-              <div className="grid gap-4 md:grid-cols-2">
-                <fieldset className="block text-sm md:col-span-2">
+              <div className="grid gap-4">
+                <fieldset className="block text-sm">
                   <legend className="mb-2 font-medium text-text">Background</legend>
                   <div className="flex flex-wrap gap-2">
                     {(
@@ -1742,7 +1765,7 @@ export default function ChecklistEditorPage({ mode }: { mode: 'create' | 'edit' 
                     />
                   </div>
                 ) : (
-                  <div className="block text-sm md:col-span-2">
+                  <div className="block text-sm">
                     <span className="mb-1 block font-medium text-text">Background image</span>
                     <p className="mb-3 text-xs text-text-muted">
                       Max 2 MB · uploads when you choose a file (Save is not required).
@@ -1789,7 +1812,7 @@ export default function ChecklistEditorPage({ mode }: { mode: 'create' | 'edit' 
                   </div>
                 )}
 
-                <label className="block text-sm md:col-span-2">
+                <label className="block text-sm">
                   <span className="mb-1 block text-text-muted">
                     Background transparency ({100 - (form.background_opacity_percent ?? 45)}%
                     transparent)
@@ -1870,8 +1893,8 @@ export default function ChecklistEditorPage({ mode }: { mode: 'create' | 'edit' 
                       The heading at the top of the overlay panel.
                     </p>
                   </div>
-                  <div className="grid gap-4 md:grid-cols-2">
-                    <label className="block text-sm md:col-span-2">
+                  <div className="grid gap-4">
+                    <label className="block text-sm">
                       <span className="mb-1 block text-text-muted">
                         Size (
                         {TODO_FONT_SIZE_LABELS[
@@ -1916,7 +1939,7 @@ export default function ChecklistEditorPage({ mode }: { mode: 'create' | 'edit' 
                         <option value="right">Right</option>
                       </select>
                     </label>
-                    <div className="block text-sm md:col-span-2">
+                    <div className="block text-sm">
                       <span className="mb-1 block text-text-muted">Color</span>
                       <ColorField
                         value={form.color_title ?? DEFAULT_LIST.color_title!}
@@ -1936,8 +1959,8 @@ export default function ChecklistEditorPage({ mode }: { mode: 'create' | 'edit' 
                       Group headings, checklist rows, and thumbnails.
                     </p>
                   </div>
-                  <div className="grid gap-4 md:grid-cols-2">
-                    <label className="block text-sm md:col-span-2">
+                  <div className="grid gap-4">
+                    <label className="block text-sm">
                       <span className="mb-1 block text-text-muted">
                         Size ({TODO_FONT_SIZE_LABELS[normalizeTodoFontSize(form.font_size)]})
                       </span>
@@ -1961,7 +1984,7 @@ export default function ChecklistEditorPage({ mode }: { mode: 'create' | 'edit' 
                         ))}
                       </div>
                     </label>
-                    <div className="block text-sm md:col-span-2">
+                    <div className="block text-sm">
                       <span className="mb-1 block text-text-muted">Group color</span>
                       <ColorField
                         value={form.color_group ?? DEFAULT_LIST.color_group!}
@@ -1969,7 +1992,7 @@ export default function ChecklistEditorPage({ mode }: { mode: 'create' | 'edit' 
                         onChange={(color_group) => setForm((f) => ({ ...f, color_group }))}
                       />
                     </div>
-                    <div className="block text-sm md:col-span-2">
+                    <div className="block text-sm">
                       <span className="mb-1 block text-text-muted">Item color</span>
                       <ColorField
                         value={form.color_item ?? DEFAULT_LIST.color_item!}
@@ -1977,7 +2000,7 @@ export default function ChecklistEditorPage({ mode }: { mode: 'create' | 'edit' 
                         onChange={(color_item) => setForm((f) => ({ ...f, color_item }))}
                       />
                     </div>
-                    <label className="block text-sm md:col-span-2">
+                    <label className="block text-sm">
                       <span className="mb-1 block text-text-muted">
                         Alternating row shade (
                         {(form.item_zebra_opacity_percent ?? 24) === 0
@@ -2014,7 +2037,7 @@ export default function ChecklistEditorPage({ mode }: { mode: 'create' | 'edit' 
                       description={t('sections.layout.description')}
                     />
                     <div className="p-4 md:p-5">
-                      <div className="grid grid-cols-1 items-start gap-6 md:grid-cols-2 md:gap-8">
+                      <div className="grid grid-cols-1 items-start gap-6">
                 <AnchorPicker
                   size="lg"
                   stretch
@@ -2373,31 +2396,13 @@ export default function ChecklistEditorPage({ mode }: { mode: 'create' | 'edit' 
                 </>
               ) : null}
             </div>
-
-            {previewOpen ? (
-              <aside className="hidden xl:block">
-                <div className="sticky top-20">
-                  <ChecklistPreviewCard
-                    previewList={previewList}
-                    previewPhase={previewPhase}
-                    previewEnterReady={previewEnterReady}
-                    onTogglePreview={togglePreviewVisibility}
-                    onPreviewTransitionEnd={handlePreviewTransitionEnd}
-                    groupThumbCacheBust={groupThumbCacheBust}
-                    itemThumbCacheBust={itemThumbCacheBust}
-                    onCollapse={() => setPreviewOpen(false)}
-                    collapseLabel={t('preview.collapse')}
-                  />
-                </div>
-              </aside>
-            ) : null}
           </div>
         </div>
       </div>
 
       {previewModalOpen
         ? createPortal(
-            <div className="fixed inset-0 z-[80] flex items-center justify-center p-4 xl:hidden">
+            <div className="fixed inset-0 z-[80] flex items-center justify-center p-4">
               <button
                 type="button"
                 aria-hidden="true"
@@ -2409,7 +2414,7 @@ export default function ChecklistEditorPage({ mode }: { mode: 'create' | 'edit' 
                 role="dialog"
                 aria-modal="true"
                 aria-label={t('preview.title')}
-                className="relative max-h-[92vh] w-full max-w-3xl overflow-y-auto"
+                className="relative max-h-[92vh] w-full max-w-4xl overflow-y-auto"
               >
                 <ChecklistPreviewCard
                   previewList={previewList}

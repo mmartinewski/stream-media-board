@@ -193,7 +193,7 @@ Referência: editor de checklist.
 - Barra de comando sticky com voltar, título, estado (ex.: On air), estado de salvamento, ações de overlays e Salvar. Salvar fica desabilitado quando não há alterações pendentes.
 - Abas principais por intenção, sem abas aninhadas: **Content**, **Appearance** e **Behavior**. Content é a aba padrão.
 - Conteúdo/identidade ficam em Content; aparência visual é agrupada em cartões (Background, Typography & colors, Panel layout, Transitions); timers e regras de exibição ficam em Behavior.
-- Preview em rail lateral sticky em telas largas (`xl+`), recolhido por padrão em Content e aberto em Appearance/Behavior; em telas menores, abre em modal/drawer pelo botão Preview.
+- Preview em destaque na área principal (esquerda/centro), sticky, com as configurações como inspector à direita (380px) em telas largas (`xl+`). Fica recolhido por padrão em Content e aberto em Appearance/Behavior; em Content ou em telas menores, o botão Preview abre o preview em modal amplo (16:9).
 - Trocar de aba volta a rolagem para o topo.
 
 ## Checklist overlay timers
