@@ -70,7 +70,7 @@ Documentos relacionados: [`docs/ui-patterns.md`](ui-patterns.md) (padrões já d
 | 2 | **Alert triggers** | Lista de configuração; avaliar modal de seleção de mídia e ações por gatilho. |
 | 3 | **Twitch presets** | Lista mestre-detalhe + editor; revisar formulário e estados de conexão. |
 | 4 | **Layout areas** | Editor de palco e preview ao vivo; revisar barra de ações e estados. |
-| 5 | **Checklist editor** | Formulário grande com abas; aplicar barra sticky e i18n. |
+| — | **Checklist editor** | Reestruturado (barra sticky, abas Content/Appearance/Behavior, preview em rail); pendente de release. |
 | 6 | **Painel — detalhe/edição** (`ControlPanelPage`) | Aplicar padrões de edição e i18n; corrigir mensagem de painel vazio em edição. |
 | 7 | **Clipes e formulários** | Media Board, categorias, favoritos, editor de clipes; são exceção deliberada ao template de consulta, mas devem usar tokens/componentes compartilhados. |
 

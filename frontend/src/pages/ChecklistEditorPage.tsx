@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate, useParams } from 'react-router-dom';
+import { buttonClassName } from '../components/ui/buttonStyles';
 import ChecklistTrashButton from '../components/ChecklistTrashButton';
 import ChecklistVisibilityToggle from '../components/ChecklistVisibilityToggle';
 import ColorField from '../components/ColorField';
@@ -79,16 +81,8 @@ import {
   type TodoListInput,
 } from '../lib/todoOverlay';
 
-type EditorTab = 'display' | 'itemBehavior' | 'groups';
-type ThemeSection = 'general' | 'background' | 'typography' | 'panel';
+type EditorTab = 'content' | 'appearance' | 'behavior';
 type PreviewPhase = 'visible' | 'hidden' | 'entering' | 'exiting';
-
-const THEME_SECTIONS: { id: ThemeSection; label: string }[] = [
-  { id: 'general', label: 'General' },
-  { id: 'background', label: 'Background' },
-  { id: 'typography', label: 'Typography' },
-  { id: 'panel', label: 'Panel' },
-];
 
 const AUTO_SAVE_DEBOUNCE_MS = 800;
 const PREVIEW_GAMEPLAY_SRC = '/media/gameplay_preview.gif';
@@ -227,13 +221,14 @@ export default function ChecklistEditorPage({ mode }: { mode: 'create' | 'edit' 
   const navigate = useNavigate();
   const listId = mode === 'edit' ? Number(idParam) : null;
   const editorTabs: { id: EditorTab; label: string }[] = [
-    { id: 'display', label: 'Display' },
-    { id: 'itemBehavior', label: t('tabs.itemBehavior') },
-    { id: 'groups', label: 'Columns, groups & items' },
+    { id: 'content', label: t('tabs.content') },
+    { id: 'appearance', label: t('tabs.appearance') },
+    { id: 'behavior', label: t('tabs.behavior') },
   ];
 
-  const [tab, setTab] = useState<EditorTab>('display');
-  const [themeSection, setThemeSection] = useState<ThemeSection>('general');
+  const [tab, setTab] = useState<EditorTab>('content');
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const [previewModalOpen, setPreviewModalOpen] = useState(false);
   const [previewPhase, setPreviewPhase] = useState<PreviewPhase>('visible');
   const [previewEnterReady, setPreviewEnterReady] = useState(true);
   const [form, setForm] = useState<TodoListInput>(DEFAULT_LIST);
@@ -246,6 +241,7 @@ export default function ChecklistEditorPage({ mode }: { mode: 'create' | 'edit' 
   const [activeId, setActiveId] = useState<number | null>(null);
   const [saving, setSaving] = useState(false);
   const [autoSaveEnabled, setAutoSaveEnabled] = useState(readChecklistEditorAutoSave);
+  const [savedSnapshot, setSavedSnapshot] = useState<string | null>(null);
   const savedFormSnapshotRef = useRef<string | null>(null);
   const autoSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const autoSaveInFlightRef = useRef(false);
@@ -394,7 +390,9 @@ export default function ChecklistEditorPage({ mode }: { mode: 'create' | 'edit' 
       auto_show_preview_scope: list.auto_show_preview_scope ?? 'full',
     };
     setForm(nextForm);
-    savedFormSnapshotRef.current = serializeTodoListForm(nextForm);
+    const snapshot = serializeTodoListForm(nextForm);
+    savedFormSnapshotRef.current = snapshot;
+    setSavedSnapshot(snapshot);
     setColumns(list.columns);
     setBackgroundUrl(list.theme.background_url);
   }, []);
@@ -474,6 +472,15 @@ export default function ChecklistEditorPage({ mode }: { mode: 'create' | 'edit' 
   }, []);
 
   useEffect(() => {
+    if (!previewModalOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setPreviewModalOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [previewModalOpen]);
+
+  useEffect(() => {
     if (previewPhase !== 'entering') {
       setPreviewEnterReady(false);
       return;
@@ -544,6 +551,7 @@ export default function ChecklistEditorPage({ mode }: { mode: 'create' | 'edit' 
           await api.updateTodoList(listId, currentForm);
           if (serializeTodoListForm(formRef.current) === snapshotAtSave) {
             savedFormSnapshotRef.current = snapshotAtSave;
+            setSavedSnapshot(snapshotAtSave);
           }
         } catch (err: unknown) {
           showError(err);
@@ -579,7 +587,11 @@ export default function ChecklistEditorPage({ mode }: { mode: 'create' | 'edit' 
     try {
       const updated = await api.updateTodoList(listId, form);
       if (!options?.skipApply) applyListDetail(updated);
-      else savedFormSnapshotRef.current = serializeTodoListForm(form);
+      else {
+        const snapshot = serializeTodoListForm(form);
+        savedFormSnapshotRef.current = snapshot;
+        setSavedSnapshot(snapshot);
+      }
       if (!options?.quiet) showToast('Changes saved.', 'success');
       return true;
     } catch (err: unknown) {
@@ -1038,6 +1050,15 @@ export default function ChecklistEditorPage({ mode }: { mode: 'create' | 'edit' 
   }
 
   const onAir = activeId === listId;
+  const isDirty =
+    savedSnapshot != null && serializeTodoListForm(form) !== savedSnapshot;
+
+  const selectTab = (next: EditorTab) => {
+    if (next === tab) return;
+    setTab(next);
+    setPreviewOpen(next !== 'content');
+    document.getElementById('main-content')?.parentElement?.scrollTo({ top: 0 });
+  };
 
   const handleAutoSaveToggle = (enabled: boolean) => {
     setAutoSaveEnabled(enabled);
@@ -1051,109 +1072,134 @@ export default function ChecklistEditorPage({ mode }: { mode: 'create' | 'edit' 
   return (
     <>
       {toastPortal}
-      <div className="w-full max-w-6xl pb-8">
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-3">
-          <Link to="/checklists" className="text-sm text-text-muted hover:text-accent">
-            ← Checklists
-          </Link>
-          <h1 className="text-xl font-semibold">{form.name?.trim() || 'Checklist'}</h1>
-          {onAir ? (
-            <span className="text-xs font-medium uppercase tracking-wide text-accent">on air</span>
-          ) : null}
+      {toastPortal}
+      <div className="pb-10">
+        <div className="sticky top-0 z-30 -mx-3 -mt-4 mb-5 border-b border-surface/40 bg-bg/95 px-3 py-3 backdrop-blur sm:-mx-4 sm:px-4">
+          <div className="mx-auto flex w-full max-w-7xl flex-wrap items-center justify-between gap-3">
+            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
+              <Link to="/checklists" className="shrink-0 text-sm text-text-muted hover:text-accent">
+                ← {t('header.back')}
+              </Link>
+              <h1 className="min-w-0 truncate text-lg font-semibold tracking-tight sm:text-xl">
+                {form.name?.trim() || 'Checklist'}
+              </h1>
+              {onAir ? (
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/30 bg-emerald-500/10 px-2 py-0.5 text-[11px] font-medium text-emerald-300">
+                  <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+                  {t('header.onAir')}
+                </span>
+              ) : null}
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="flex cursor-pointer items-center gap-1.5 px-1 text-xs text-text-muted">
+                <input
+                  type="checkbox"
+                  checked={autoSaveEnabled}
+                  onChange={(e) => handleAutoSaveToggle(e.target.checked)}
+                />
+                {t('header.autoSave')}
+              </label>
+              <span
+                className={'mr-1 text-xs ' + (isDirty ? 'text-amber-300' : 'text-text-muted')}
+                aria-live="polite"
+              >
+                {autoSaveEnabled
+                  ? isDirty
+                    ? t('header.autoSaving')
+                    : t('header.saved')
+                  : isDirty
+                    ? t('header.unsaved')
+                    : t('header.saved')}
+              </span>
+              <button
+                type="button"
+                onClick={() => void handleShow()}
+                className={buttonClassName({ variant: 'secondary', size: 'sm' })}
+              >
+                {t('header.showOnOverlay')}
+              </button>
+              <button
+                type="button"
+                disabled={!onAir}
+                onClick={() => void handleHide()}
+                className={buttonClassName({ variant: 'secondary', size: 'sm' })}
+              >
+                {t('header.hide')}
+              </button>
+              <button
+                type="button"
+                aria-pressed={previewOpen}
+                onClick={() => setPreviewOpen((open) => !open)}
+                className={buttonClassName({
+                  variant: 'secondary',
+                  size: 'sm',
+                  className: 'hidden xl:inline-flex',
+                })}
+              >
+                {previewOpen ? t('header.hidePreview') : t('header.showPreview')}
+              </button>
+              <button
+                type="button"
+                onClick={() => setPreviewModalOpen(true)}
+                className={buttonClassName({
+                  variant: 'secondary',
+                  size: 'sm',
+                  className: 'xl:hidden',
+                })}
+              >
+                {t('header.showPreview')}
+              </button>
+              <button
+                type="button"
+                disabled={saving || !isDirty}
+                onClick={() => void saveList()}
+                className={buttonClassName({ variant: 'primary', size: 'sm' })}
+              >
+                {saving ? t('header.saving') : t('header.save')}
+              </button>
+            </div>
+          </div>
         </div>
-        <div className="flex flex-wrap items-center gap-3">
-          <label className="flex cursor-pointer items-center gap-2 text-sm text-text-muted">
-            <input
-              type="checkbox"
-              checked={autoSaveEnabled}
-              onChange={(e) => handleAutoSaveToggle(e.target.checked)}
-            />
-            Auto-save
-          </label>
-          <button
-            type="button"
-            onClick={() => void handleShow()}
-            className="rounded-md border border-surface px-3 py-1.5 text-sm hover:border-accent"
-          >
-            Show on overlay
-          </button>
-          <button
-            type="button"
-            onClick={() => void handleHide()}
-            className="rounded-md border border-surface px-3 py-1.5 text-sm hover:border-accent"
-          >
-            Hide
-          </button>
-          <button
-            type="button"
-            disabled={saving}
-            onClick={() => void saveList()}
-            className="min-w-[5.5rem] rounded-md bg-accent px-4 py-1.5 text-sm font-medium text-bg disabled:opacity-50"
-          >
-            Save
-          </button>
-        </div>
-      </div>
 
-      <nav aria-label="Editor sections" className="mb-4 border-b border-surface">
-        <div className="flex flex-wrap gap-1" role="tablist">
-          {editorTabs.map(({ id, label }) => (
-            <button
-              key={id}
-              type="button"
-              role="tab"
-              aria-selected={tab === id}
-              onClick={() => setTab(id)}
-              className={
-                '-mb-px border-b-2 px-4 py-2.5 text-sm font-medium transition-colors ' +
-                (tab === id
-                  ? 'border-accent text-text'
-                  : 'border-transparent text-text-muted hover:border-surface hover:text-text')
-              }
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-      </nav>
-
-      {tab === 'display' ? (
-        <section
-          aria-label="Display settings"
-          className="overflow-hidden rounded-lg border border-surface bg-surface-soft/20"
-        >
-          <div className="border-b border-surface bg-surface-soft/50 px-4 py-3">
-            <p className="text-xs font-semibold uppercase tracking-wide text-text-muted">
-              Display settings
-            </p>
-            <div
-              className="mt-2 flex flex-wrap gap-1 rounded-md border border-surface bg-bg/40 p-1"
-              role="tablist"
-              aria-label="Display sections"
-            >
-              {THEME_SECTIONS.map(({ id, label }) => (
+        <div className="mx-auto w-full max-w-7xl">
+          <nav aria-label="Editor sections" className="mb-5 border-b border-surface/60">
+            <div className="flex gap-1 overflow-x-auto" role="tablist">
+              {editorTabs.map(({ id, label }) => (
                 <button
                   key={id}
                   type="button"
                   role="tab"
-                  aria-selected={themeSection === id}
-                  onClick={() => setThemeSection(id)}
+                  aria-selected={tab === id}
+                  onClick={() => selectTab(id)}
                   className={
-                    'rounded px-3 py-1.5 text-sm transition-colors ' +
-                    (themeSection === id
-                      ? 'bg-accent text-bg shadow-sm'
-                      : 'text-text-muted hover:bg-surface-soft/80 hover:text-text')
+                    'whitespace-nowrap border-b-2 px-4 py-2.5 text-sm font-medium transition-colors ' +
+                    (tab === id
+                      ? 'border-accent text-text'
+                      : 'border-transparent text-text-muted hover:border-surface hover:text-text')
                   }
                 >
                   {label}
                 </button>
               ))}
             </div>
-          </div>
+          </nav>
 
-          <div className="p-4 md:p-5">
-            {themeSection === 'general' ? (
+          <div
+            className={
+              previewOpen
+                ? 'grid gap-6 xl:grid-cols-[minmax(0,1fr)_360px]'
+                : 'grid gap-6'
+            }
+          >
+            <div className="min-w-0 space-y-4">
+              {tab === 'content' ? (
+                <>
+                  <section className="overflow-hidden rounded-xl border border-surface/60 bg-bg-soft/60">
+                    <EditorSectionHeader
+                      title={t('sections.identity.title')}
+                      description={t('sections.identity.description')}
+                    />
+                    <div className="p-4 md:p-5">
               <div className="grid max-w-xl gap-4">
                 <label className="block text-sm">
                   <span className="mb-1 block text-text-muted">Name</span>
@@ -1178,666 +1224,14 @@ export default function ChecklistEditorPage({ mode }: { mode: 'create' | 'edit' 
                   </p>
                 </label>
               </div>
-            ) : null}
-
-            {themeSection === 'background' ? (
-              <div className="grid gap-4 md:grid-cols-2">
-                <fieldset className="block text-sm md:col-span-2">
-                  <legend className="mb-2 font-medium text-text">Background</legend>
-                  <div className="flex flex-wrap gap-2">
-                    {(
-                      [
-                        ['image', 'Image'],
-                        ['color', 'Solid color'],
-                      ] as const
-                    ).map(([mode, label]) => (
-                      <label
-                        key={mode}
-                        className={
-                          'cursor-pointer rounded-md border px-3 py-1.5 text-sm ' +
-                          ((form.background_mode ?? 'image') === mode
-                            ? 'border-accent bg-accent/15 text-accent'
-                            : 'border-surface hover:border-accent/60')
-                        }
-                      >
-                        <input
-                          type="radio"
-                          name="background_mode"
-                          value={mode}
-                          checked={(form.background_mode ?? 'image') === mode}
-                          onChange={() =>
-                            setForm((f) => ({ ...f, background_mode: mode as TodoBackgroundMode }))
-                          }
-                          className="sr-only"
-                        />
-                        {label}
-                      </label>
-                    ))}
-                  </div>
-                </fieldset>
-
-                {(form.background_mode ?? 'image') === 'color' ? (
-                  <div className="block text-sm">
-                    <span className="mb-1 block text-text-muted">Background color</span>
-                    <ColorField
-                      value={form.background_color ?? '#000000'}
-                      fallback="#000000"
-                      onChange={(background_color) => setForm((f) => ({ ...f, background_color }))}
-                    />
-                  </div>
-                ) : (
-                  <div className="block text-sm md:col-span-2">
-                    <span className="mb-1 block font-medium text-text">Background image</span>
-                    <p className="mb-3 text-xs text-text-muted">
-                      Max 2 MB · uploads when you choose a file (Save is not required).
-                    </p>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <input
-                        ref={backgroundInputRef}
-                        type="file"
-                        accept="image/jpeg,image/png,image/webp,image/gif,.jpg,.jpeg,.png,.webp,.gif"
-                        className="hidden"
-                        onChange={(e) => {
-                          const file = e.target.files?.[0];
-                          if (!file) return;
-                          void uploadBackground(file);
-                          e.target.value = '';
-                        }}
-                      />
-                      <button
-                        type="button"
-                        disabled={backgroundUploading}
-                        onClick={() => backgroundInputRef.current?.click()}
-                        className="rounded-md border border-surface px-3 py-1.5 text-sm hover:border-accent disabled:opacity-50"
-                      >
-                        {backgroundUploading ? 'Uploading…' : 'Choose image'}
-                      </button>
-                      {backgroundUrl ? (
-                        <button
-                          type="button"
-                          disabled={backgroundUploading}
-                          onClick={() => void clearBackground()}
-                          className="text-sm text-red-300 hover:underline disabled:opacity-50"
-                        >
-                          Remove
-                        </button>
-                      ) : null}
                     </div>
-                    <p className="mt-2 text-xs text-text-muted">
-                      {backgroundUploading
-                        ? `Uploading ${backgroundLabel}…`
-                        : backgroundUrl
-                          ? `Background set${backgroundLabel ? `: ${backgroundLabel}` : ''}`
-                          : 'No background image.'}
-                    </p>
+                  </section>
+                  <div className="rounded-lg border border-sky-500/25 bg-sky-500/[0.06] px-3.5 py-2.5 text-xs leading-5 text-text-muted">
+                    {t('sections.content.visibilityNote')}
                   </div>
-                )}
-
-                <label className="block text-sm md:col-span-2">
-                  <span className="mb-1 block text-text-muted">
-                    Background transparency ({100 - (form.background_opacity_percent ?? 45)}%
-                    transparent)
-                  </span>
-                  <input
-                    type="range"
-                    min={0}
-                    max={100}
-                    value={100 - (form.background_opacity_percent ?? 45)}
-                    onChange={(e) =>
-                      setForm((f) => ({
-                        ...f,
-                        background_opacity_percent: 100 - Number(e.target.value),
-                      }))
-                    }
-                    className="w-full max-w-xl"
-                  />
-                  <p className="mt-1 text-xs text-text-muted">
-                    0% = fully visible background · 100% = invisible background
-                  </p>
-                </label>
-              </div>
-            ) : null}
-
-            {themeSection === 'typography' ? (
-              <div className="flex max-w-3xl flex-col gap-8">
-                <section className="space-y-4">
-                  <div>
-                    <p className="text-xs font-semibold uppercase tracking-wide text-text-muted">
-                      General
-                    </p>
-                    <p className="mt-0.5 text-xs text-text-muted">
-                      Shared font for the whole panel.
-                    </p>
-                  </div>
-                  <label className="block text-sm">
-                    <span className="mb-1 block text-text-muted">Font family</span>
-                    <select
-                      className="form-select w-full max-w-xl rounded-md border border-surface bg-bg pl-3 pr-9 py-2"
-                      style={{ fontFamily: withTodoFontFallback(form.font_family) }}
-                      value={todoFontSelectValue(form.font_family)}
-                      onChange={(e) =>
-                        setForm((f) => ({ ...f, font_family: e.target.value }))
-                      }
-                    >
-                      {todoFontOptionsForSelect(form.font_family).map((group) => (
-                        <optgroup key={group.label} label={group.label}>
-                          {group.options.map((option) => (
-                            <option
-                              key={option.id}
-                              value={option.value}
-                              style={{ fontFamily: option.value }}
-                            >
-                              {option.label}
-                            </option>
-                          ))}
-                        </optgroup>
-                      ))}
-                    </select>
-                    <p className="mt-1 text-xs text-text-muted">
-                      Bundled fonts ship with the app (works offline in OBS). System fonts depend on
-                      your OS. All options include a system fallback.
-                    </p>
-                  </label>
-                </section>
-
-                <section className="space-y-4 border-t border-surface pt-8">
-                  <div>
-                    <p className="text-xs font-semibold uppercase tracking-wide text-text-muted">
-                      Panel title
-                    </p>
-                    <p className="mt-0.5 text-xs text-text-muted">
-                      The heading at the top of the overlay panel.
-                    </p>
-                  </div>
-                  <div className="grid gap-4 md:grid-cols-2">
-                    <label className="block text-sm md:col-span-2">
-                      <span className="mb-1 block text-text-muted">
-                        Size (
-                        {TODO_FONT_SIZE_LABELS[
-                          normalizeTodoFontSize(form.title_font_size ?? form.font_size)
-                        ]}
-                        )
-                      </span>
-                      <input
-                        type="range"
-                        className="w-full max-w-xl"
-                        min={0}
-                        max={TODO_FONT_SIZES.length - 1}
-                        step={1}
-                        value={todoFontSizeIndex(form.title_font_size ?? form.font_size)}
-                        onChange={(e) =>
-                          setForm((f) => ({
-                            ...f,
-                            title_font_size: todoFontSizeFromIndex(Number(e.target.value)),
-                          }))
-                        }
-                      />
-                      <div className="mt-1 flex w-full max-w-xl justify-between text-xs text-text-muted">
-                        {TODO_FONT_SIZES.map((size) => (
-                          <span key={size}>{TODO_FONT_SIZE_LABELS[size]}</span>
-                        ))}
-                      </div>
-                    </label>
-                    <label className="block text-sm">
-                      <span className="mb-1 block text-text-muted">Alignment</span>
-                      <select
-                        className="form-select w-full max-w-xs rounded-md border border-surface bg-bg pl-3 pr-9 py-2"
-                        value={form.title_align ?? 'center'}
-                        onChange={(e) =>
-                          setForm((f) => ({
-                            ...f,
-                            title_align: e.target.value as 'left' | 'center' | 'right',
-                          }))
-                        }
-                      >
-                        <option value="left">Left</option>
-                        <option value="center">Center</option>
-                        <option value="right">Right</option>
-                      </select>
-                    </label>
-                    <div className="block text-sm md:col-span-2">
-                      <span className="mb-1 block text-text-muted">Color</span>
-                      <ColorField
-                        value={form.color_title ?? DEFAULT_LIST.color_title!}
-                        fallback={DEFAULT_LIST.color_title!}
-                        onChange={(color_title) => setForm((f) => ({ ...f, color_title }))}
-                      />
-                    </div>
-                  </div>
-                </section>
-
-                <section className="space-y-4 border-t border-surface pt-8">
-                  <div>
-                    <p className="text-xs font-semibold uppercase tracking-wide text-text-muted">
-                      Groups &amp; items
-                    </p>
-                    <p className="mt-0.5 text-xs text-text-muted">
-                      Group headings, checklist rows, and thumbnails.
-                    </p>
-                  </div>
-                  <div className="grid gap-4 md:grid-cols-2">
-                    <label className="block text-sm md:col-span-2">
-                      <span className="mb-1 block text-text-muted">
-                        Size ({TODO_FONT_SIZE_LABELS[normalizeTodoFontSize(form.font_size)]})
-                      </span>
-                      <input
-                        type="range"
-                        className="w-full max-w-xl"
-                        min={0}
-                        max={TODO_FONT_SIZES.length - 1}
-                        step={1}
-                        value={todoFontSizeIndex(form.font_size)}
-                        onChange={(e) =>
-                          setForm((f) => ({
-                            ...f,
-                            font_size: todoFontSizeFromIndex(Number(e.target.value)),
-                          }))
-                        }
-                      />
-                      <div className="mt-1 flex w-full max-w-xl justify-between text-xs text-text-muted">
-                        {TODO_FONT_SIZES.map((size) => (
-                          <span key={size}>{TODO_FONT_SIZE_LABELS[size]}</span>
-                        ))}
-                      </div>
-                    </label>
-                    <div className="block text-sm md:col-span-2">
-                      <span className="mb-1 block text-text-muted">Group color</span>
-                      <ColorField
-                        value={form.color_group ?? DEFAULT_LIST.color_group!}
-                        fallback={DEFAULT_LIST.color_group!}
-                        onChange={(color_group) => setForm((f) => ({ ...f, color_group }))}
-                      />
-                    </div>
-                    <div className="block text-sm md:col-span-2">
-                      <span className="mb-1 block text-text-muted">Item color</span>
-                      <ColorField
-                        value={form.color_item ?? DEFAULT_LIST.color_item!}
-                        fallback={DEFAULT_LIST.color_item!}
-                        onChange={(color_item) => setForm((f) => ({ ...f, color_item }))}
-                      />
-                    </div>
-                    <label className="block text-sm md:col-span-2">
-                      <span className="mb-1 block text-text-muted">
-                        Alternating row shade (
-                        {(form.item_zebra_opacity_percent ?? 24) === 0
-                          ? 'off'
-                          : `${form.item_zebra_opacity_percent ?? 24}%`}
-                        )
-                      </span>
-                      <input
-                        type="range"
-                        className="w-full max-w-xl"
-                        min={0}
-                        max={50}
-                        step={1}
-                        value={form.item_zebra_opacity_percent ?? 24}
-                        onChange={(e) =>
-                          setForm((f) => ({
-                            ...f,
-                            item_zebra_opacity_percent: Number(e.target.value),
-                          }))
-                        }
-                      />
-                      <p className="mt-1 text-xs text-text-muted">
-                        Darkens every other item row. Set to 0% to disable.
-                      </p>
-                    </label>
-                  </div>
-                </section>
-              </div>
-            ) : null}
-
-            {themeSection === 'panel' ? (
-              <div className="grid grid-cols-1 items-start gap-6 md:grid-cols-3 md:gap-8">
-                <AnchorPicker
-                  size="lg"
-                  stretch
-                  label="Anchoring"
-                  vertical={form.panel_anchor_vertical ?? 'top'}
-                  horizontal={form.panel_anchor_horizontal ?? 'left'}
-                  onChange={(panel_anchor_vertical, panel_anchor_horizontal) =>
-                    setForm((f) => ({ ...f, panel_anchor_vertical, panel_anchor_horizontal }))
-                  }
-                />
-                <div className="min-w-0">
-                  <p className="mb-2 text-xs font-medium uppercase tracking-wide text-text-muted">
-                    Dimensions
-                  </p>
-                  <div className="flex flex-col gap-4">
-                    <label className="block text-sm">
-                      <span className="mb-1 block text-text-muted">
-                        Panel width ({form.panel_width_percent ?? 80}%)
-                      </span>
-                      <input
-                        type="range"
-                        min={20}
-                        max={100}
-                        value={form.panel_width_percent ?? 80}
-                        onChange={(e) =>
-                          setForm((f) => ({ ...f, panel_width_percent: Number(e.target.value) }))
-                        }
-                        className="w-full"
-                      />
-                    </label>
-                    <label className="block text-sm">
-                      <span className="mb-1 block text-text-muted">
-                        Max height ({form.panel_max_height_percent ?? 90}%)
-                      </span>
-                      <input
-                        type="range"
-                        min={20}
-                        max={100}
-                        value={form.panel_max_height_percent ?? 90}
-                        onChange={(e) =>
-                          setForm((f) => ({
-                            ...f,
-                            panel_max_height_percent: Number(e.target.value),
-                          }))
-                        }
-                        className="w-full"
-                      />
-                    </label>
-                    <p className="text-xs text-text-muted">Screen edge inset</p>
-                    <label className="block text-sm">
-                      <span className="mb-1 block text-text-muted">
-                        Horizontal inset ({form.panel_inset_x_percent ?? 2}%)
-                      </span>
-                      <input
-                        type="range"
-                        min={0}
-                        max={30}
-                        step={0.5}
-                        value={form.panel_inset_x_percent ?? 2}
-                        onChange={(e) =>
-                          setForm((f) => ({
-                            ...f,
-                            panel_inset_x_percent: Number(e.target.value),
-                          }))
-                        }
-                        className="w-full"
-                      />
-                    </label>
-                    <label className="block text-sm">
-                      <span className="mb-1 block text-text-muted">
-                        Vertical inset ({form.panel_inset_y_percent ?? 2}%)
-                      </span>
-                      <input
-                        type="range"
-                        min={0}
-                        max={30}
-                        step={0.5}
-                        value={form.panel_inset_y_percent ?? 2}
-                        onChange={(e) =>
-                          setForm((f) => ({
-                            ...f,
-                            panel_inset_y_percent: Number(e.target.value),
-                          }))
-                        }
-                        className="w-full"
-                      />
-                    </label>
-                    <p className="text-xs text-text-muted">Inner content padding</p>
-                    <label className="block text-sm">
-                      <span className="mb-1 block text-text-muted">
-                        Horizontal padding ({form.panel_padding_x_percent ?? 8}%)
-                      </span>
-                      <input
-                        type="range"
-                        min={0}
-                        max={30}
-                        step={0.5}
-                        value={form.panel_padding_x_percent ?? 8}
-                        onChange={(e) =>
-                          setForm((f) => ({
-                            ...f,
-                            panel_padding_x_percent: Number(e.target.value),
-                          }))
-                        }
-                        className="w-full"
-                      />
-                    </label>
-                    <label className="block text-sm">
-                      <span className="mb-1 block text-text-muted">
-                        Vertical padding ({form.panel_padding_y_percent ?? 6}%)
-                      </span>
-                      <input
-                        type="range"
-                        min={0}
-                        max={30}
-                        step={0.5}
-                        value={form.panel_padding_y_percent ?? 6}
-                        onChange={(e) =>
-                          setForm((f) => ({
-                            ...f,
-                            panel_padding_y_percent: Number(e.target.value),
-                          }))
-                        }
-                        className="w-full"
-                      />
-                    </label>
-                  </div>
-                </div>
-                <div className="min-w-0">
-                  <p className="mb-2 text-xs font-medium uppercase tracking-wide text-text-muted">
-                    Animations
-                  </p>
-                  <div className="flex flex-col gap-4">
-                    <label className="block text-sm">
-                      <span className="mb-1 block text-text-muted">Enter animation</span>
-                      <select
-                        className="form-select w-full rounded-md border border-surface bg-bg pl-3 pr-9 py-2"
-                        value={form.enter_animation ?? 'fade'}
-                        onChange={(e) =>
-                          setForm((f) => ({
-                            ...f,
-                            enter_animation: e.target.value as TodoAnimationId,
-                          }))
-                        }
-                      >
-                        {TODO_ANIMATIONS.map((anim) => (
-                          <option key={anim} value={anim}>
-                            {todoAnimationLabel(anim)}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    <label className="block text-sm">
-                      <span className="mb-1 block text-text-muted">Exit animation</span>
-                      <select
-                        className="form-select w-full rounded-md border border-surface bg-bg pl-3 pr-9 py-2"
-                        value={form.exit_animation ?? 'fade'}
-                        onChange={(e) =>
-                          setForm((f) => ({
-                            ...f,
-                            exit_animation: e.target.value as TodoAnimationId,
-                          }))
-                        }
-                      >
-                        {TODO_ANIMATIONS.map((anim) => (
-                          <option key={anim} value={anim}>
-                            {todoAnimationLabel(anim)}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    <label className="block text-sm">
-                      <span className="mb-1 block text-text-muted">
-                        Duration ({form.animation_duration_ms ?? 400} ms)
-                      </span>
-                      <input
-                        type="range"
-                        min={100}
-                        max={2000}
-                        step={50}
-                        value={form.animation_duration_ms ?? 400}
-                        onChange={(e) =>
-                          setForm((f) => ({ ...f, animation_duration_ms: Number(e.target.value) }))
-                        }
-                        className="w-full"
-                      />
-                    </label>
-                    <div className="block text-sm">
-                      <label htmlFor="checklist-max-display-seconds" className="mb-1 block text-text-muted">
-                        {t('panel.maxDisplayLabel')}
-                      </label>
-                      <input
-                        id="checklist-max-display-seconds"
-                        type="number"
-                        min={0}
-                        max={3600}
-                        step={1}
-                        value={form.max_display_seconds ?? 0}
-                        onChange={(e) => {
-                          const raw = Number(e.target.value);
-                          setForm((f) => ({
-                            ...f,
-                            max_display_seconds:
-                              !Number.isFinite(raw) || raw <= 0 ? null : Math.round(raw),
-                          }));
-                        }}
-                        className="w-full rounded-md border border-surface bg-bg px-3 py-2"
-                      />
-                      <p className="mt-1 text-xs leading-5 text-text-muted">
-                        {t('panel.maxDisplayHint')}
-                      </p>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            ) : null}
-          </div>
-        </section>
-      ) : null}
-
-      {tab === 'itemBehavior' ? (
-        <section
-          aria-label={t('itemBehavior.sectionTitle')}
-          className="overflow-hidden rounded-lg border border-surface bg-surface-soft/20"
-        >
-          <div className="border-b border-surface bg-surface-soft/50 px-4 py-3">
-            <p className="text-xs font-semibold uppercase tracking-wide text-text-muted">
-              {t('itemBehavior.sectionTitle')}
-            </p>
-            <p className="mt-1 text-sm text-text-muted">
-              {t('itemBehavior.sectionDescription')}
-            </p>
-          </div>
-
-          <div className="max-w-xl space-y-5 p-4 md:p-5">
-            <div>
-              <label className="flex items-start gap-2 text-sm">
-                <input
-                  type="checkbox"
-                  className="mt-1"
-                  checked={form.auto_show_on_item_update ?? false}
-                  onChange={(e) =>
-                    setForm((f) => ({
-                      ...f,
-                      auto_show_on_item_update: e.target.checked,
-                      auto_show_display_seconds: f.auto_show_display_seconds ?? 5,
-                      auto_show_preview_scope: f.auto_show_preview_scope ?? 'full',
-                    }))
-                  }
-                />
-                <span>{t('itemBehavior.toggleLabel')}</span>
-              </label>
-            </div>
-
-            {form.auto_show_on_item_update ? (
-              <>
-                <fieldset className="space-y-2">
-                  <legend className="mb-2 text-sm text-text-muted">
-                    {t('itemBehavior.previewScopeLabel')}
-                  </legend>
-                  {(
-                    [
-                      ['full', 'fullLabel', 'fullHint'],
-                      ['changed_group', 'changedGroupLabel', 'changedGroupHint'],
-                    ] as const
-                  ).map(([value, labelKey, hintKey]) => {
-                    const selected = (form.auto_show_preview_scope ?? 'full') === value;
-                    return (
-                      <label
-                        key={value}
-                        className={
-                          'flex cursor-pointer items-start gap-3 rounded-lg border p-3 transition-colors ' +
-                          (selected
-                            ? 'border-accent/60 bg-accent/[0.06]'
-                            : 'border-surface/60 bg-bg/40 hover:border-accent/35')
-                        }
-                      >
-                        <input
-                          type="radio"
-                          name="checklist-preview-scope"
-                          value={value}
-                          checked={selected}
-                          onChange={() =>
-                            setForm((f) => ({
-                              ...f,
-                              auto_show_preview_scope: value,
-                            }))
-                          }
-                          className="mt-1 shrink-0 accent-accent"
-                        />
-                        <span className="min-w-0">
-                          <span className="block text-sm font-medium text-text">
-                            {t(`itemBehavior.scope.${labelKey}`)}
-                          </span>
-                          <span className="mt-0.5 block text-xs leading-5 text-text-muted">
-                            {t(`itemBehavior.scope.${hintKey}`)}
-                          </span>
-                        </span>
-                      </label>
-                    );
-                  })}
-                </fieldset>
-
-                <div>
-                  <label htmlFor="checklist-auto-show-seconds" className="block text-sm">
-                    <span className="mb-1 block text-text-muted">
-                      {t('itemBehavior.timeoutLabel')}
-                    </span>
-                    <span className="flex items-center gap-2">
-                      <input
-                        id="checklist-auto-show-seconds"
-                        type="number"
-                        min={1}
-                        max={300}
-                        step={1}
-                        value={form.auto_show_display_seconds ?? 5}
-                        onChange={(e) => {
-                          const raw = Number(e.target.value);
-                          setForm((f) => ({
-                            ...f,
-                            auto_show_display_seconds:
-                              !Number.isFinite(raw) || raw <= 0
-                                ? 5
-                                : Math.min(300, Math.max(1, Math.round(raw))),
-                          }));
-                        }}
-                        className="w-24 rounded-md border border-surface bg-bg px-3 py-2 text-sm text-text outline-none focus:border-accent"
-                      />
-                      <span className="text-text-muted">{t('itemBehavior.timeoutUnit')}</span>
-                    </span>
-                  </label>
-                  <p className="mt-1.5 text-xs leading-5 text-text-muted">
-                    {t('itemBehavior.timeoutHint')}
-                  </p>
-                </div>
-              </>
-            ) : null}
-
-            <p className="border-t border-surface/40 pt-4 text-xs leading-5 text-text-muted">
-              {t('itemBehavior.previewNote')}
-            </p>
-          </div>
-        </section>
-      ) : null}
-
-      {tab === 'groups' ? (
         <section
           aria-label="Columns, groups and items"
-          className="overflow-hidden rounded-lg border border-surface bg-surface-soft/20"
+          className="overflow-hidden rounded-xl border border-surface/60 bg-bg-soft/60"
         >
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-surface bg-surface-soft/50 px-4 py-3">
             <p className="text-xs font-semibold uppercase tracking-wide text-text-muted">
@@ -2292,33 +1686,830 @@ export default function ChecklistEditorPage({ mode }: { mode: 'create' | 'edit' 
           </div>
           </div>
         </section>
-      ) : null}
+                </>
+              ) : null}
 
-      <section
-        aria-label="Preview"
-        className="mt-6 overflow-hidden rounded-lg border border-surface bg-surface-soft/20"
-      >
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-surface bg-surface-soft/50 px-4 py-3">
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-wide text-text-muted">Preview</p>
-            <p className="mt-0.5 text-xs text-text-muted">
-              Simulates the overlay over looping gameplay.
+              {tab === 'appearance' ? (
+                <>
+                  <section className="overflow-hidden rounded-xl border border-surface/60 bg-bg-soft/60">
+                    <EditorSectionHeader
+                      title={t('sections.background.title')}
+                      description={t('sections.background.description')}
+                    />
+                    <div className="p-4 md:p-5">
+              <div className="grid gap-4 md:grid-cols-2">
+                <fieldset className="block text-sm md:col-span-2">
+                  <legend className="mb-2 font-medium text-text">Background</legend>
+                  <div className="flex flex-wrap gap-2">
+                    {(
+                      [
+                        ['image', 'Image'],
+                        ['color', 'Solid color'],
+                      ] as const
+                    ).map(([mode, label]) => (
+                      <label
+                        key={mode}
+                        className={
+                          'cursor-pointer rounded-md border px-3 py-1.5 text-sm ' +
+                          ((form.background_mode ?? 'image') === mode
+                            ? 'border-accent bg-accent/15 text-accent'
+                            : 'border-surface hover:border-accent/60')
+                        }
+                      >
+                        <input
+                          type="radio"
+                          name="background_mode"
+                          value={mode}
+                          checked={(form.background_mode ?? 'image') === mode}
+                          onChange={() =>
+                            setForm((f) => ({ ...f, background_mode: mode as TodoBackgroundMode }))
+                          }
+                          className="sr-only"
+                        />
+                        {label}
+                      </label>
+                    ))}
+                  </div>
+                </fieldset>
+
+                {(form.background_mode ?? 'image') === 'color' ? (
+                  <div className="block text-sm">
+                    <span className="mb-1 block text-text-muted">Background color</span>
+                    <ColorField
+                      value={form.background_color ?? '#000000'}
+                      fallback="#000000"
+                      onChange={(background_color) => setForm((f) => ({ ...f, background_color }))}
+                    />
+                  </div>
+                ) : (
+                  <div className="block text-sm md:col-span-2">
+                    <span className="mb-1 block font-medium text-text">Background image</span>
+                    <p className="mb-3 text-xs text-text-muted">
+                      Max 2 MB · uploads when you choose a file (Save is not required).
+                    </p>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <input
+                        ref={backgroundInputRef}
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp,image/gif,.jpg,.jpeg,.png,.webp,.gif"
+                        className="hidden"
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          if (!file) return;
+                          void uploadBackground(file);
+                          e.target.value = '';
+                        }}
+                      />
+                      <button
+                        type="button"
+                        disabled={backgroundUploading}
+                        onClick={() => backgroundInputRef.current?.click()}
+                        className="rounded-md border border-surface px-3 py-1.5 text-sm hover:border-accent disabled:opacity-50"
+                      >
+                        {backgroundUploading ? 'Uploading…' : 'Choose image'}
+                      </button>
+                      {backgroundUrl ? (
+                        <button
+                          type="button"
+                          disabled={backgroundUploading}
+                          onClick={() => void clearBackground()}
+                          className="text-sm text-red-300 hover:underline disabled:opacity-50"
+                        >
+                          Remove
+                        </button>
+                      ) : null}
+                    </div>
+                    <p className="mt-2 text-xs text-text-muted">
+                      {backgroundUploading
+                        ? `Uploading ${backgroundLabel}…`
+                        : backgroundUrl
+                          ? `Background set${backgroundLabel ? `: ${backgroundLabel}` : ''}`
+                          : 'No background image.'}
+                    </p>
+                  </div>
+                )}
+
+                <label className="block text-sm md:col-span-2">
+                  <span className="mb-1 block text-text-muted">
+                    Background transparency ({100 - (form.background_opacity_percent ?? 45)}%
+                    transparent)
+                  </span>
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    value={100 - (form.background_opacity_percent ?? 45)}
+                    onChange={(e) =>
+                      setForm((f) => ({
+                        ...f,
+                        background_opacity_percent: 100 - Number(e.target.value),
+                      }))
+                    }
+                    className="w-full max-w-xl"
+                  />
+                  <p className="mt-1 text-xs text-text-muted">
+                    0% = fully visible background · 100% = invisible background
+                  </p>
+                </label>
+              </div>
+                    </div>
+                  </section>
+                  <section className="overflow-hidden rounded-xl border border-surface/60 bg-bg-soft/60">
+                    <EditorSectionHeader
+                      title={t('sections.typography.title')}
+                      description={t('sections.typography.description')}
+                    />
+                    <div className="p-4 md:p-5">
+              <div className="flex max-w-3xl flex-col gap-8">
+                <section className="space-y-4">
+                  <div>
+                    <p className="text-xs font-semibold uppercase tracking-wide text-text-muted">
+                      General
+                    </p>
+                    <p className="mt-0.5 text-xs text-text-muted">
+                      Shared font for the whole panel.
+                    </p>
+                  </div>
+                  <label className="block text-sm">
+                    <span className="mb-1 block text-text-muted">Font family</span>
+                    <select
+                      className="form-select w-full max-w-xl rounded-md border border-surface bg-bg pl-3 pr-9 py-2"
+                      style={{ fontFamily: withTodoFontFallback(form.font_family) }}
+                      value={todoFontSelectValue(form.font_family)}
+                      onChange={(e) =>
+                        setForm((f) => ({ ...f, font_family: e.target.value }))
+                      }
+                    >
+                      {todoFontOptionsForSelect(form.font_family).map((group) => (
+                        <optgroup key={group.label} label={group.label}>
+                          {group.options.map((option) => (
+                            <option
+                              key={option.id}
+                              value={option.value}
+                              style={{ fontFamily: option.value }}
+                            >
+                              {option.label}
+                            </option>
+                          ))}
+                        </optgroup>
+                      ))}
+                    </select>
+                    <p className="mt-1 text-xs text-text-muted">
+                      Bundled fonts ship with the app (works offline in OBS). System fonts depend on
+                      your OS. All options include a system fallback.
+                    </p>
+                  </label>
+                </section>
+
+                <section className="space-y-4 border-t border-surface pt-8">
+                  <div>
+                    <p className="text-xs font-semibold uppercase tracking-wide text-text-muted">
+                      Panel title
+                    </p>
+                    <p className="mt-0.5 text-xs text-text-muted">
+                      The heading at the top of the overlay panel.
+                    </p>
+                  </div>
+                  <div className="grid gap-4 md:grid-cols-2">
+                    <label className="block text-sm md:col-span-2">
+                      <span className="mb-1 block text-text-muted">
+                        Size (
+                        {TODO_FONT_SIZE_LABELS[
+                          normalizeTodoFontSize(form.title_font_size ?? form.font_size)
+                        ]}
+                        )
+                      </span>
+                      <input
+                        type="range"
+                        className="w-full max-w-xl"
+                        min={0}
+                        max={TODO_FONT_SIZES.length - 1}
+                        step={1}
+                        value={todoFontSizeIndex(form.title_font_size ?? form.font_size)}
+                        onChange={(e) =>
+                          setForm((f) => ({
+                            ...f,
+                            title_font_size: todoFontSizeFromIndex(Number(e.target.value)),
+                          }))
+                        }
+                      />
+                      <div className="mt-1 flex w-full max-w-xl justify-between text-xs text-text-muted">
+                        {TODO_FONT_SIZES.map((size) => (
+                          <span key={size}>{TODO_FONT_SIZE_LABELS[size]}</span>
+                        ))}
+                      </div>
+                    </label>
+                    <label className="block text-sm">
+                      <span className="mb-1 block text-text-muted">Alignment</span>
+                      <select
+                        className="form-select w-full max-w-xs rounded-md border border-surface bg-bg pl-3 pr-9 py-2"
+                        value={form.title_align ?? 'center'}
+                        onChange={(e) =>
+                          setForm((f) => ({
+                            ...f,
+                            title_align: e.target.value as 'left' | 'center' | 'right',
+                          }))
+                        }
+                      >
+                        <option value="left">Left</option>
+                        <option value="center">Center</option>
+                        <option value="right">Right</option>
+                      </select>
+                    </label>
+                    <div className="block text-sm md:col-span-2">
+                      <span className="mb-1 block text-text-muted">Color</span>
+                      <ColorField
+                        value={form.color_title ?? DEFAULT_LIST.color_title!}
+                        fallback={DEFAULT_LIST.color_title!}
+                        onChange={(color_title) => setForm((f) => ({ ...f, color_title }))}
+                      />
+                    </div>
+                  </div>
+                </section>
+
+                <section className="space-y-4 border-t border-surface pt-8">
+                  <div>
+                    <p className="text-xs font-semibold uppercase tracking-wide text-text-muted">
+                      Groups &amp; items
+                    </p>
+                    <p className="mt-0.5 text-xs text-text-muted">
+                      Group headings, checklist rows, and thumbnails.
+                    </p>
+                  </div>
+                  <div className="grid gap-4 md:grid-cols-2">
+                    <label className="block text-sm md:col-span-2">
+                      <span className="mb-1 block text-text-muted">
+                        Size ({TODO_FONT_SIZE_LABELS[normalizeTodoFontSize(form.font_size)]})
+                      </span>
+                      <input
+                        type="range"
+                        className="w-full max-w-xl"
+                        min={0}
+                        max={TODO_FONT_SIZES.length - 1}
+                        step={1}
+                        value={todoFontSizeIndex(form.font_size)}
+                        onChange={(e) =>
+                          setForm((f) => ({
+                            ...f,
+                            font_size: todoFontSizeFromIndex(Number(e.target.value)),
+                          }))
+                        }
+                      />
+                      <div className="mt-1 flex w-full max-w-xl justify-between text-xs text-text-muted">
+                        {TODO_FONT_SIZES.map((size) => (
+                          <span key={size}>{TODO_FONT_SIZE_LABELS[size]}</span>
+                        ))}
+                      </div>
+                    </label>
+                    <div className="block text-sm md:col-span-2">
+                      <span className="mb-1 block text-text-muted">Group color</span>
+                      <ColorField
+                        value={form.color_group ?? DEFAULT_LIST.color_group!}
+                        fallback={DEFAULT_LIST.color_group!}
+                        onChange={(color_group) => setForm((f) => ({ ...f, color_group }))}
+                      />
+                    </div>
+                    <div className="block text-sm md:col-span-2">
+                      <span className="mb-1 block text-text-muted">Item color</span>
+                      <ColorField
+                        value={form.color_item ?? DEFAULT_LIST.color_item!}
+                        fallback={DEFAULT_LIST.color_item!}
+                        onChange={(color_item) => setForm((f) => ({ ...f, color_item }))}
+                      />
+                    </div>
+                    <label className="block text-sm md:col-span-2">
+                      <span className="mb-1 block text-text-muted">
+                        Alternating row shade (
+                        {(form.item_zebra_opacity_percent ?? 24) === 0
+                          ? 'off'
+                          : `${form.item_zebra_opacity_percent ?? 24}%`}
+                        )
+                      </span>
+                      <input
+                        type="range"
+                        className="w-full max-w-xl"
+                        min={0}
+                        max={50}
+                        step={1}
+                        value={form.item_zebra_opacity_percent ?? 24}
+                        onChange={(e) =>
+                          setForm((f) => ({
+                            ...f,
+                            item_zebra_opacity_percent: Number(e.target.value),
+                          }))
+                        }
+                      />
+                      <p className="mt-1 text-xs text-text-muted">
+                        Darkens every other item row. Set to 0% to disable.
+                      </p>
+                    </label>
+                  </div>
+                </section>
+              </div>
+                    </div>
+                  </section>
+                  <section className="overflow-hidden rounded-xl border border-surface/60 bg-bg-soft/60">
+                    <EditorSectionHeader
+                      title={t('sections.layout.title')}
+                      description={t('sections.layout.description')}
+                    />
+                    <div className="p-4 md:p-5">
+                      <div className="grid grid-cols-1 items-start gap-6 md:grid-cols-2 md:gap-8">
+                <AnchorPicker
+                  size="lg"
+                  stretch
+                  label="Anchoring"
+                  vertical={form.panel_anchor_vertical ?? 'top'}
+                  horizontal={form.panel_anchor_horizontal ?? 'left'}
+                  onChange={(panel_anchor_vertical, panel_anchor_horizontal) =>
+                    setForm((f) => ({ ...f, panel_anchor_vertical, panel_anchor_horizontal }))
+                  }
+                />
+                <div className="min-w-0">
+                  <p className="mb-2 text-xs font-medium uppercase tracking-wide text-text-muted">
+                    Dimensions
+                  </p>
+                  <div className="flex flex-col gap-4">
+                    <label className="block text-sm">
+                      <span className="mb-1 block text-text-muted">
+                        Panel width ({form.panel_width_percent ?? 80}%)
+                      </span>
+                      <input
+                        type="range"
+                        min={20}
+                        max={100}
+                        value={form.panel_width_percent ?? 80}
+                        onChange={(e) =>
+                          setForm((f) => ({ ...f, panel_width_percent: Number(e.target.value) }))
+                        }
+                        className="w-full"
+                      />
+                    </label>
+                    <label className="block text-sm">
+                      <span className="mb-1 block text-text-muted">
+                        Max height ({form.panel_max_height_percent ?? 90}%)
+                      </span>
+                      <input
+                        type="range"
+                        min={20}
+                        max={100}
+                        value={form.panel_max_height_percent ?? 90}
+                        onChange={(e) =>
+                          setForm((f) => ({
+                            ...f,
+                            panel_max_height_percent: Number(e.target.value),
+                          }))
+                        }
+                        className="w-full"
+                      />
+                    </label>
+                    <p className="text-xs text-text-muted">Screen edge inset</p>
+                    <label className="block text-sm">
+                      <span className="mb-1 block text-text-muted">
+                        Horizontal inset ({form.panel_inset_x_percent ?? 2}%)
+                      </span>
+                      <input
+                        type="range"
+                        min={0}
+                        max={30}
+                        step={0.5}
+                        value={form.panel_inset_x_percent ?? 2}
+                        onChange={(e) =>
+                          setForm((f) => ({
+                            ...f,
+                            panel_inset_x_percent: Number(e.target.value),
+                          }))
+                        }
+                        className="w-full"
+                      />
+                    </label>
+                    <label className="block text-sm">
+                      <span className="mb-1 block text-text-muted">
+                        Vertical inset ({form.panel_inset_y_percent ?? 2}%)
+                      </span>
+                      <input
+                        type="range"
+                        min={0}
+                        max={30}
+                        step={0.5}
+                        value={form.panel_inset_y_percent ?? 2}
+                        onChange={(e) =>
+                          setForm((f) => ({
+                            ...f,
+                            panel_inset_y_percent: Number(e.target.value),
+                          }))
+                        }
+                        className="w-full"
+                      />
+                    </label>
+                    <p className="text-xs text-text-muted">Inner content padding</p>
+                    <label className="block text-sm">
+                      <span className="mb-1 block text-text-muted">
+                        Horizontal padding ({form.panel_padding_x_percent ?? 8}%)
+                      </span>
+                      <input
+                        type="range"
+                        min={0}
+                        max={30}
+                        step={0.5}
+                        value={form.panel_padding_x_percent ?? 8}
+                        onChange={(e) =>
+                          setForm((f) => ({
+                            ...f,
+                            panel_padding_x_percent: Number(e.target.value),
+                          }))
+                        }
+                        className="w-full"
+                      />
+                    </label>
+                    <label className="block text-sm">
+                      <span className="mb-1 block text-text-muted">
+                        Vertical padding ({form.panel_padding_y_percent ?? 6}%)
+                      </span>
+                      <input
+                        type="range"
+                        min={0}
+                        max={30}
+                        step={0.5}
+                        value={form.panel_padding_y_percent ?? 6}
+                        onChange={(e) =>
+                          setForm((f) => ({
+                            ...f,
+                            panel_padding_y_percent: Number(e.target.value),
+                          }))
+                        }
+                        className="w-full"
+                      />
+                    </label>
+                  </div>
+                </div>
+                      </div>
+                    </div>
+                  </section>
+                  <section className="overflow-hidden rounded-xl border border-surface/60 bg-bg-soft/60">
+                    <EditorSectionHeader
+                      title={t('sections.transitions.title')}
+                      description={t('sections.transitions.description')}
+                    />
+                    <div className="max-w-xl p-4 md:p-5">
+                      <div className="flex flex-col gap-4">
+                    <label className="block text-sm">
+                      <span className="mb-1 block text-text-muted">Enter animation</span>
+                      <select
+                        className="form-select w-full rounded-md border border-surface bg-bg pl-3 pr-9 py-2"
+                        value={form.enter_animation ?? 'fade'}
+                        onChange={(e) =>
+                          setForm((f) => ({
+                            ...f,
+                            enter_animation: e.target.value as TodoAnimationId,
+                          }))
+                        }
+                      >
+                        {TODO_ANIMATIONS.map((anim) => (
+                          <option key={anim} value={anim}>
+                            {todoAnimationLabel(anim)}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="block text-sm">
+                      <span className="mb-1 block text-text-muted">Exit animation</span>
+                      <select
+                        className="form-select w-full rounded-md border border-surface bg-bg pl-3 pr-9 py-2"
+                        value={form.exit_animation ?? 'fade'}
+                        onChange={(e) =>
+                          setForm((f) => ({
+                            ...f,
+                            exit_animation: e.target.value as TodoAnimationId,
+                          }))
+                        }
+                      >
+                        {TODO_ANIMATIONS.map((anim) => (
+                          <option key={anim} value={anim}>
+                            {todoAnimationLabel(anim)}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="block text-sm">
+                      <span className="mb-1 block text-text-muted">
+                        Duration ({form.animation_duration_ms ?? 400} ms)
+                      </span>
+                      <input
+                        type="range"
+                        min={100}
+                        max={2000}
+                        step={50}
+                        value={form.animation_duration_ms ?? 400}
+                        onChange={(e) =>
+                          setForm((f) => ({ ...f, animation_duration_ms: Number(e.target.value) }))
+                        }
+                        className="w-full"
+                      />
+                    </label>
+                      </div>
+                    </div>
+                  </section>
+                </>
+              ) : null}
+
+              {tab === 'behavior' ? (
+                <>
+                  <section className="overflow-hidden rounded-xl border border-surface/60 bg-bg-soft/60">
+                    <EditorSectionHeader
+                      title={t('sections.panelVisibility.title')}
+                      description={t('sections.panelVisibility.description')}
+                    />
+                    <div className="max-w-xl p-4 md:p-5">
+                    <div className="block text-sm">
+                      <label htmlFor="checklist-max-display-seconds" className="mb-1 block text-text-muted">
+                        {t('panel.maxDisplayLabel')}
+                      </label>
+                      <input
+                        id="checklist-max-display-seconds"
+                        type="number"
+                        min={0}
+                        max={3600}
+                        step={1}
+                        value={form.max_display_seconds ?? 0}
+                        onChange={(e) => {
+                          const raw = Number(e.target.value);
+                          setForm((f) => ({
+                            ...f,
+                            max_display_seconds:
+                              !Number.isFinite(raw) || raw <= 0 ? null : Math.round(raw),
+                          }));
+                        }}
+                        className="w-full rounded-md border border-surface bg-bg px-3 py-2"
+                      />
+                      <p className="mt-1 text-xs leading-5 text-text-muted">
+                        {t('panel.maxDisplayHint')}
+                      </p>
+                    </div>
+                    </div>
+                  </section>
+        <section
+          aria-label={t('itemBehavior.sectionTitle')}
+          className="overflow-hidden rounded-xl border border-surface/60 bg-bg-soft/60"
+        >
+          <div className="border-b border-surface bg-surface-soft/50 px-4 py-3">
+            <p className="text-xs font-semibold uppercase tracking-wide text-text-muted">
+              {t('itemBehavior.sectionTitle')}
+            </p>
+            <p className="mt-1 text-sm text-text-muted">
+              {t('itemBehavior.sectionDescription')}
             </p>
           </div>
+
+          <div className="max-w-xl space-y-5 p-4 md:p-5">
+            <div>
+              <label className="flex items-start gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  className="mt-1"
+                  checked={form.auto_show_on_item_update ?? false}
+                  onChange={(e) =>
+                    setForm((f) => ({
+                      ...f,
+                      auto_show_on_item_update: e.target.checked,
+                      auto_show_display_seconds: f.auto_show_display_seconds ?? 5,
+                      auto_show_preview_scope: f.auto_show_preview_scope ?? 'full',
+                    }))
+                  }
+                />
+                <span>{t('itemBehavior.toggleLabel')}</span>
+              </label>
+            </div>
+
+            {form.auto_show_on_item_update ? (
+              <>
+                <fieldset className="space-y-2">
+                  <legend className="mb-2 text-sm text-text-muted">
+                    {t('itemBehavior.previewScopeLabel')}
+                  </legend>
+                  {(
+                    [
+                      ['full', 'fullLabel', 'fullHint'],
+                      ['changed_group', 'changedGroupLabel', 'changedGroupHint'],
+                    ] as const
+                  ).map(([value, labelKey, hintKey]) => {
+                    const selected = (form.auto_show_preview_scope ?? 'full') === value;
+                    return (
+                      <label
+                        key={value}
+                        className={
+                          'flex cursor-pointer items-start gap-3 rounded-lg border p-3 transition-colors ' +
+                          (selected
+                            ? 'border-accent/60 bg-accent/[0.06]'
+                            : 'border-surface/60 bg-bg/40 hover:border-accent/35')
+                        }
+                      >
+                        <input
+                          type="radio"
+                          name="checklist-preview-scope"
+                          value={value}
+                          checked={selected}
+                          onChange={() =>
+                            setForm((f) => ({
+                              ...f,
+                              auto_show_preview_scope: value,
+                            }))
+                          }
+                          className="mt-1 shrink-0 accent-accent"
+                        />
+                        <span className="min-w-0">
+                          <span className="block text-sm font-medium text-text">
+                            {t(`itemBehavior.scope.${labelKey}`)}
+                          </span>
+                          <span className="mt-0.5 block text-xs leading-5 text-text-muted">
+                            {t(`itemBehavior.scope.${hintKey}`)}
+                          </span>
+                        </span>
+                      </label>
+                    );
+                  })}
+                </fieldset>
+
+                <div>
+                  <label htmlFor="checklist-auto-show-seconds" className="block text-sm">
+                    <span className="mb-1 block text-text-muted">
+                      {t('itemBehavior.timeoutLabel')}
+                    </span>
+                    <span className="flex items-center gap-2">
+                      <input
+                        id="checklist-auto-show-seconds"
+                        type="number"
+                        min={1}
+                        max={300}
+                        step={1}
+                        value={form.auto_show_display_seconds ?? 5}
+                        onChange={(e) => {
+                          const raw = Number(e.target.value);
+                          setForm((f) => ({
+                            ...f,
+                            auto_show_display_seconds:
+                              !Number.isFinite(raw) || raw <= 0
+                                ? 5
+                                : Math.min(300, Math.max(1, Math.round(raw))),
+                          }));
+                        }}
+                        className="w-24 rounded-md border border-surface bg-bg px-3 py-2 text-sm text-text outline-none focus:border-accent"
+                      />
+                      <span className="text-text-muted">{t('itemBehavior.timeoutUnit')}</span>
+                    </span>
+                  </label>
+                  <p className="mt-1.5 text-xs leading-5 text-text-muted">
+                    {t('itemBehavior.timeoutHint')}
+                  </p>
+                </div>
+              </>
+            ) : null}
+
+            <p className="border-t border-surface/40 pt-4 text-xs leading-5 text-text-muted">
+              {t('itemBehavior.previewNote')}
+            </p>
+          </div>
+        </section>
+                </>
+              ) : null}
+            </div>
+
+            {previewOpen ? (
+              <aside className="hidden xl:block">
+                <div className="sticky top-20">
+                  <ChecklistPreviewCard
+                    previewList={previewList}
+                    previewPhase={previewPhase}
+                    previewEnterReady={previewEnterReady}
+                    onTogglePreview={togglePreviewVisibility}
+                    onPreviewTransitionEnd={handlePreviewTransitionEnd}
+                    groupThumbCacheBust={groupThumbCacheBust}
+                    itemThumbCacheBust={itemThumbCacheBust}
+                    onCollapse={() => setPreviewOpen(false)}
+                    collapseLabel={t('preview.collapse')}
+                  />
+                </div>
+              </aside>
+            ) : null}
+          </div>
+        </div>
+      </div>
+
+      {previewModalOpen
+        ? createPortal(
+            <div className="fixed inset-0 z-[80] flex items-center justify-center p-4 xl:hidden">
+              <button
+                type="button"
+                aria-hidden="true"
+                tabIndex={-1}
+                onClick={() => setPreviewModalOpen(false)}
+                className="absolute inset-0 cursor-default bg-black/70"
+              />
+              <div
+                role="dialog"
+                aria-modal="true"
+                aria-label={t('preview.title')}
+                className="relative max-h-[92vh] w-full max-w-3xl overflow-y-auto"
+              >
+                <ChecklistPreviewCard
+                  previewList={previewList}
+                  previewPhase={previewPhase}
+                  previewEnterReady={previewEnterReady}
+                  onTogglePreview={togglePreviewVisibility}
+                  onPreviewTransitionEnd={handlePreviewTransitionEnd}
+                  groupThumbCacheBust={groupThumbCacheBust}
+                  itemThumbCacheBust={itemThumbCacheBust}
+                  onCollapse={() => setPreviewModalOpen(false)}
+                  collapseLabel={t('preview.close')}
+                />
+              </div>
+            </div>,
+            document.body,
+          )
+        : null}
+    </>
+  );
+}
+
+function EditorSectionHeader({
+  title,
+  description,
+}: {
+  title: string;
+  description: string;
+}) {
+  return (
+    <div className="border-b border-surface/50 px-4 py-3">
+      <h2 className="text-sm font-semibold text-text">{title}</h2>
+      <p className="mt-0.5 text-xs text-text-muted">{description}</p>
+    </div>
+  );
+}
+
+interface ChecklistPreviewCardProps {
+  previewList: TodoListDetailDto | null;
+  previewPhase: PreviewPhase;
+  previewEnterReady: boolean;
+  onTogglePreview: () => void;
+  onPreviewTransitionEnd: (event: React.TransitionEvent<HTMLDivElement>) => void;
+  groupThumbCacheBust: Record<number, number>;
+  itemThumbCacheBust: Record<number, number>;
+  onCollapse?: () => void;
+  collapseLabel?: string;
+}
+
+function ChecklistPreviewCard({
+  previewList,
+  previewPhase,
+  previewEnterReady,
+  onTogglePreview,
+  onPreviewTransitionEnd,
+  groupThumbCacheBust,
+  itemThumbCacheBust,
+  onCollapse,
+  collapseLabel,
+}: ChecklistPreviewCardProps) {
+  const { t } = useTranslation('checklistEditor');
+
+  return (
+    <section
+      aria-label={t('preview.title')}
+      className="overflow-hidden rounded-xl border border-surface/60 bg-bg-soft/60"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-surface/50 px-4 py-3">
+        <div className="min-w-0">
+          <p className="text-xs font-semibold uppercase tracking-wide text-text-muted">
+            {t('preview.title')}
+          </p>
+          <p className="mt-0.5 text-xs text-text-muted">{t('preview.description')}</p>
+        </div>
+        <div className="flex items-center gap-1.5">
           {previewList ? (
             <button
               type="button"
               disabled={previewPhase === 'entering' || previewPhase === 'exiting'}
-              onClick={togglePreviewVisibility}
-              className="rounded-md border border-surface px-3 py-1.5 text-sm hover:border-accent disabled:cursor-not-allowed disabled:opacity-50"
+              onClick={onTogglePreview}
+              className={buttonClassName({ variant: 'secondary', size: 'sm' })}
             >
               {previewPhase === 'visible' || previewPhase === 'entering'
-                ? 'Hide checklist'
-                : 'Show checklist'}
+                ? t('preview.hideLocal')
+                : t('preview.showLocal')}
+            </button>
+          ) : null}
+          {onCollapse ? (
+            <button
+              type="button"
+              onClick={onCollapse}
+              aria-label={collapseLabel}
+              title={collapseLabel}
+              className={buttonClassName({ variant: 'ghost', size: 'sm' })}
+            >
+              {collapseLabel}
             </button>
           ) : null}
         </div>
-        <div className="p-4 md:p-5">
+      </div>
+      <div className="p-3 md:p-4">
         {previewList ? (
           <div className="todo-preview-panel">
             <img
@@ -2350,7 +2541,7 @@ export default function ChecklistEditorPage({ mode }: { mode: 'create' | 'edit' 
                       ? todoAnimationDataAttrs(previewList.exit_animation)
                       : todoAnimationDataAttrs(previewList.enter_animation)
                   }
-                  onTransitionEnd={handlePreviewTransitionEnd}
+                  onTransitionEnd={onPreviewTransitionEnd}
                   thumbnailCacheBust={{
                     groups: groupThumbCacheBust,
                     items: itemThumbCacheBust,
@@ -2361,13 +2552,10 @@ export default function ChecklistEditorPage({ mode }: { mode: 'create' | 'edit' 
           </div>
         ) : (
           <div className="rounded-lg border border-dashed border-surface px-4 py-12 text-center text-sm text-text-muted">
-            Enter a panel title to see the preview.
+            {t('preview.empty')}
           </div>
         )}
-        </div>
-      </section>
-
       </div>
-    </>
+    </section>
   );
 }

@@ -1,11 +1,67 @@
 const checklistEditor = {
+  header: {
+    back: 'Checklists',
+    onAir: 'On air',
+    autoSave: 'Auto-save',
+    saved: 'All changes saved',
+    unsaved: 'Unsaved changes',
+    autoSaving: 'Saving changes…',
+    showOnOverlay: 'Show on overlay',
+    hide: 'Hide',
+    showPreview: 'Preview',
+    hidePreview: 'Hide preview',
+    save: 'Save',
+    saving: 'Saving…',
+  },
   tabs: {
-    itemBehavior: 'Item behavior',
+    content: 'Content',
+    appearance: 'Appearance',
+    behavior: 'Behavior',
+  },
+  sections: {
+    identity: {
+      title: 'Identity',
+      description: 'Internal checklist name and the title shown on the overlay.',
+    },
+    content: {
+      visibilityNote:
+        'Visibility here controls manual Show and Full checklist previews. Changed group only previews ignore column/group visibility and show just the toggled group.',
+    },
+    background: {
+      title: 'Background',
+      description: 'Panel background image or color, and transparency.',
+    },
+    typography: {
+      title: 'Typography & colors',
+      description: 'Fonts, sizes, colors, and row shading.',
+    },
+    layout: {
+      title: 'Panel layout',
+      description: 'Anchor, size, insets, and inner spacing. Watch the live preview while adjusting.',
+    },
+    transitions: {
+      title: 'Transitions',
+      description: 'Enter and exit animations when the panel appears or hides.',
+    },
+    panelVisibility: {
+      title: 'Panel visibility',
+      description:
+        'Auto-hide behavior when the checklist is shown manually or is already visible.',
+    },
+  },
+  preview: {
+    title: 'Live preview',
+    description: 'Local preview — does not affect OBS.',
+    hideLocal: 'Hide checklist',
+    showLocal: 'Show checklist',
+    collapse: 'Collapse preview',
+    close: 'Close preview',
+    empty: 'Enter a panel title to see the preview.',
   },
   panel: {
     maxDisplayLabel: 'Max display time (seconds, 0 = until manual hide)',
     maxDisplayHint:
-      'Applies when the checklist is shown manually or is already visible. Item toggle previews use their own timeout in Item behavior.',
+      'Applies when the checklist is shown manually or is already visible. Item toggle previews use their own timeout in Behavior → Item behavior.',
   },
   itemBehavior: {
     sectionTitle: 'Item behavior',

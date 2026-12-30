@@ -186,6 +186,16 @@ Padrão usado nos cartões de Panels:
 - `+ Texto` não abre modal: cria o widget de markdown já em modo de edição, com o `textarea` focado.
 - Durante a edição de um texto markdown, esconder os controles sobrepostos do widget (arrastar, remover e redimensionar) e usar uma barra própria em fluxo com **Pronto**. A edição termina por **Pronto**, `Escape` ou perda de foco para fora do widget. No modo de edição com o markdown renderizado, reservar espaço no topo para o conteúdo não ficar sob os controles.
 
+## Editores complexos com preview
+
+Referência: editor de checklist.
+
+- Barra de comando sticky com voltar, título, estado (ex.: On air), estado de salvamento, ações de overlays e Salvar. Salvar fica desabilitado quando não há alterações pendentes.
+- Abas principais por intenção, sem abas aninhadas: **Content**, **Appearance** e **Behavior**. Content é a aba padrão.
+- Conteúdo/identidade ficam em Content; aparência visual é agrupada em cartões (Background, Typography & colors, Panel layout, Transitions); timers e regras de exibição ficam em Behavior.
+- Preview em rail lateral sticky em telas largas (`xl+`), recolhido por padrão em Content e aberto em Appearance/Behavior; em telas menores, abre em modal/drawer pelo botão Preview.
+- Trocar de aba volta a rolagem para o topo.
+
 ## Checklist overlay timers
 
 - `max_display_seconds` controls the checklist panel when shown manually or already visible; `0`/empty means it stays until manual Hide.
