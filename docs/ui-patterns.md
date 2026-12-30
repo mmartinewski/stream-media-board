@@ -1,0 +1,193 @@
+# Padrões de UI da revisão incremental
+
+Este documento registra decisões de UX/UI tomadas durante a revisão tela a tela. A tela **Panels** (`frontend/src/pages/ControlDashboardsListPage.tsx` e `ControlPanelPage.tsx`) é a primeira referência implementada.
+
+Toda nova tela revisada deve seguir estes padrões. Quando uma tela introduzir um padrão reutilizável novo, documente aqui antes de replicá-lo em outras telas.
+
+## Fluxo de trabalho
+
+- Revisar **uma tela por vez**, commitando cada tela ou correção separadamente.
+- Não fazer bump de versão nem publicar release sem aprovação explícita do usuário.
+- Antes de criar um componente, procurar um equivalente existente. Reutilize, promova o existente para compartilhado ou adapte; só crie algo novo quando não houver base reaproveitável.
+- Não reescrever telas ainda não revisadas. Mudanças em componentes compartilhados devem preservar o comportamento das demais telas.
+- Textos novos de UI ficam em inglês e passam pelo i18next; veja [`docs/i18n.md`](i18n.md). Não adicionar strings visíveis hardcoded em telas revisadas.
+- Quando uma tela introduzir um padrão reutilizável novo (modal, notificação, ação de cartão, fluxo de CRUD etc.), atualizar este documento no mesmo commit.
+- Validar com typecheck e build. Em testes que criam ou alteram registros, usar dados temporários e removê-los ao final.
+
+## Base visual e componentes
+
+Componentes e utilitários compartilhados em `frontend/src/components/ui/`:
+
+| Peça | Uso |
+| --- | --- |
+| `PAGE_CONTENT_CLASS` (`pageLayout.ts`) | Largura padrão de páginas de consulta e edição: `mx-auto w-full max-w-5xl`. |
+| `PageHeader` | Cabeçalho sticky de páginas comuns. Assume que o `<main>` do shell tem `py-4` e `px-3 sm:px-4`; não usar em telas com `MediaToolbar`. |
+| `SearchField` | Campo de busca com ícone, botão de limpar e rótulos acessíveis. |
+| `EmptyState` | Estado vazio ou sem resultados, com ícone, título, descrição e ação opcional. |
+| `buttonClassName` (`buttonStyles.ts`) | Classes de botão por variante e tamanho. |
+
+Variantes de botão em `buttonStyles.ts`:
+
+- `primary`: ação principal da tela (indigo `accent-strong` com texto branco).
+- `secondary`: ação neutra, contorno e fundo `bg-bg-soft`.
+- `ghost`: ação terciária sem borda.
+- `danger`: ação destrutiva textual, para menus e linhas de cartão.
+- `dangerSolid`: confirmação destrutiva preenchida em vermelho, para modais.
+
+Cores de destaque: `accent` continua sendo a cor de identidade; `accent.strong` é usado em preenchimentos com texto branco e `accent.highlight` em ícones/destaques sobre fundo escuro. Não usar `text-white` sobre `accent` padrão em texto pequeno.
+
+Cabeçalhos de seção, cartões e superfícies seguem o padrão da tela Panels: `bg-bg-soft`, bordas `border-surface/60`, cantos `rounded-xl` para cartões e `rounded-lg` para controles.
+
+Não introduzir uma paleta, conjunto de sombras ou componente paralelo (outro toast, outro botão primário, outro modal) por tela. Se faltar uma variação, estenda o helper/componente existente. Ícones devem ser reaproveitados dos módulos já existentes antes de desenhar novos SVGs.
+
+## Modais
+
+Telas revisadas **não usam `window.confirm`, `window.alert` ou `window.prompt`**. Confirmações e formulários curtos usam um modal próprio.
+
+### Estrutura e acessibilidade
+
+- Renderizar via `createPortal(..., document.body)`.
+- Overlay `fixed inset-0 z-[80] flex items-center justify-center p-4`, com backdrop `bg-black/70`.
+- O backdrop é um botão `aria-hidden="true"`, `tabIndex={-1}`, desabilitado durante operações assíncronas. `Escape`, clique no backdrop e o botão Cancelar fecham o modal quando não há operação em andamento.
+- Painel: `w-full max-w-md rounded-xl border border-surface/70 bg-bg-soft p-5 shadow-2xl`.
+- Modal de formulário: `role="dialog"`, `aria-modal="true"`, `aria-labelledby`.
+- Modal de confirmação destrutiva: `role="alertdialog"`, `aria-modal="true"`, `aria-labelledby` e `aria-describedby`.
+- Prender o foco dentro do modal (Tab e Shift+Tab circulam pelos controles habilitados).
+- Definir foco inicial explícito:
+  - formulário: primeiro campo, com texto selecionado;
+  - confirmação destrutiva: botão **Cancel**;
+- Ao fechar por Cancelar/Escape/backdrop, devolver o foco ao elemento que abriu o modal.
+- Enquanto a operação assíncrona roda, desabilitar os botões e mostrar o rótulo de progresso (`Saving…`, `Deleting…`).
+- Em erro da API, manter o modal aberto, reabilitar os controles e mostrar o erro via toast. Em sucesso, fechar o modal e atualizar a tela apenas com a resposta do servidor.
+
+### Modal de formulário curto
+
+Referência: `RenamePanelDialog` em `ControlDashboardsListPage.tsx`.
+
+- Título, descrição curta, campo com `<label>`, ações **Cancel** e **Salvar** alinhadas à direita.
+- `Enter` envia o formulário.
+- Salvar fica desabilitado com valor vazio ou durante o salvamento.
+- Se o valor não mudou, fechar sem chamar a API.
+
+### Modal de confirmação destrutiva
+
+Referência: `DeletePanelDialog` em `ControlDashboardsListPage.tsx`.
+
+- Título em forma de pergunta (`Delete panel?`) e descrição com o nome do item e aviso de irreversibilidade.
+- Ação destrutiva com variante `dangerSolid` e rótulo explícito (`Delete`, não apenas “OK”).
+- Foco inicial em **Cancel**.
+- Se o item não puder ser excluído (por exemplo, último painel), a ação já fica desabilitada no menu com explicação, e a API também rejeita a operação.
+
+### Evolução
+
+`RenamePanelDialog` e `DeletePanelDialog` ainda vivem na página Panels. Quando outra tela precisar de um modal de confirmação, extrair um `ConfirmDialog`/`Modal` reutilizável para `frontend/src/components/ui/` usando essas implementações como referência. Não criar uma terceira cópia local.
+
+## Notificações (toasts)
+
+- Usar `useTopCenterToast` (`frontend/src/components/TopCenterToast.tsx`) para feedback de sucesso e erro nas telas revisadas.
+- O toast aparece no topo central, tem `role="alert"`, fecha sozinho em 3,5 s e possui botão de fechar com rótulo traduzido em `common.actions.closeNotification`.
+- Erros de API são exibidos por um helper `showError`, com a mensagem retornada pela API.
+- Usar toast de sucesso quando a pessoa permanece na mesma tela (por exemplo, após renomear).
+- Quando a ação navega para outra tela (criar painel, duplicar e abrir em edição), **não** disparar toast na tela que será desmontada; o estado da navegação é o feedback.
+- Não criar um novo componente de toast por tela. Existem implementações legadas em outras telas; a consolidação global acontece quando essas telas forem revisadas.
+
+## Estados, erros e atualização de dados
+
+- Toda tela que carrega dados deve tratar explicitamente: carregando, vazio, busca sem resultados (quando houver busca) e erro.
+- Estados de carregamento usam `role="status"` com texto para leitores de tela (skeleton ou mensagem).
+- Ações assíncronas desabilitam o controle durante a requisição e exibem rótulo de progresso; evitar duplo envio.
+- Não fazer atualização otimista em create, update, duplicate ou delete. A lista/estado local só muda depois da resposta do servidor, usando os dados retornados por ela.
+- Em erro de API, o estado atual permanece intacto, o erro é exibido via toast e, se houver modal aberto, ele continua aberto para nova tentativa.
+- Textos de erro técnicos retornados pela API são exibidos como vieram. Traduzi-los exige códigos de erro estáveis na API e está fora do escopo atual.
+
+## Idioma e formatação
+
+- Namespace de tradução por domínio de tela (`panels`, futuramente `checklists`, `gifs` etc.); textos realmente compartilhados ficam em `common`, `nav` ou `shell`.
+- Usar interpolação (`{{name}}`) e nunca concatenar fragmentos traduzidos.
+- Pluralização via chaves `_one` / `_other` do i18next; não montar “1 item / 2 itens” manualmente.
+- Datas, horas e números usam `Intl` com o idioma ativo (`i18n.resolvedLanguage || i18n.language`), não `toLocaleString()` sem locale.
+- Conteúdo do usuário (nomes de painéis, clipes, categorias etc.) não é traduzido.
+
+## Acessibilidade e teclado
+
+- Botões somente com ícone precisam de `aria-label`; usar `title` quando o ícone não for óbvio.
+- Links de navegação usam `aria-current="page"`; o shell já fornece skip link e move o foco para `<main>` na troca de rota.
+- Modais, menus e seletores seguem as regras de foco e teclado deste documento (foco inicial, foco preso, `Escape` e devolução de foco).
+- Campos de formulário têm `<label>` ou `aria-label`; controles desabilitados devem ter motivo claro (texto de ajuda ou `title`).
+
+## Ações de cartão e CRUD
+
+Padrão usado nos cartões de Panels:
+
+- Ação principal visível: **Open** (link para a tela de detalhe).
+- Ações secundárias ficam no menu **⋯** (`MoreIcon`), com `aria-haspopup="menu"`, `aria-expanded`, `role="menu"` e itens `role="menuitem"`.
+- Ordem do menu: **Edit layout**, **Duplicate**, **Rename**, separador, **Delete**.
+- O menu foca o primeiro item habilitado ao abrir; ↑/↓ percorrem itens habilitados; `Escape` fecha e devolve o foco ao gatilho; clique fora fecha.
+- `Delete` fica separado visualmente e desabilitado quando a regra de negócio impede a exclusão.
+
+### Create
+
+- A tela de lista usa nome padrão traduzido (`panels.defaultName`) e envia `POST /api/control-dashboard`.
+- Após criar, navega para `/panel/:id`. Não manter cópia local antes da confirmação do servidor.
+
+### Read
+
+- Lista carregada de `GET /api/control-dashboard`.
+- Estados distintos: carregando (skeleton com `role="status"` e texto para leitores de tela), vazio, busca sem resultados e lista.
+- Contagem de resultados em `aria-live="polite"`; usar pluralização do i18next (`count_one` / `count_other`).
+- Datas formatadas com `Intl.DateTimeFormat` no idioma ativo.
+
+### Update / Rename
+
+- Rename usa `PATCH /api/control-dashboard/:id` com `{ name }`.
+- A lista só é atualizada depois da resposta do servidor, substituindo os campos do item pelo retorno da API.
+- Toast de sucesso: `Panel renamed to "…".`.
+- Renomear para o mesmo nome não faz requisição.
+
+### Delete
+
+- Sempre confirmar por modal.
+- Enviar `DELETE /api/control-dashboard/:id` somente após a confirmação.
+- Remover o item da lista após sucesso.
+- O backend recusa excluir o último painel; a UI também desabilita a ação e explica a regra.
+
+### Duplicate
+
+- Sempre duplicar no servidor com `POST /api/control-dashboard/:id/duplicate`; não recriar widgets no cliente.
+- O repositório `duplicateControlDashboard` copia painel e widgets numa transação usando `INSERT ... SELECT`, preservando grid, referências, markdown e ordem.
+- O nome pode ser enviado pelo cliente. Panels gera nomes traduzidos e únicos no cliente com `panels.duplicate.name` / `panels.duplicate.numberedName`, comparando nomes sem diferenciar maiúsculas/minúsculas (`Name (copy)`, `Name (copy 2)`, …). Se nenhum nome for enviado, o backend usa `"<nome> (copy)"`.
+- Depois de duplicar, abrir imediatamente a cópia em modo de edição: `/panel/:id?edit=1`. Por envolver navegação, não mostrar toast da tela de lista.
+
+### Modo de edição por URL
+
+- `ControlPanelPage` lê `?edit=1` para iniciar em modo de edição.
+- O botão **Edit layout** do cartão e o fluxo de **Duplicate** usam essa URL.
+- Ao salvar ou cancelar a edição, o parâmetro `edit` é removido com `replace`; ao ativar a edição manualmente, ele é adicionado. Assim o estado sobrevive a um refresh e não fica preso após sair da edição.
+
+### Consistência de dados
+
+- Atualizações de lista usam a resposta do servidor; não fazer atualização otimista em create, rename, duplicate ou delete.
+- Erros de API não alteram a lista local e são exibidos via toast (e mantêm o modal aberto quando houver modal).
+
+## Seletores, busca e foco
+
+- Ao abrir um modal seletor (`+ Macro`, `+ Clipe`, `+ GIF`), o campo de busca recebe foco automaticamente.
+- A busca de seletores usa o mesmo critério da tela de consulta correspondente:
+  - **Clipes:** `fetchGlobalSearchClips` (`GET /api/clips?search=...`), que pesquisa título, categoria e tags — nunca filtrar apenas por título no cliente.
+  - **GIFs salvos:** `api.searchMedia({ q, local: true, limit: 200 })`, mesma busca local da tela de GIFs.
+- Buscas de seletores são feitas no servidor, com debounce (200 ms para clipes, 300 ms para GIFs) e proteção contra respostas fora de ordem; exibem carregamento, erro e vazio.
+- Regra geral: se o seletor adiciona um tipo de item que já tem tela de consulta, ele deve reutilizar a mesma consulta/helper dessa tela, e não uma aproximação local. Se não houver tela de consulta equivalente (por exemplo, macros), o filtro local por nome/descrição é aceitável.
+- `+ Texto` não abre modal: cria o widget de markdown já em modo de edição, com o `textarea` focado.
+- Durante a edição de um texto markdown, esconder os controles sobrepostos do widget (arrastar, remover e redimensionar) e usar uma barra própria em fluxo com **Pronto**. A edição termina por **Pronto**, `Escape` ou perda de foco para fora do widget. No modo de edição com o markdown renderizado, reservar espaço no topo para o conteúdo não ficar sob os controles.
+
+## Checklist para a próxima tela
+
+1. Ler este documento e [`docs/i18n.md`](i18n.md).
+2. Identificar componentes e padrões já existentes antes de criar novos.
+3. Criar/atualizar o namespace de tradução da tela, sem strings hardcoded.
+4. Reutilizar `PageHeader`, `SearchField`, `EmptyState` e `buttonClassName` quando aplicável.
+5. Usar modal próprio para confirmações e `TopCenterToast` para feedback.
+6. Em operações assíncronas, refletir estados de carregamento/erro e não atualizar estado antes da resposta do servidor.
+7. Testar desktop e mobile, teclado/foco e ações destrutivas.
+8. Atualizar este documento se a tela introduzir um padrão reutilizável novo.
+9. Commitar a tela separadamente, sem bump de versão até aprovação.
