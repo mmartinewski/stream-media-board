@@ -18,6 +18,26 @@
   display: none;
 }
 
+.twitch-preset-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgb(71 85 105 / 0.8) transparent;
+}
+
+.twitch-preset-scroll::-webkit-scrollbar {
+  width: 8px;
+}
+
+.twitch-preset-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.twitch-preset-scroll::-webkit-scrollbar-thumb {
+  border: 2px solid transparent;
+  border-radius: 999px;
+  background: rgb(71 85 105 / 0.8);
+  background-clip: content-box;
+}
+
 .form-color {
   appearance: none;
   -webkit-appearance: none;

@@ -54,7 +54,7 @@ Documentos relacionados: [`docs/ui-patterns.md`](ui-patterns.md) (padrões já d
 - **Remover `window.confirm`/`alert`/`prompt` restantes:** substituir por modais próprios conforme cada tela for revisada.
 - **Barra de rolagem nativa clara:** com a rolagem interna do shell, a barra de rolagem do Windows/Chrome aparece clara no tema escuro. Avaliar `color-scheme: dark` ou estilo de scrollbar no shell.
 - **Mensagem de painel vazio em modo de edição:** em `ControlPanelPage`, ao abrir um painel vazio já em edição, a mensagem ainda diz “Entre em Editar painel e adicione widgets”. Ajustar quando a tela de detalhe/edição de painel for revisada.
-- **Passe de inglês nas telas ainda não revisadas:** navegação, shell, Panels, Checklists, OBS macros, Streamer.bot events e Cue sound já estão em inglês, mas GIFs, Alert triggers, Twitch presets, Layout areas, Checklist editor, ControlPanelPage e telas de clipes ainda misturam português e inglês. A estratégia atual é traduzir cada tela ao revisá-la; reavaliar se será necessário um passe global antes de fechar a revisão.
+- **Passe de inglês nas telas ainda não revisadas:** navegação, shell, Panels, Checklists, OBS macros, Streamer.bot events, Cue sound, Alert triggers, Twitch presets, Checklist editor e ControlPanelPage já estão em inglês; GIFs, Layout areas e telas de clipes ainda podem misturar português e inglês. A estratégia atual é traduzir cada tela ao revisá-la; reavaliar se será necessário um passe global antes de fechar a revisão.
 - **Filtros de Streamer.bot events:** hoje aplicam automaticamente ao mudar data/tipo e também pelo botão Apply; confirmar se deve permanecer assim.
 
 ## 3. Fila sugerida de telas
@@ -68,7 +68,7 @@ Documentos relacionados: [`docs/ui-patterns.md`](ui-patterns.md) (padrões já d
 | — | **Cue sound** | Revisada em `0.45.0`. |
 | 1 | **GIFs** | Galeria + configuração da integração; revisar também estados da busca. |
 | 2 | **Alert triggers** | Lista de configuração; avaliar modal de seleção de mídia e ações por gatilho. |
-| 3 | **Twitch presets** | Lista mestre-detalhe + editor; revisar formulário e estados de conexão. |
+| 3 | **Twitch presets** | Revisada (pendente de release): barra sticky, lista compacta com busca, editor agrupado, estados de carregamento/erro/vazio e confirmação de exclusão. |
 | 4 | **Layout areas** | Editor de palco e preview ao vivo; revisar barra de ações e estados. |
 | — | **Checklist editor** | Reestruturado (barra sticky, abas Content/Appearance/Behavior, preview em rail); pendente de release. |
 | 6 | **Painel — detalhe/edição** (`ControlPanelPage`) | Aplicar padrões de edição e i18n; corrigir mensagem de painel vazio em edição. |

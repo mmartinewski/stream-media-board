@@ -10,7 +10,17 @@ import {
   type TwitchStreamPreset,
   type TwitchStreamPresetInput,
 } from '../lib/api';
+import { useTopCenterToast } from '../components/TopCenterToast';
+import { TwitchIcon } from '../components/navigation/navIcons';
 import ContentClassificationDropdown from '../components/twitch/ContentClassificationDropdown';
+import CardActionMenu from '../components/ui/CardActionMenu';
+import ConfirmDialog from '../components/ui/ConfirmDialog';
+import EmptyState from '../components/ui/EmptyState';
+import PageHeader from '../components/ui/PageHeader';
+import SearchField, { SearchIcon } from '../components/ui/SearchField';
+import { PlusIcon } from '../components/ui/icons';
+import { buttonClassName } from '../components/ui/buttonStyles';
+import { PAGE_CONTENT_CLASS } from '../components/ui/pageLayout';
 
 type PresetForm = TwitchStreamPresetInput;
 
@@ -26,6 +36,9 @@ const EMPTY_FORM: PresetForm = {
   content_classification_labels: [],
   is_branded_content: false,
 };
+
+const FIELD_CLASS =
+  'w-full rounded-lg border border-surface/70 bg-bg px-3 py-2 text-sm text-text outline-none transition-colors placeholder:text-text-muted/60 focus:border-accent focus:ring-2 focus:ring-accent/20 disabled:cursor-not-allowed disabled:opacity-50';
 
 function presetToForm(preset: TwitchStreamPreset): PresetForm {
   return {
@@ -51,12 +64,19 @@ export default function TwitchPresetsPage() {
   const [contentLabels, setContentLabels] = useState<TwitchContentClassificationLabel[]>([]);
   const [lockedContentLabels, setLockedContentLabels] = useState<string[]>([]);
   const [lockedLabelsLoading, setLockedLabelsLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<number | 'new' | null>(null);
   const [form, setForm] = useState<PresetForm>(EMPTY_FORM);
-  const [error, setError] = useState<string | null>(null);
-  const [success, setSuccess] = useState<string | null>(null);
+  const [editingBaseline, setEditingBaseline] = useState('');
+  const [deleteTarget, setDeleteTarget] = useState<TwitchStreamPreset | null>(null);
+  const [deletingId, setDeletingId] = useState<number | null>(null);
+  const deleteReturnFocusRef = useRef<HTMLElement | null>(null);
   const [saving, setSaving] = useState(false);
   const [applyingId, setApplyingId] = useState<number | null>(null);
+  const [connecting, setConnecting] = useState(false);
+  const [disconnecting, setDisconnecting] = useState(false);
+  const [savingConfig, setSavingConfig] = useState(false);
   const [showConfig, setShowConfig] = useState(false);
   const [clientId, setClientId] = useState('');
   const [clientSecret, setClientSecret] = useState('');
@@ -78,42 +98,61 @@ export default function TwitchPresetsPage() {
   const tagDebounce = useRef<ReturnType<typeof setTimeout> | null>(null);
   const tagListRef = useRef<HTMLUListElement>(null);
   const devicePollTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const { showToast, toastPortal } = useTopCenterToast();
+
+  const showError = useCallback(
+    (err: unknown) => {
+      showToast(err instanceof Error ? err.message : String(err), 'error');
+    },
+    [showToast],
+  );
 
   const reload = useCallback(async () => {
-    const [statusRes, presetsRes] = await Promise.all([
-      api.getTwitchStatus(),
-      api.getTwitchPresets(),
-    ]);
-    setStatus(statusRes);
-    setPresets(presetsRes.presets);
-    if (statusRes.connected) {
-      try {
-        const labelsRes = await api.getTwitchContentLabels();
-        setContentLabels(labelsRes.labels);
-      } catch {
-        /* labels require connection */
+    setLoadError(null);
+    try {
+      const [statusRes, presetsRes] = await Promise.all([
+        api.getTwitchStatus(),
+        api.getTwitchPresets(),
+      ]);
+      setStatus(statusRes);
+      setPresets(presetsRes.presets);
+      if (statusRes.connected) {
+        try {
+          const labelsRes = await api.getTwitchContentLabels();
+          setContentLabels(labelsRes.labels);
+        } catch {
+          /* labels require connection */
+        }
+      } else {
+        setContentLabels([]);
       }
+    } catch (err: unknown) {
+      setLoadError(err instanceof Error ? err.message : String(err));
+      throw err;
     }
   }, []);
 
   useEffect(() => {
-    void reload().catch((err: unknown) => {
-      setError(err instanceof Error ? err.message : String(err));
-    });
+    setLoading(true);
+    void reload()
+      .catch(() => {
+        /* loadError renders the retry state */
+      })
+      .finally(() => setLoading(false));
   }, [reload]);
 
   useEffect(() => {
     const oauth = searchParams.get('oauth');
     const oauthError = searchParams.get('oauth_error');
     if (oauth === 'success') {
-      setSuccess('Conta Twitch conectada com sucesso.');
+      showToast(t('feedback.connected'), 'success');
       setSearchParams({}, { replace: true });
-      void reload();
+      void reload().catch(showError);
     } else if (oauthError) {
-      setError(`Falha ao conectar Twitch: ${oauthError}`);
+      showToast(t('feedback.oauthError', { message: oauthError }), 'error');
       setSearchParams({}, { replace: true });
     }
-  }, [searchParams, setSearchParams, reload]);
+  }, [searchParams, setSearchParams, reload, showError, showToast, t]);
 
   useEffect(() => {
     if (!status?.connected || !categoryMenuOpen) {
@@ -214,14 +253,14 @@ export default function TwitchPresetsPage() {
               stopDevicePoll();
               setDeviceAuth(null);
               setStatus(result);
-              setSuccess('Conta Twitch conectada com sucesso.');
+              showToast(t('feedback.connected'), 'success');
               await reload();
               return;
             }
             if (result.status === 'error') {
               stopDevicePoll();
               setDeviceAuth(null);
-              setError(result.message);
+              showToast(result.message, 'error');
               return;
             }
             const nextInterval =
@@ -230,12 +269,12 @@ export default function TwitchPresetsPage() {
           } catch (err: unknown) {
             stopDevicePoll();
             setDeviceAuth(null);
-            setError(err instanceof Error ? err.message : String(err));
+            showError(err);
           }
         })();
       }, intervalSec * 1000);
     },
-    [reload, stopDevicePoll],
+    [reload, showError, showToast, stopDevicePoll, t],
   );
 
   const resetEditorFields = useCallback(() => {
@@ -250,48 +289,53 @@ export default function TwitchPresetsPage() {
 
   const openEdit = useCallback(
     (preset: TwitchStreamPreset) => {
+      const nextForm = presetToForm(preset);
       setEditingId(preset.id);
-      setForm(presetToForm(preset));
+      setForm(nextForm);
+      setEditingBaseline(JSON.stringify(nextForm));
       resetEditorFields();
-      setError(null);
-      setSuccess(null);
     },
     [resetEditorFields],
   );
 
   const startNew = useCallback(() => {
+    const nextForm = { ...EMPTY_FORM, sort_order: presets.length * 10 };
     setEditingId('new');
-    setForm({ ...EMPTY_FORM, sort_order: presets.length * 10 });
+    setForm(nextForm);
+    setEditingBaseline(JSON.stringify(nextForm));
     resetEditorFields();
-    setError(null);
-    setSuccess(null);
   }, [presets.length, resetEditorFields]);
 
   const closeEditor = useCallback(() => {
     setEditingId(null);
     setForm(EMPTY_FORM);
+    setEditingBaseline('');
     resetEditorFields();
   }, [resetEditorFields]);
 
   const handleSave = async () => {
     setSaving(true);
-    setError(null);
-    setSuccess(null);
     try {
       if (editingId === 'new') {
         const created = await api.createTwitchPreset(form);
         setPresets((prev) => [...prev, created].sort(sortPresets));
+        const savedForm = presetToForm(created);
         setEditingId(created.id);
-        setSuccess(t('feedback.created'));
+        setForm(savedForm);
+        setEditingBaseline(JSON.stringify(savedForm));
+        showToast(t('feedback.created'), 'success');
       } else if (typeof editingId === 'number') {
         const updated = await api.updateTwitchPreset(editingId, form);
         setPresets((prev) =>
           prev.map((p) => (p.id === updated.id ? updated : p)).sort(sortPresets),
         );
-        setSuccess(t('feedback.saved'));
+        const savedForm = presetToForm(updated);
+        setForm(savedForm);
+        setEditingBaseline(JSON.stringify(savedForm));
+        showToast(t('feedback.saved'), 'success');
       }
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : String(err));
+      showError(err);
     } finally {
       setSaving(false);
     }
@@ -299,49 +343,61 @@ export default function TwitchPresetsPage() {
 
   const handleApply = async (id: number) => {
     setApplyingId(id);
-    setError(null);
-    setSuccess(null);
     try {
       const result = await api.applyTwitchPreset(id);
-      setSuccess(t('feedback.applied', { name: result.preset.name }));
+      showToast(t('feedback.applied', { name: result.preset.name }), 'success');
       if (result.preset.game_id && form.game_id === result.preset.game_id) {
         await fetchLockedLabels(result.preset.game_id);
       }
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : String(err));
+      showError(err);
     } finally {
       setApplyingId(null);
     }
   };
 
-  const handleDelete = async (id: number) => {
-    if (!confirm(t('actions.deleteConfirm'))) return;
-    setError(null);
+  const openDelete = (preset: TwitchStreamPreset, trigger: HTMLButtonElement | null) => {
+    deleteReturnFocusRef.current = trigger;
+    setDeleteTarget(preset);
+  };
+
+  const closeDelete = () => {
+    if (deletingId != null) return;
+    setDeleteTarget(null);
+    const target = deleteReturnFocusRef.current;
+    window.requestAnimationFrame(() => target?.focus());
+  };
+
+  const handleDeleteConfirm = async () => {
+    if (!deleteTarget) return;
+    const id = deleteTarget.id;
+    setDeletingId(id);
     try {
       await api.deleteTwitchPreset(id);
       setPresets((prev) => prev.filter((p) => p.id !== id));
       if (editingId === id) closeEditor();
-      setSuccess(t('feedback.deleted'));
+      setDeleteTarget(null);
+      showToast(t('feedback.deleted'), 'success');
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : String(err));
+      showError(err);
+    } finally {
+      setDeletingId(null);
     }
   };
 
   const handleDuplicate = async (id: number) => {
-    setError(null);
     try {
       const copy = await api.duplicateTwitchPreset(id);
       setPresets((prev) => [...prev, copy].sort(sortPresets));
       openEdit(copy);
-      setSuccess(t('feedback.duplicated'));
+      showToast(t('feedback.duplicated'), 'success');
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : String(err));
+      showError(err);
     }
   };
 
   const handleConnect = async () => {
-    setError(null);
-    setSuccess(null);
+    setConnecting(true);
     try {
       const started = await api.startTwitchDeviceAuth();
       setDeviceAuth({
@@ -351,7 +407,9 @@ export default function TwitchPresetsPage() {
       });
       scheduleDevicePoll(started.interval);
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : String(err));
+      showError(err);
+    } finally {
+      setConnecting(false);
     }
   };
 
@@ -361,7 +419,7 @@ export default function TwitchPresetsPage() {
   };
 
   const handleSaveConfig = async () => {
-    setError(null);
+    setSavingConfig(true);
     try {
       const body: { client_id?: string; client_secret?: string } = {};
       if (clientId.trim()) body.client_id = clientId.trim();
@@ -370,17 +428,29 @@ export default function TwitchPresetsPage() {
       setStatus(saved);
       setClientId('');
       setClientSecret('');
-      setSuccess(t('feedback.configSaved'));
+      showToast(t('feedback.configSaved'), 'success');
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : String(err));
+      showError(err);
+    } finally {
+      setSavingConfig(false);
     }
   };
 
   const handleLogout = async () => {
-    await api.twitchLogout();
-    setStatus((s) => (s ? { ...s, connected: false, broadcaster_login: null, broadcaster_display_name: null } : s));
-    setContentLabels([]);
-    setSuccess(t('feedback.disconnected'));
+    setDisconnecting(true);
+    try {
+      await api.twitchLogout();
+      setStatus((s) =>
+        s ? { ...s, connected: false, broadcaster_login: null, broadcaster_display_name: null } : s,
+      );
+      setContentLabels([]);
+      setShowConfig(false);
+      showToast(t('feedback.disconnected'), 'success');
+    } catch (err: unknown) {
+      showError(err);
+    } finally {
+      setDisconnecting(false);
+    }
   };
 
   const addTag = (raw?: string) => {
@@ -446,10 +516,9 @@ export default function TwitchPresetsPage() {
         (id) => !lockedContentLabels.includes(id),
       ).length;
       if (!has && optionalCount >= 6) {
-        setError(t('feedback.maxLabels'));
+        showToast(t('feedback.maxLabels'), 'error');
         return f;
       }
-      setError(null);
       return {
         ...f,
         content_classification_labels: has
@@ -473,6 +542,7 @@ export default function TwitchPresetsPage() {
 
   const titleChars = form.title.length;
   const canEdit = editingId !== null;
+  const isDirty = canEdit && JSON.stringify(form) !== editingBaseline;
 
   const sortedPresets = useMemo(() => [...presets].sort(sortPresets), [presets]);
   const filteredPresets = useMemo(() => {
@@ -487,512 +557,753 @@ export default function TwitchPresetsPage() {
   }, [sortedPresets, search]);
   const trimmedSearch = search.trim();
 
+  const connectionActions = loading ? null : status?.connected ? (
+    <>
+      <span className="inline-flex h-10 items-center gap-2 rounded-full border border-emerald-400/30 bg-emerald-500/10 px-3 text-sm text-emerald-300">
+        <span aria-hidden="true" className="h-2 w-2 rounded-full bg-emerald-400" />
+        {t('connection.connectedAs', {
+          name: status.broadcaster_display_name ?? status.broadcaster_login ?? '',
+        })}
+      </span>
+      <button
+        type="button"
+        disabled={disconnecting}
+        onClick={() => void handleLogout()}
+        className={buttonClassName({
+          variant: 'secondary',
+          size: 'sm',
+          className: 'flex-1 sm:flex-none',
+        })}
+      >
+        {disconnecting ? t('connection.disconnecting') : t('connection.disconnect')}
+      </button>
+    </>
+  ) : (
+    <>
+      {status?.client_id_configured ? (
+        <button
+          type="button"
+          disabled={connecting}
+          onClick={() => void handleConnect()}
+          className={buttonClassName({
+            variant: 'primary',
+            size: 'sm',
+            className: 'flex-1 sm:flex-none',
+          })}
+        >
+          {connecting ? t('connection.connecting') : t('connection.connect')}
+        </button>
+      ) : null}
+      <button
+        type="button"
+        aria-expanded={showConfig}
+        onClick={() => setShowConfig((value) => !value)}
+        className={buttonClassName({
+          variant: 'secondary',
+          size: 'sm',
+          className: 'flex-1 sm:flex-none',
+        })}
+      >
+        {showConfig ? t('connection.hideSetup') : t('connection.configure')}
+      </button>
+    </>
+  );
+
   return (
-    <div className="mx-auto max-w-6xl space-y-4">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-semibold">{t('title')}</h1>
-          <p className="mt-1 text-sm text-text-muted">{t('description')}</p>
-        </div>
-        {status?.connected ? (
-          <div className="flex items-center gap-2 text-sm">
-            <span className="rounded-full bg-emerald-500/15 px-3 py-1 text-emerald-400">
-              {t('connection.connectedAs', {
-                name: status.broadcaster_display_name ?? status.broadcaster_login ?? '',
-              })}
-            </span>
-            <button
-              type="button"
-              onClick={() => void handleLogout()}
-              className="rounded-md border border-surface px-3 py-1 text-text-muted hover:text-text"
-            >
-              {t('connection.disconnect')}
-            </button>
-          </div>
-        ) : (
-          <div className="flex items-center gap-2">
-            {status?.client_id_configured ? (
-              <button
-                type="button"
-                onClick={() => void handleConnect()}
-                className="rounded-md bg-accent px-3 py-1.5 text-sm font-medium text-white hover:bg-accent/90"
-              >
-                {t('connection.connect')}
-              </button>
-            ) : null}
-            <button
-              type="button"
-              onClick={() => setShowConfig((v) => !v)}
-              className="rounded-md border border-accent/50 bg-accent/10 px-3 py-1.5 text-sm text-accent hover:bg-accent/20"
-            >
-              {showConfig ? t('connection.showConfig') : t('connection.hideConfig')}
-            </button>
-          </div>
-        )}
-      </div>
+    <>
+      {toastPortal}
+      <div className="pb-10">
+        <PageHeader title={t('title')} description={t('description')} actions={connectionActions} />
 
-      {showConfig && !status?.connected ? (
-        <section className="rounded-lg border border-surface bg-bg-soft p-4 space-y-3">
-          <h2 className="text-sm font-semibold">{t('connection.configTitle')}</h2>
-          <p className="text-xs text-text-muted">
-            {t('connection.configHelpBefore')}{' '}
-            <a
-              href="https://dev.twitch.tv/console"
-              target="_blank"
-              rel="noreferrer"
-              className="text-accent underline"
-            >
-              dev.twitch.tv
-            </a>
-            {t('connection.configHelpAfter')}{' '}
-            <code className="rounded bg-surface px-1">https://localhost</code>{' '}
-            {t('connection.configHelpAfterCode')}
-          </p>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <label className="block text-sm">
-              <span className="text-text-muted">Client ID</span>
-              <input
-                type="text"
-                value={clientId}
-                onChange={(e) => setClientId(e.target.value)}
-                placeholder={status?.client_id_configured ? t('connection.keepClientId') : ''}
-                className="mt-1 w-full rounded-md border border-surface bg-bg px-3 py-2"
-              />
-            </label>
-            <label className="block text-sm">
-              <span className="text-text-muted">Client Secret</span>
-              <input
-                type="password"
-                value={clientSecret}
-                onChange={(e) => setClientSecret(e.target.value)}
-                placeholder={t('connection.clientSecretPlaceholder')}
-                className="mt-1 w-full rounded-md border border-surface bg-bg px-3 py-2"
-              />
-            </label>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              onClick={() => void handleSaveConfig()}
-              className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent/90"
-            >
-              {t('connection.saveConfig')}
-            </button>
-            {status?.client_id_configured ? (
-              <button
-                type="button"
-                onClick={() => void handleConnect()}
-                className="rounded-md border border-accent px-4 py-2 text-sm text-accent hover:bg-accent/10"
-              >
-                {t('connection.connect')}
-              </button>
-            ) : null}
-          </div>
-        </section>
-      ) : null}
-
-      {deviceAuth ? (
-        <section className="rounded-lg border border-accent/40 bg-accent/10 p-4 space-y-3">
-          <h2 className="text-sm font-semibold">{t('connection.deviceTitle')}</h2>
-          <ol className="list-decimal space-y-2 pl-5 text-sm text-text-muted">
-            <li>
-              {t('connection.deviceOpen')}{' '}
-              <a
-                href={deviceAuth.verification_uri}
-                target="_blank"
-                rel="noreferrer"
-                className="text-accent underline"
-              >
-                twitch.tv/activate
-              </a>
-            </li>
-            <li>
-              {t('connection.deviceCode')}{' '}
-              <span className="font-mono text-lg font-bold tracking-widest text-text">
-                {deviceAuth.user_code}
-              </span>
-            </li>
-            <li>{t('connection.deviceAuthorize')}</li>
-          </ol>
-          <div className="flex gap-2">
-            <button
-              type="button"
-              onClick={() => window.open(deviceAuth.verification_uri, '_blank', 'noopener,noreferrer')}
-              className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent/90"
-            >
-              {t('connection.deviceOpenButton')}
-            </button>
-            <button
-              type="button"
-              onClick={cancelDeviceAuth}
-              className="rounded-md border border-surface px-4 py-2 text-sm text-text-muted hover:text-text"
-            >
-              {t('connection.deviceCancel')}
-            </button>
-          </div>
-        </section>
-      ) : null}
-
-      {error ? (
-        <div className="rounded-md border border-red-500/40 bg-red-500/10 px-4 py-2 text-sm text-red-300">
-          {error}
-        </div>
-      ) : null}
-      {success ? (
-        <div className="rounded-md border border-emerald-500/40 bg-emerald-500/10 px-4 py-2 text-sm text-emerald-300">
-          {success}
-        </div>
-      ) : null}
-
-      <div className="grid gap-4 lg:grid-cols-[240px_1fr]">
-        <aside className="space-y-2">
-          <div className="flex gap-2">
-            <button
-              type="button"
-              onClick={startNew}
-              className="flex-1 rounded-md border border-surface px-3 py-2 text-sm hover:border-accent hover:text-accent"
-            >
-              + {t('actions.new')}
-            </button>
-          </div>
-          <div className="relative">
-            <span className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-text-muted">
-              <SearchIcon />
-            </span>
-            <input
-              type="search"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder={t('list.searchPlaceholder')}
-              aria-label={t('list.searchLabel')}
-              className="w-full rounded-md border border-surface bg-bg-soft py-2 pl-8 pr-2 text-sm outline-none focus:border-accent"
-            />
-          </div>
-          <ul className="space-y-1">
-            {filteredPresets.map((preset) => (
-              <li key={preset.id}>
-                <div
-                  className={
-                    'rounded-md border transition-colors ' +
-                    (editingId === preset.id
-                      ? 'border-accent bg-accent/10'
-                      : 'border-surface')
-                  }
+        <div className={PAGE_CONTENT_CLASS + ' space-y-4'}>
+          {showConfig && !status?.connected ? (
+            <section className="rounded-xl border border-surface/60 bg-bg-soft/60 p-4 sm:p-5">
+              <h2 className="text-base font-semibold tracking-tight text-text">
+                {t('connection.configTitle')}
+              </h2>
+              <p className="mt-1 text-sm leading-6 text-text-muted">
+                {t('connection.configHelpBefore')}{' '}
+                <a
+                  href="https://dev.twitch.tv/console"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-accent-highlight underline underline-offset-2"
                 >
-                  <div className="px-3 py-2 text-sm font-medium">{preset.name}</div>
-                  <div className="flex gap-1 px-2 pb-2">
-                    <button
-                      type="button"
-                      disabled={!status?.connected || applyingId === preset.id}
-                      onClick={() => void handleApply(preset.id)}
-                      className="flex-1 rounded bg-accent px-2 py-1 text-xs font-medium text-white hover:bg-accent/90 disabled:opacity-50"
-                    >
-                      {applyingId === preset.id ? t('actions.applying') : t('actions.apply')}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => openEdit(preset)}
-                      className="rounded border border-surface px-2 py-1 text-xs text-text-muted hover:border-accent hover:text-text"
-                      title={t('actions.edit')}
-                      aria-label={t('actions.editLabel', { name: preset.name })}
-                    >
-                      <EditIcon className="h-3.5 w-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void handleDuplicate(preset.id)}
-                      className="rounded border border-surface px-2 py-1 text-xs text-text-muted hover:text-text"
-                      title={t('actions.duplicate')}
-                    >
-                      ⧉
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void handleDelete(preset.id)}
-                      className="rounded border border-surface px-2 py-1 text-xs text-red-400 hover:bg-red-500/10"
-                      title={t('actions.delete')}
-                    >
-                      ×
-                    </button>
-                  </div>
-                </div>
-              </li>
-            ))}
-            {sortedPresets.length === 0 ? (
-              <p className="px-2 py-4 text-center text-sm text-text-muted">
-                {t('list.empty')}
+                  dev.twitch.tv
+                </a>
+                {t('connection.configHelpAfter')}{' '}
+                <code className="rounded bg-surface/60 px-1.5 py-0.5 text-xs text-text">
+                  https://localhost
+                </code>{' '}
+                {t('connection.configHelpAfterCode')}
               </p>
-            ) : filteredPresets.length === 0 ? (
-              <p className="px-2 py-4 text-center text-sm text-text-muted">
-                {t('list.noMatches', { query: trimmedSearch })}
-              </p>
-            ) : null}
-          </ul>
-        </aside>
-
-        <section className="rounded-lg border border-surface bg-bg-soft p-4">
-          {!canEdit ? (
-            <p className="py-12 text-center text-sm text-text-muted">
-              {t('list.editHint')}
-            </p>
-          ) : (
-            <div className="space-y-4">
-              <div className="flex items-center justify-between gap-2">
-                <h2 className="text-sm font-semibold">
-                  {editingId === 'new' ? t('editor.newTitle') : t('editor.editTitle')}
-                </h2>
-                <button
-                  type="button"
-                  onClick={closeEditor}
-                  className="rounded-md border border-surface px-2 py-1 text-xs text-text-muted hover:text-text"
-                >
-                  {t('actions.close')}
-                </button>
-              </div>
-              <label className="block text-sm">
-                <span className="text-text-muted">{t('editor.nameLabel')}</span>
-                <input
-                  type="text"
-                  value={form.name}
-                  onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
-                  className="mt-1 w-full rounded-md border border-surface bg-bg px-3 py-2"
-                  placeholder={t('editor.namePlaceholder')}
-                />
-              </label>
-
-              <label className="block text-sm">
-                <span className="text-text-muted">{t('editor.titleLabel')}</span>
-                <input
-                  type="text"
-                  value={form.title}
-                  maxLength={140}
-                  onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))}
-                  className="mt-1 w-full rounded-md border border-surface bg-bg px-3 py-2"
-                  placeholder={t('editor.titlePlaceholder')}
-                />
-                <span className="mt-0.5 block text-xs text-text-muted">{titleChars}/140</span>
-              </label>
-
-              <div className="text-sm">
-                <span className="text-text-muted">{t('editor.categoryLabel')}</span>
-                <div className="relative mt-1">
+              <div className="mt-4 grid gap-4 sm:grid-cols-2">
+                <label className="block text-sm">
+                  <span className="text-text-muted">{t('connection.clientIdLabel')}</span>
                   <input
                     type="text"
-                    value={categoryInput}
-                    onFocus={() => setCategoryMenuOpen(true)}
-                    onChange={(e) => {
-                      setCategoryMenuOpen(true);
-                      setCategoryInput(e.target.value);
-                      if (!e.target.value.trim()) {
-                        setForm((f) => ({ ...f, game_id: '', game_name: '', game_box_art_url: '' }));
-                      }
-                    }}
-                    onBlur={() => {
-                      window.setTimeout(() => setCategoryMenuOpen(false), 150);
-                    }}
-                    disabled={!status?.connected}
-                    className="w-full rounded-md border border-surface bg-bg px-3 py-2 disabled:opacity-50"
-                    placeholder={
-                      status?.connected
-                        ? form.game_name
-                          ? t('editor.categoryPlaceholderChange')
-                          : t('editor.categoryPlaceholderEmpty')
-                        : t('editor.categoryPlaceholderDisconnected')
-                    }
+                    value={clientId}
+                    onChange={(e) => setClientId(e.target.value)}
+                    placeholder={status?.client_id_configured ? t('connection.keepClientId') : ''}
+                    className={'mt-1 ' + FIELD_CLASS}
                   />
-                  {categorySearching ? (
-                    <span className="absolute right-3 top-2.5 text-xs text-text-muted">…</span>
-                  ) : null}
-                  {categoryMenuOpen && categoryResults.length > 0 ? (
-                    <ul className="absolute z-10 mt-1 max-h-48 w-full overflow-auto rounded-md border border-surface bg-bg shadow-lg">
-                      {categoryResults.map((cat) => (
-                        <li key={cat.id}>
-                          <button
-                            type="button"
-                            onClick={() => selectCategory(cat)}
-                            className="flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-surface-soft"
-                          >
-                            {cat.box_art_url ? (
-                              <img src={cat.box_art_url} alt="" className="h-8 w-6 rounded object-cover" />
-                            ) : null}
-                            <span>{cat.name}</span>
-                          </button>
-                        </li>
-                      ))}
-                    </ul>
-                  ) : null}
-                </div>
-                {form.game_name ? (
-                  <div className="mt-2 flex items-center gap-2 rounded-md border border-surface bg-bg px-3 py-2">
-                    {form.game_box_art_url ? (
-                      <img
-                        src={form.game_box_art_url.replace('{width}', '52').replace('{height}', '72')}
-                        alt=""
-                        className="h-12 w-9 rounded object-cover"
-                      />
-                    ) : null}
-                    <span className="font-medium">{form.game_name}</span>
-                  </div>
-                ) : null}
+                </label>
+                <label className="block text-sm">
+                  <span className="text-text-muted">{t('connection.clientSecretLabel')}</span>
+                  <input
+                    type="password"
+                    value={clientSecret}
+                    onChange={(e) => setClientSecret(e.target.value)}
+                    placeholder={t('connection.clientSecretPlaceholder')}
+                    className={'mt-1 ' + FIELD_CLASS}
+                  />
+                </label>
               </div>
-
-              <div className="text-sm">
-                <span className="text-text-muted">Tags</span>
-                <div className="mt-1 flex flex-wrap gap-1">
-                  {form.tags.map((tag) => (
-                    <span
-                      key={tag}
-                      className="inline-flex items-center gap-1 rounded-full bg-surface px-2 py-0.5 text-xs"
-                    >
-                      {tag}
-                      <button
-                        type="button"
-                        onClick={() => removeTag(tag)}
-                        className="text-text-muted hover:text-text"
-                        aria-label={t('editor.tagRemoveLabel', { tag })}
-                      >
-                        ×
-                      </button>
-                    </span>
-                  ))}
-                </div>
-                <div className="relative mt-2 flex gap-2">
-                  <div className="relative min-w-0 flex-1">
-                    <input
-                      type="text"
-                      value={tagInput}
-                      onFocus={() => setTagMenuOpen(true)}
-                      onChange={(e) => {
-                        setTagMenuOpen(true);
-                        setTagInput(e.target.value);
-                      }}
-                      onBlur={() => {
-                        window.setTimeout(() => {
-                          setTagMenuOpen(false);
-                          setTagHighlightIndex(-1);
-                        }, 150);
-                      }}
-                      onKeyDown={handleTagKeyDown}
-                      maxLength={25}
-                      disabled={form.tags.length >= 10 || !status?.connected}
-                      placeholder={
-                        status?.connected
-                          ? t('editor.tagPlaceholder')
-                          : t('editor.tagPlaceholderDisconnected')
-                      }
-                      className="w-full rounded-md border border-surface bg-bg px-3 py-2 disabled:opacity-50"
-                    />
-                    {tagSearching ? (
-                      <span className="absolute right-3 top-2.5 text-xs text-text-muted">…</span>
-                    ) : null}
-                    {tagMenuOpen && tagSuggestions.length > 0 ? (
-                      <ul
-                        ref={tagListRef}
-                        role="listbox"
-                        className="absolute z-10 mt-1 max-h-48 w-full overflow-auto rounded-md border border-surface bg-bg shadow-lg"
-                      >
-                        {tagSuggestions.map((tag, index) => (
-                          <li key={tag} role="option" aria-selected={index === tagHighlightIndex}>
-                            <button
-                              type="button"
-                              onMouseDown={(e) => e.preventDefault()}
-                              onMouseEnter={() => setTagHighlightIndex(index)}
-                              onClick={() => addTag(tag)}
-                              className={
-                                'w-full px-3 py-2 text-left text-sm ' +
-                                (index === tagHighlightIndex
-                                  ? 'bg-accent/20 text-text'
-                                  : 'hover:bg-surface-soft')
-                              }
-                            >
-                              {tag}
-                            </button>
-                          </li>
-                        ))}
-                      </ul>
-                    ) : null}
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => addTag()}
-                    disabled={form.tags.length >= 10 || !tagInput.trim()}
-                    className="shrink-0 rounded-md border border-surface px-3 py-2 text-sm hover:border-accent disabled:opacity-50"
-                  >
-                    {t('editor.addTag')}
-                  </button>
-                </div>
-                <span className="mt-0.5 block text-xs text-text-muted">
-                  {t('editor.tagsHint')}
-                </span>
-              </div>
-
-              <label className="block text-sm">
-                <span className="text-text-muted">{t('editor.languageLabel')}</span>
-                <select
-                  value={form.broadcaster_language}
-                  onChange={(e) =>
-                    setForm((f) => ({ ...f, broadcaster_language: e.target.value }))
-                  }
-                  className="form-select mt-1 w-full rounded-md border border-surface bg-bg px-3 py-2 pr-9"
-                >
-                  {TWITCH_STREAM_LANGUAGES.map((lang) => (
-                    <option key={lang.code} value={lang.code}>
-                      {lang.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-
-              {contentLabels.length > 0 ? (
-                <ContentClassificationDropdown
-                  labels={contentLabels}
-                  selected={form.content_classification_labels}
-                  lockedIds={lockedContentLabels}
-                  onToggle={toggleContentLabel}
-                />
-              ) : status?.connected ? (
-                <p className="text-xs text-text-muted">{t('editor.labelsLoading')}</p>
-              ) : (
-                <p className="text-xs text-text-muted">{t('editor.labelsConnect')}</p>
-              )}
-              {lockedLabelsLoading && form.game_id ? (
-                <p className="text-xs text-text-muted">{t('editor.lockedLabelsLoading')}</p>
-              ) : null}
-
-              <label className="flex items-center gap-2 text-sm">
-                <input
-                  type="checkbox"
-                  checked={form.is_branded_content}
-                  onChange={(e) =>
-                    setForm((f) => ({ ...f, is_branded_content: e.target.checked }))
-                  }
-                />
-                <span>{t('editor.brandedContent')}</span>
-              </label>
-
-              <div className="flex gap-2 border-t border-surface pt-4">
+              <div className="mt-4 flex flex-wrap gap-2">
                 <button
                   type="button"
-                  disabled={saving}
-                  onClick={() => void handleSave()}
-                  className="rounded-md bg-surface px-4 py-2 text-sm font-medium hover:bg-surface/80 disabled:opacity-50"
+                  disabled={savingConfig}
+                  onClick={() => void handleSaveConfig()}
+                  className={buttonClassName({ variant: 'primary' })}
                 >
-                  {saving ? t('actions.saving') : t('actions.savePreset')}
+                  {savingConfig ? t('connection.savingConfig') : t('connection.saveConfig')}
                 </button>
-                {typeof editingId === 'number' && status?.connected ? (
+                {status?.client_id_configured ? (
                   <button
                     type="button"
-                    disabled={applyingId === editingId}
-                    onClick={() => void handleApply(editingId)}
-                    className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent/90 disabled:opacity-50"
+                    disabled={connecting}
+                    onClick={() => void handleConnect()}
+                    className={buttonClassName({ variant: 'secondary' })}
                   >
-                    {applyingId === editingId ? t('actions.applying') : t('actions.applyOnTwitch')}
+                    {connecting ? t('connection.connecting') : t('connection.connect')}
                   </button>
                 ) : null}
               </div>
+            </section>
+          ) : null}
+
+          {deviceAuth ? (
+            <section className="rounded-xl border border-accent/40 bg-accent/[0.08] p-4 sm:p-5">
+              <h2 className="text-base font-semibold tracking-tight text-text">
+                {t('connection.deviceTitle')}
+              </h2>
+              <ol className="mt-3 list-decimal space-y-2 pl-5 text-sm text-text-muted">
+                <li>
+                  {t('connection.deviceOpen')}{' '}
+                  <a
+                    href={deviceAuth.verification_uri}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-accent-highlight underline underline-offset-2"
+                  >
+                    twitch.tv/activate
+                  </a>
+                </li>
+                <li>
+                  {t('connection.deviceCode')}{' '}
+                  <span className="font-mono text-lg font-bold tracking-widest text-text">
+                    {deviceAuth.user_code}
+                  </span>
+                </li>
+                <li>{t('connection.deviceAuthorize')}</li>
+              </ol>
+              <div className="mt-4 flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    window.open(deviceAuth.verification_uri, '_blank', 'noopener,noreferrer')
+                  }
+                  className={buttonClassName({ variant: 'primary' })}
+                >
+                  {t('connection.deviceOpenButton')}
+                </button>
+                <button
+                  type="button"
+                  onClick={cancelDeviceAuth}
+                  className={buttonClassName({ variant: 'secondary' })}
+                >
+                  {t('connection.deviceCancel')}
+                </button>
+              </div>
+            </section>
+          ) : null}
+
+          {loading ? (
+            <TwitchPresetsSkeleton label={t('list.loading')} />
+          ) : loadError ? (
+            <EmptyState
+              icon={<TwitchIcon className="h-5 w-5" />}
+              title={t('loadError.title')}
+              description={t('loadError.description', { message: loadError })}
+              action={
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLoading(true);
+                    void reload()
+                      .catch(() => {
+                        /* loadError renders the retry state */
+                      })
+                      .finally(() => setLoading(false));
+                  }}
+                  className={buttonClassName({ variant: 'secondary' })}
+                >
+                  {t('actions.retry')}
+                </button>
+              }
+            />
+          ) : (
+            <div className="grid gap-4 lg:grid-cols-[280px_minmax(0,1fr)] lg:items-start">
+              <aside className="lg:sticky lg:top-24 lg:flex lg:max-h-[calc(100vh-10rem)] lg:flex-col">
+                <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-surface/60 bg-bg-soft/60">
+                  <div className="space-y-3 border-b border-surface/40 p-3">
+                    <button
+                      type="button"
+                      onClick={startNew}
+                      className={buttonClassName({ variant: 'primary', className: 'w-full' })}
+                    >
+                      <PlusIcon className="h-4 w-4" />
+                      {t('actions.new')}
+                    </button>
+                    <SearchField
+                      value={search}
+                      onChange={setSearch}
+                      placeholder={t('list.searchPlaceholder')}
+                      ariaLabel={t('list.searchLabel')}
+                      clearLabel={t('actions.clearSearch')}
+                    />
+                    <p className="text-xs text-text-muted" aria-live="polite">
+                      {t('list.count', { count: filteredPresets.length })}
+                    </p>
+                  </div>
+                  {filteredPresets.length === 0 ? (
+                    <div className="space-y-3 px-4 py-8 text-center">
+                      <p className="text-sm text-text-muted">
+                        {sortedPresets.length === 0
+                          ? t('list.empty')
+                          : t('list.noMatches', { query: trimmedSearch })}
+                      </p>
+                      {sortedPresets.length > 0 ? (
+                        <button
+                          type="button"
+                          onClick={() => setSearch('')}
+                          className={buttonClassName({ variant: 'secondary', size: 'sm' })}
+                        >
+                          {t('actions.clearSearch')}
+                        </button>
+                      ) : null}
+                    </div>
+                  ) : (
+                    <ul className="twitch-preset-scroll max-h-80 min-h-0 flex-1 space-y-1 overflow-y-auto p-2 lg:max-h-none">
+                      {filteredPresets.map((preset) => {
+                        const isActive = editingId === preset.id;
+                        const isApplying = applyingId === preset.id;
+                        const applyBlockedByDirty = isActive && isDirty;
+                        const applyDisabled =
+                          !status?.connected || isApplying || applyBlockedByDirty;
+                        return (
+                          <li key={preset.id}>
+                            <div
+                              className={
+                                'flex items-center gap-1 rounded-lg border px-1.5 py-1.5 transition-colors ' +
+                                (isActive
+                                  ? 'border-accent/60 bg-accent/[0.08]'
+                                  : 'border-transparent hover:border-surface/60 hover:bg-surface-soft/30')
+                              }
+                            >
+                              <button
+                                type="button"
+                                onClick={() => openEdit(preset)}
+                                aria-label={t('actions.editLabel', { name: preset.name })}
+                                title={preset.name}
+                                className="min-w-0 flex-1 rounded-md px-2 py-1.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/70"
+                              >
+                                <span className="block truncate text-sm font-medium text-text">
+                                  {preset.name}
+                                </span>
+                                {preset.game_name && preset.game_name !== preset.name ? (
+                                  <span
+                                    className="mt-0.5 block truncate text-[11px] text-text-muted"
+                                    title={preset.game_name}
+                                  >
+                                    {preset.game_name}
+                                  </span>
+                                ) : null}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={applyDisabled}
+                                title={
+                                  !status?.connected
+                                    ? t('actions.connectToApply')
+                                    : applyBlockedByDirty
+                                      ? t('editor.saveBeforeApply')
+                                      : t('actions.applyLabel', { name: preset.name })
+                                }
+                                aria-label={t('actions.applyLabel', { name: preset.name })}
+                                onClick={() => void handleApply(preset.id)}
+                                className={buttonClassName({
+                                  variant: 'primary',
+                                  size: 'sm',
+                                  className: 'h-8 px-2.5 text-xs',
+                                })}
+                              >
+                                {isApplying ? t('actions.applyingShort') : t('actions.apply')}
+                              </button>
+                              <CardActionMenu
+                                triggerLabel={t('actions.more', { name: preset.name })}
+                                menuLabel={t('actions.menuLabel')}
+                                items={[
+                                  {
+                                    key: 'edit',
+                                    type: 'button',
+                                    label: t('actions.edit'),
+                                    onSelect: () => openEdit(preset),
+                                  },
+                                  {
+                                    key: 'duplicate',
+                                    type: 'button',
+                                    label: t('actions.duplicate'),
+                                    onSelect: () => void handleDuplicate(preset.id),
+                                  },
+                                  { key: 'separator', type: 'separator' },
+                                  {
+                                    key: 'delete',
+                                    type: 'button',
+                                    label:
+                                      deletingId === preset.id
+                                        ? t('delete.deleting')
+                                        : t('actions.delete'),
+                                    disabled: deletingId === preset.id,
+                                    danger: true,
+                                    onSelect: (trigger) => openDelete(preset, trigger),
+                                  },
+                                ]}
+                              />
+                            </div>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
+                </div>
+              </aside>
+
+              {!canEdit ? (
+                sortedPresets.length === 0 ? (
+                  <EmptyState
+                    icon={<TwitchIcon className="h-5 w-5" />}
+                    title={t('list.emptyTitle')}
+                    description={t('list.emptyDescription')}
+                    action={
+                      <button
+                        type="button"
+                        onClick={startNew}
+                        className={buttonClassName({ variant: 'primary' })}
+                      >
+                        <PlusIcon className="h-4 w-4" />
+                        {t('actions.new')}
+                      </button>
+                    }
+                  />
+                ) : (
+                  <section className="flex min-h-[16rem] flex-col items-center justify-center rounded-xl border border-dashed border-surface/60 bg-bg-soft/30 p-6 text-center">
+                    <span
+                      aria-hidden="true"
+                      className="mb-3 flex h-11 w-11 items-center justify-center rounded-xl border border-surface/60 bg-surface/20 text-accent-highlight"
+                    >
+                      <TwitchIcon className="h-5 w-5" />
+                    </span>
+                    <p className="max-w-sm text-sm leading-6 text-text-muted">
+                      {t('list.editHint')}
+                    </p>
+                  </section>
+                )
+              ) : (
+                <section
+                  id="preset-editor"
+                  className="min-w-0 rounded-xl border border-surface/60 bg-bg-soft/60 p-4 sm:p-5"
+                >
+                  <div className="space-y-5">
+                    <div className="flex flex-wrap items-start justify-between gap-3 border-b border-surface/40 pb-4">
+                      <div className="min-w-0">
+                        <h2 className="text-base font-semibold tracking-tight text-text">
+                          {editingId === 'new' ? t('editor.newTitle') : t('editor.editTitle')}
+                        </h2>
+                        {isDirty ? (
+                          <p className="mt-1 text-xs text-amber-300">{t('editor.unsaved')}</p>
+                        ) : null}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={closeEditor}
+                        className={buttonClassName({ variant: 'ghost', size: 'sm' })}
+                      >
+                        {t('actions.close')}
+                      </button>
+                    </div>
+
+                    <div className="space-y-4">
+                      <p className="text-xs font-semibold uppercase tracking-wide text-text-muted">
+                        {t('editor.detailsSection')}
+                      </p>
+
+                      <label className="block text-sm">
+                        <span className="text-text-muted">{t('editor.nameLabel')}</span>
+                        <input
+                          type="text"
+                          value={form.name}
+                          onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
+                          className={'mt-1 ' + FIELD_CLASS}
+                          placeholder={t('editor.namePlaceholder')}
+                        />
+                      </label>
+
+                      <label className="block text-sm">
+                        <span className="text-text-muted">{t('editor.titleLabel')}</span>
+                        <input
+                          type="text"
+                          value={form.title}
+                          maxLength={140}
+                          onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))}
+                          className={'mt-1 ' + FIELD_CLASS}
+                          placeholder={t('editor.titlePlaceholder')}
+                        />
+                        <span className="mt-1 block text-xs text-text-muted">
+                          {titleChars}/140
+                        </span>
+                      </label>
+
+                      <div className="text-sm">
+                        <label
+                          htmlFor="twitch-preset-category"
+                          className="text-text-muted"
+                        >
+                          {t('editor.categoryLabel')}
+                        </label>
+                        <div className="relative mt-1">
+                          <input
+                            id="twitch-preset-category"
+                            type="text"
+                            value={categoryInput}
+                            onFocus={() => setCategoryMenuOpen(true)}
+                            onChange={(e) => {
+                              setCategoryMenuOpen(true);
+                              setCategoryInput(e.target.value);
+                              if (!e.target.value.trim()) {
+                                setForm((f) => ({
+                                  ...f,
+                                  game_id: '',
+                                  game_name: '',
+                                  game_box_art_url: '',
+                                }));
+                              }
+                            }}
+                            onBlur={() => {
+                              window.setTimeout(() => setCategoryMenuOpen(false), 150);
+                            }}
+                            disabled={!status?.connected}
+                            className={FIELD_CLASS}
+                            placeholder={
+                              status?.connected
+                                ? form.game_name
+                                  ? t('editor.categoryPlaceholderChange')
+                                  : t('editor.categoryPlaceholderEmpty')
+                                : t('editor.categoryPlaceholderDisconnected')
+                            }
+                          />
+                          {categorySearching ? (
+                            <span
+                              role="status"
+                              className="absolute right-3 top-2.5 text-xs text-text-muted"
+                            >
+                              …
+                            </span>
+                          ) : null}
+                          {categoryMenuOpen && categoryResults.length > 0 ? (
+                            <ul className="absolute z-10 mt-1 max-h-48 w-full overflow-auto rounded-lg border border-surface/70 bg-bg shadow-xl">
+                              {categoryResults.map((cat) => (
+                                <li key={cat.id}>
+                                  <button
+                                    type="button"
+                                    onClick={() => selectCategory(cat)}
+                                    className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-surface-soft focus-visible:bg-surface-soft focus-visible:outline-none"
+                                  >
+                                    {cat.box_art_url ? (
+                                      <img
+                                        src={cat.box_art_url}
+                                        alt=""
+                                        className="h-8 w-6 rounded object-cover"
+                                      />
+                                    ) : null}
+                                    <span>{cat.name}</span>
+                                  </button>
+                                </li>
+                              ))}
+                            </ul>
+                          ) : null}
+                          {categoryMenuOpen &&
+                          categoryInput.trim() &&
+                          !categorySearching &&
+                          categoryResults.length === 0 ? (
+                            <div className="absolute z-10 mt-1 w-full rounded-lg border border-surface/70 bg-bg px-3 py-2 text-xs text-text-muted shadow-xl">
+                              {t('editor.categoryNoResults')}
+                            </div>
+                          ) : null}
+                        </div>
+                        {form.game_name ? (
+                          <div className="mt-2 flex items-center gap-2 rounded-lg border border-surface/60 bg-bg px-3 py-2">
+                            {form.game_box_art_url ? (
+                              <img
+                                src={form.game_box_art_url
+                                  .replace('{width}', '52')
+                                  .replace('{height}', '72')}
+                                alt=""
+                                className="h-12 w-9 rounded object-cover"
+                              />
+                            ) : null}
+                            <span className="font-medium text-text">{form.game_name}</span>
+                          </div>
+                        ) : null}
+                      </div>
+
+                      <div className="text-sm">
+                        <div className="flex items-center justify-between gap-2">
+                          <label htmlFor="twitch-preset-tags" className="text-text-muted">
+                            {t('editor.tagsLabel')}
+                          </label>
+                          <span className="text-xs text-text-muted">
+                            {t('editor.tagsCount', { count: form.tags.length })}
+                          </span>
+                        </div>
+                        {form.tags.length > 0 ? (
+                          <div className="mt-2 flex flex-wrap gap-1">
+                            {form.tags.map((tag) => (
+                              <span
+                                key={tag}
+                                className="inline-flex items-center gap-1 rounded-full bg-surface px-2 py-0.5 text-xs text-text"
+                              >
+                                {tag}
+                                <button
+                                  type="button"
+                                  onClick={() => removeTag(tag)}
+                                  className="text-text-muted hover:text-text"
+                                  aria-label={t('editor.tagRemoveLabel', { tag })}
+                                >
+                                  ×
+                                </button>
+                              </span>
+                            ))}
+                          </div>
+                        ) : null}
+                        <div className="relative mt-2 flex gap-2">
+                          <div className="relative min-w-0 flex-1">
+                            <input
+                              id="twitch-preset-tags"
+                              type="text"
+                              value={tagInput}
+                              onFocus={() => setTagMenuOpen(true)}
+                              onChange={(e) => {
+                                setTagMenuOpen(true);
+                                setTagInput(e.target.value);
+                              }}
+                              onBlur={() => {
+                                window.setTimeout(() => {
+                                  setTagMenuOpen(false);
+                                  setTagHighlightIndex(-1);
+                                }, 150);
+                              }}
+                              onKeyDown={handleTagKeyDown}
+                              maxLength={25}
+                              disabled={form.tags.length >= 10 || !status?.connected}
+                              placeholder={
+                                status?.connected
+                                  ? t('editor.tagPlaceholder')
+                                  : t('editor.tagPlaceholderDisconnected')
+                              }
+                              className={FIELD_CLASS}
+                            />
+                            {tagSearching ? (
+                              <span
+                                role="status"
+                                className="absolute right-3 top-2.5 text-xs text-text-muted"
+                              >
+                                …
+                              </span>
+                            ) : null}
+                            {tagMenuOpen && tagSuggestions.length > 0 ? (
+                              <ul
+                                ref={tagListRef}
+                                role="listbox"
+                                aria-label={t('editor.tagSuggestionsLabel')}
+                                className="absolute z-10 mt-1 max-h-48 w-full overflow-auto rounded-lg border border-surface/70 bg-bg shadow-xl"
+                              >
+                                {tagSuggestions.map((tag, index) => (
+                                  <li
+                                    key={tag}
+                                    role="option"
+                                    aria-selected={index === tagHighlightIndex}
+                                  >
+                                    <button
+                                      type="button"
+                                      onMouseDown={(e) => e.preventDefault()}
+                                      onMouseEnter={() => setTagHighlightIndex(index)}
+                                      onClick={() => addTag(tag)}
+                                      className={
+                                        'w-full px-3 py-2 text-left text-sm ' +
+                                        (index === tagHighlightIndex
+                                          ? 'bg-accent/20 text-text'
+                                          : 'hover:bg-surface-soft')
+                                      }
+                                    >
+                                      {tag}
+                                    </button>
+                                  </li>
+                                ))}
+                              </ul>
+                            ) : null}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => addTag()}
+                            disabled={form.tags.length >= 10 || !tagInput.trim()}
+                            className={buttonClassName({ variant: 'secondary' })}
+                          >
+                            {t('editor.addTag')}
+                          </button>
+                        </div>
+                        <span className="mt-1 block text-xs leading-5 text-text-muted">
+                          {t('editor.tagsHint')}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="space-y-4 border-t border-surface/40 pt-4">
+                      <p className="text-xs font-semibold uppercase tracking-wide text-text-muted">
+                        {t('editor.streamSection')}
+                      </p>
+
+                      <label className="block text-sm">
+                        <span className="text-text-muted">{t('editor.languageLabel')}</span>
+                        <select
+                          value={form.broadcaster_language}
+                          onChange={(e) =>
+                            setForm((f) => ({ ...f, broadcaster_language: e.target.value }))
+                          }
+                          className={'form-select mt-1 pr-9 ' + FIELD_CLASS}
+                        >
+                          {TWITCH_STREAM_LANGUAGES.map((lang) => (
+                            <option key={lang.code} value={lang.code}>
+                              {lang.label}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+
+                      {contentLabels.length > 0 ? (
+                        <ContentClassificationDropdown
+                          labels={contentLabels}
+                          selected={form.content_classification_labels}
+                          lockedIds={lockedContentLabels}
+                          onToggle={toggleContentLabel}
+                        />
+                      ) : status?.connected ? (
+                        <p className="text-xs text-text-muted">{t('editor.labelsLoading')}</p>
+                      ) : (
+                        <p className="text-xs text-text-muted">{t('editor.labelsConnect')}</p>
+                      )}
+                      {lockedLabelsLoading && form.game_id ? (
+                        <p className="text-xs text-text-muted">{t('editor.lockedLabelsLoading')}</p>
+                      ) : null}
+
+                      <label className="flex items-center gap-2 text-sm">
+                        <input
+                          type="checkbox"
+                          className="h-4 w-4 accent-accent"
+                          checked={form.is_branded_content}
+                          onChange={(e) =>
+                            setForm((f) => ({ ...f, is_branded_content: e.target.checked }))
+                          }
+                        />
+                        <span>{t('editor.brandedContent')}</span>
+                      </label>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 border-t border-surface/40 pt-4">
+                      <button
+                        type="button"
+                        disabled={saving}
+                        onClick={() => void handleSave()}
+                        className={buttonClassName({ variant: 'primary' })}
+                      >
+                        {saving ? t('actions.saving') : t('actions.savePreset')}
+                      </button>
+                      {typeof editingId === 'number' && status?.connected ? (
+                        <button
+                          type="button"
+                          disabled={applyingId === editingId || isDirty}
+                          title={isDirty ? t('editor.saveBeforeApply') : undefined}
+                          onClick={() => void handleApply(editingId)}
+                          className={buttonClassName({ variant: 'secondary' })}
+                        >
+                          {applyingId === editingId
+                            ? t('actions.applying')
+                            : t('actions.applyOnTwitch')}
+                        </button>
+                      ) : null}
+                      {isDirty ? (
+                        <span className="text-xs text-text-muted">
+                          {t('editor.saveBeforeApply')}
+                        </span>
+                      ) : null}
+                    </div>
+                  </div>
+                </section>
+              )}
             </div>
           )}
-        </section>
+        </div>
+      </div>
+
+      {deleteTarget ? (
+        <ConfirmDialog
+          title={t('delete.title')}
+          description={t('delete.description', { name: deleteTarget.name })}
+          confirmLabel={t('delete.confirm')}
+          cancelLabel={t('delete.cancel')}
+          busyLabel={t('delete.deleting')}
+          busy={deletingId === deleteTarget.id}
+          onCancel={closeDelete}
+          onConfirm={() => void handleDeleteConfirm()}
+        />
+      ) : null}
+    </>
+  );
+}
+
+function TwitchPresetsSkeleton({ label }: { label: string }) {
+  return (
+    <div role="status" aria-live="polite">
+      <span className="sr-only">{label}</span>
+      <div className="grid gap-4 lg:grid-cols-[280px_minmax(0,1fr)]" aria-hidden="true">
+        <div className="space-y-2 rounded-xl border border-surface/40 bg-bg-soft/40 p-3">
+          <div className="h-10 animate-pulse rounded-lg bg-surface/40" />
+          <div className="h-10 animate-pulse rounded-lg bg-surface/30" />
+          {[0, 1, 2, 3, 4, 5].map((item) => (
+            <div key={item} className="h-11 animate-pulse rounded-lg bg-surface/25" />
+          ))}
+        </div>
+        <div className="rounded-xl border border-surface/40 bg-bg-soft/40 p-5">
+          <div className="h-5 w-40 animate-pulse rounded bg-surface/40" />
+          <div className="mt-6 space-y-4">
+            {[0, 1, 2, 3].map((item) => (
+              <div key={item} className="space-y-2">
+                <div className="h-3 w-24 animate-pulse rounded bg-surface/30" />
+                <div className="h-10 w-full animate-pulse rounded-lg bg-surface/25" />
+              </div>
+            ))}
+          </div>
+        </div>
       </div>
     </div>
   );
@@ -1011,32 +1322,3 @@ function sortPresets(a: TwitchStreamPreset, b: TwitchStreamPreset): number {
   return a.name.localeCompare(b.name, undefined, { sensitivity: 'base' });
 }
 
-function SearchIcon() {
-  return (
-    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <path
-        d="M10.5 18a7.5 7.5 0 1 1 0-15 7.5 7.5 0 0 1 0 15Z"
-        stroke="currentColor"
-        strokeWidth="2"
-      />
-      <path d="M16.5 16.5 21 21" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
-    </svg>
-  );
-}
-
-function EditIcon({ className }: { className?: string }) {
-  return (
-    <svg
-      aria-hidden="true"
-      viewBox="0 0 20 20"
-      className={className}
-      fill="none"
-      stroke="currentColor"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      strokeWidth="1.8"
-    >
-      <path d="M12.5 3.5 16.5 7.5 7 17H3v-4L12.5 3.5z" />
-    </svg>
-  );
-}

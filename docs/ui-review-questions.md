@@ -48,6 +48,14 @@ Decisões estruturais já registradas: [`docs/ui-review-backlog.md`](ui-review-b
     - Demais modais/editor de checklist e overlays
 18. O bump usado foi **minor** (`0.44.0` → `0.45.0`) por incluir melhorias de UI e a funcionalidade de duplicar/renomear painéis. Confirmar se a cadência desejada é uma versão por bloco de telas ou uma versão por tela.
 
+## Twitch presets
+
+19. A lista virou uma rail compacta com **New preset**, busca, contagem e rolagem interna; clicar no nome do preset abre o editor. O botão **Apply** fica visível em cada linha e **Edit / Duplicate / Delete** ficam no menu **⋯** (`CardActionMenu`).
+20. Excluir preset agora usa `ConfirmDialog`; a confirmação mostra o nome e devolve o foco ao gatilho ao cancelar.
+21. O editor agrupa **Preset details** e **Stream settings**. Alterações não salvas mostram **Unsaved changes** e desabilitam **Apply to Twitch** até salvar, para evitar aplicar a versão antiga do preset.
+22. Erros/sucesso usam o `TopCenterToast` compartilhado; a tela ganhou estados de carregamento, erro com retry, lista vazia e busca sem resultados.
+23. A busca continua local por nome, título, categoria e tags. O indicador de último preset aplicado continua no backlog.
+
 ## Itens já no backlog (não bloqueiam esta versão)
 
 - D1: erros da API continuam exibindo a mensagem crua do backend; transformar em códigos estáveis + tradução no frontend?
