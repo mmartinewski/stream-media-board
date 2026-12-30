@@ -110,6 +110,7 @@ export default function ControlPanelPage() {
   const [widgets, setWidgets] = useState<LocalWidget[]>([]);
   const [dirty, setDirty] = useState(false);
   const [picker, setPicker] = useState<PickerMode>(null);
+  const [markdownAutoEditKey, setMarkdownAutoEditKey] = useState<string | null>(null);
   const [macros, setMacros] = useState<MacroDto[]>([]);
   const [playPulse, setPlayPulse] = useState<{ key: string; token: number } | null>(null);
   const [width, setWidth] = useState(0);
@@ -310,10 +311,11 @@ export default function ControlPanelPage() {
   const addMarkdown = () => {
     const size = { w: 4, h: 2 };
     const spot = findOpenSpot(widgets, size.w, size.h);
+    const key = nextKey();
     setWidgets((prev) => [
       ...prev,
       {
-        key: nextKey(),
+        key,
         widget_type: 'markdown',
         grid_x: spot.x,
         grid_y: spot.y,
@@ -326,6 +328,7 @@ export default function ControlPanelPage() {
         markdown_body: '# Seção\n\nTexto de apoio.',
       },
     ]);
+    setMarkdownAutoEditKey(key);
     setDirty(true);
   };
 
@@ -610,6 +613,7 @@ export default function ControlPanelPage() {
                   {widget.widget_type === 'markdown' ? (
                     <MarkdownWidget
                       editing={editing}
+                      autoEdit={markdownAutoEditKey === widget.key}
                       body={widget.markdown_body ?? ''}
                       onChange={(value) => updateMarkdown(widget.key, value)}
                     />
@@ -831,14 +835,16 @@ function ActionCard({
 
 function MarkdownWidget({
   editing,
+  autoEdit = false,
   body,
   onChange,
 }: {
   editing: boolean;
+  autoEdit?: boolean;
   body: string;
   onChange: (value: string) => void;
 }) {
-  const [sourceEditing, setSourceEditing] = useState(false);
+  const [sourceEditing, setSourceEditing] = useState(autoEdit);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
@@ -935,6 +941,11 @@ function PickerModal({
   const [gifLoading, setGifLoading] = useState(mode === 'gif');
   const [gifError, setGifError] = useState<string | null>(null);
   const query = q.trim().toLowerCase();
+  const searchInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    searchInputRef.current?.focus();
+  }, []);
 
   useEffect(() => {
     if (mode !== 'clip') return;
@@ -1047,6 +1058,7 @@ function PickerModal({
         </div>
         <div className="border-b border-surface/50 px-4 py-2">
           <input
+            ref={searchInputRef}
             value={q}
             onChange={(e) => setQ(e.target.value)}
             placeholder="Buscar…"
