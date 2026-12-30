@@ -1,9 +1,12 @@
 import {
+  useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
 } from 'react';
+import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import { useDismissOnOutsidePointerDown } from '../../hooks/useDismissOnOutsidePointerDown';
 
@@ -40,17 +43,95 @@ interface Props {
   items: readonly CardActionMenuItem[];
 }
 
+interface MenuPosition {
+  top: number;
+  left: number;
+}
+
+const VIEWPORT_MARGIN = 8;
+const MENU_GAP = 6;
+
 export default function CardActionMenu({ triggerLabel, menuLabel, items }: Props) {
   const [open, setOpen] = useState(false);
+  const [menuPosition, setMenuPosition] = useState<MenuPosition | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
 
+  const updateMenuPosition = useCallback(() => {
+    const trigger = triggerRef.current;
+    if (!trigger) return;
+    const rect = trigger.getBoundingClientRect();
+    const menuWidth = menuRef.current?.offsetWidth ?? 208;
+    const menuHeight = menuRef.current?.offsetHeight ?? 0;
+    const left = Math.max(
+      VIEWPORT_MARGIN,
+      Math.min(rect.right - menuWidth, window.innerWidth - menuWidth - VIEWPORT_MARGIN),
+    );
+    const belowTop = rect.bottom + MENU_GAP;
+    const fitsBelow = belowTop + menuHeight <= window.innerHeight - VIEWPORT_MARGIN;
+    const aboveTop = rect.top - MENU_GAP - menuHeight;
+    let top = belowTop;
+    if (menuHeight > 0 && !fitsBelow && aboveTop >= VIEWPORT_MARGIN) {
+      top = aboveTop;
+    } else if (menuHeight > 0) {
+      top = Math.max(
+        VIEWPORT_MARGIN,
+        Math.min(belowTop, window.innerHeight - VIEWPORT_MARGIN - menuHeight),
+      );
+    }
+    setMenuPosition({ top, left });
+  }, []);
+
+  const closeMenu = useCallback(() => {
+    setOpen(false);
+  }, []);
+
+  const toggleMenu = () => {
+    if (open) {
+      closeMenu();
+      return;
+    }
+    const trigger = triggerRef.current;
+    if (trigger) {
+      const rect = trigger.getBoundingClientRect();
+      const menuWidth = 208;
+      const left = Math.max(
+        VIEWPORT_MARGIN,
+        Math.min(rect.right - menuWidth, window.innerWidth - menuWidth - VIEWPORT_MARGIN),
+      );
+      setMenuPosition({ top: rect.bottom + MENU_GAP, left });
+    }
+    setOpen(true);
+  };
+
   useDismissOnOutsidePointerDown(
     open,
-    () => setOpen(false),
-    (target) => Boolean(containerRef.current?.contains(target)),
+    closeMenu,
+    (target) =>
+      Boolean(
+        containerRef.current?.contains(target) || menuRef.current?.contains(target),
+      ),
   );
+
+  useLayoutEffect(() => {
+    if (!open) {
+      setMenuPosition(null);
+      return;
+    }
+    updateMenuPosition();
+  }, [open, updateMenuPosition]);
+
+  useEffect(() => {
+    if (!open) return;
+    const handleViewportChange = () => updateMenuPosition();
+    window.addEventListener('resize', handleViewportChange);
+    document.addEventListener('scroll', handleViewportChange, true);
+    return () => {
+      window.removeEventListener('resize', handleViewportChange);
+      document.removeEventListener('scroll', handleViewportChange, true);
+    };
+  }, [open, updateMenuPosition]);
 
   useEffect(() => {
     if (!open) return;
@@ -95,20 +176,22 @@ export default function CardActionMenu({ triggerLabel, menuLabel, items }: Props
         aria-expanded={open}
         aria-label={triggerLabel}
         title={triggerLabel}
-        onClick={() => setOpen((current) => !current)}
+        onClick={toggleMenu}
         className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-surface/70 bg-bg-soft text-text-muted transition-colors hover:border-accent/50 hover:text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/70"
       >
         <MoreIcon className="h-4 w-4" />
       </button>
 
-      {open ? (
-        <div
-          ref={menuRef}
-          role="menu"
-          aria-label={menuLabel}
-          onKeyDown={handleMenuKeyDown}
-          className="absolute right-0 top-full z-30 mt-1.5 w-52 rounded-lg border border-surface/70 bg-bg-soft p-1 shadow-xl shadow-black/40"
-        >
+      {open && menuPosition
+        ? createPortal(
+            <div
+              ref={menuRef}
+              role="menu"
+              aria-label={menuLabel}
+              onKeyDown={handleMenuKeyDown}
+              style={{ top: menuPosition.top, left: menuPosition.left }}
+              className="fixed z-[90] w-52 rounded-lg border border-surface/70 bg-bg-soft p-1 shadow-xl shadow-black/40"
+            >
           {items.map((item) => {
             if (item.type === 'separator') {
               return (
@@ -152,8 +235,10 @@ export default function CardActionMenu({ triggerLabel, menuLabel, items }: Props
               </button>
             );
           })}
-        </div>
-      ) : null}
+            </div>,
+            document.body,
+          )
+        : null}
     </div>
   );
 }

@@ -128,6 +128,7 @@ Padrão usado nos cartões de Panels:
 - Ações secundárias ficam no menu **⋯** (`frontend/src/components/ui/CardActionMenu.tsx`), com `aria-haspopup="menu"`, `aria-expanded`, `role="menu"` e itens `role="menuitem"`.
 - Em Panels, a ordem é **Edit layout**, **Duplicate**, **Rename**, separador, **Delete**; em Checklists, **Show/Hide on overlay** fica visível no cartão e o menu contém **Edit**, separador, **Delete**.
 - O menu foca o primeiro item habilitado ao abrir; ↑/↓ percorrem itens habilitados; `Escape` fecha e devolve o foco ao gatilho; clique fora fecha.
+- O menu é renderizado em portal com posicionamento fixo, reposicionando ao rolar/redimensionar e abrindo para cima quando não cabe abaixo. Assim ele não é cortado por listas ou containers com rolagem interna.
 - `Delete` fica separado visualmente e desabilitado quando a regra de negócio impede a exclusão.
 - O callback `onSelect` recebe o botão gatilho, permitindo que o modal aberto em seguida devolva o foco a ele ao cancelar.
 
