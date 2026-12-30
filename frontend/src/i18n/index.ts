@@ -15,6 +15,7 @@ import nav from './locales/en/nav';
 import panels from './locales/en/panels';
 import shell from './locales/en/shell';
 import streamerbotEvents from './locales/en/streamerbotEvents';
+import twitchPresets from './locales/en/twitchPresets';
 
 export const defaultNS = 'common' as const;
 export const namespaces = [
@@ -26,6 +27,7 @@ export const namespaces = [
   'macros',
   'streamerbotEvents',
   'cueSound',
+  'twitchPresets',
 ] as const;
 
 export const resources = {
@@ -38,6 +40,7 @@ export const resources = {
     macros,
     streamerbotEvents,
     cueSound,
+    twitchPresets,
   },
 } as const;
 

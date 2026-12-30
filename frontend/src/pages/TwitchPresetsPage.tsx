@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router-dom';
 import {
   api,
@@ -42,6 +43,7 @@ function presetToForm(preset: TwitchStreamPreset): PresetForm {
 }
 
 export default function TwitchPresetsPage() {
+  const { t } = useTranslation('twitchPresets');
   const [searchParams, setSearchParams] = useSearchParams();
   const [status, setStatus] = useState<TwitchIntegrationStatus | null>(null);
   const [presets, setPresets] = useState<TwitchStreamPreset[]>([]);
@@ -280,13 +282,13 @@ export default function TwitchPresetsPage() {
         const created = await api.createTwitchPreset(form);
         setPresets((prev) => [...prev, created].sort(sortPresets));
         setEditingId(created.id);
-        setSuccess('Preset criado.');
+        setSuccess(t('feedback.created'));
       } else if (typeof editingId === 'number') {
         const updated = await api.updateTwitchPreset(editingId, form);
         setPresets((prev) =>
           prev.map((p) => (p.id === updated.id ? updated : p)).sort(sortPresets),
         );
-        setSuccess('Preset salvo.');
+        setSuccess(t('feedback.saved'));
       }
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : String(err));
@@ -301,7 +303,7 @@ export default function TwitchPresetsPage() {
     setSuccess(null);
     try {
       const result = await api.applyTwitchPreset(id);
-      setSuccess(`"${result.preset.name}" aplicado na Twitch.`);
+      setSuccess(t('feedback.applied', { name: result.preset.name }));
       if (result.preset.game_id && form.game_id === result.preset.game_id) {
         await fetchLockedLabels(result.preset.game_id);
       }
@@ -313,13 +315,13 @@ export default function TwitchPresetsPage() {
   };
 
   const handleDelete = async (id: number) => {
-    if (!confirm('Excluir este preset?')) return;
+    if (!confirm(t('actions.deleteConfirm'))) return;
     setError(null);
     try {
       await api.deleteTwitchPreset(id);
       setPresets((prev) => prev.filter((p) => p.id !== id));
       if (editingId === id) closeEditor();
-      setSuccess('Preset excluído.');
+      setSuccess(t('feedback.deleted'));
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : String(err));
     }
@@ -331,7 +333,7 @@ export default function TwitchPresetsPage() {
       const copy = await api.duplicateTwitchPreset(id);
       setPresets((prev) => [...prev, copy].sort(sortPresets));
       openEdit(copy);
-      setSuccess('Preset duplicado.');
+      setSuccess(t('feedback.duplicated'));
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : String(err));
     }
@@ -368,7 +370,7 @@ export default function TwitchPresetsPage() {
       setStatus(saved);
       setClientId('');
       setClientSecret('');
-      setSuccess('Configuração Twitch salva.');
+      setSuccess(t('feedback.configSaved'));
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : String(err));
     }
@@ -378,7 +380,7 @@ export default function TwitchPresetsPage() {
     await api.twitchLogout();
     setStatus((s) => (s ? { ...s, connected: false, broadcaster_login: null, broadcaster_display_name: null } : s));
     setContentLabels([]);
-    setSuccess('Conta Twitch desconectada.');
+    setSuccess(t('feedback.disconnected'));
   };
 
   const addTag = (raw?: string) => {
@@ -444,7 +446,7 @@ export default function TwitchPresetsPage() {
         (id) => !lockedContentLabels.includes(id),
       ).length;
       if (!has && optionalCount >= 6) {
-        setError('No máximo 6 classificações de conteúdo por preset.');
+        setError(t('feedback.maxLabels'));
         return f;
       }
       setError(null);
@@ -489,22 +491,22 @@ export default function TwitchPresetsPage() {
     <div className="mx-auto max-w-6xl space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-xl font-semibold">Presets de transmissão na Twitch</h1>
-          <p className="mt-1 text-sm text-text-muted">
-            Cadastre presets e aplique título, categoria, tags, idioma e classificação na Twitch com um clique.
-          </p>
+          <h1 className="text-xl font-semibold">{t('title')}</h1>
+          <p className="mt-1 text-sm text-text-muted">{t('description')}</p>
         </div>
         {status?.connected ? (
           <div className="flex items-center gap-2 text-sm">
             <span className="rounded-full bg-emerald-500/15 px-3 py-1 text-emerald-400">
-              Conectado como {status.broadcaster_display_name ?? status.broadcaster_login}
+              {t('connection.connectedAs', {
+                name: status.broadcaster_display_name ?? status.broadcaster_login ?? '',
+              })}
             </span>
             <button
               type="button"
               onClick={() => void handleLogout()}
               className="rounded-md border border-surface px-3 py-1 text-text-muted hover:text-text"
             >
-              Desconectar
+              {t('connection.disconnect')}
             </button>
           </div>
         ) : (
@@ -515,7 +517,7 @@ export default function TwitchPresetsPage() {
                 onClick={() => void handleConnect()}
                 className="rounded-md bg-accent px-3 py-1.5 text-sm font-medium text-white hover:bg-accent/90"
               >
-                Conectar conta Twitch
+                {t('connection.connect')}
               </button>
             ) : null}
             <button
@@ -523,7 +525,7 @@ export default function TwitchPresetsPage() {
               onClick={() => setShowConfig((v) => !v)}
               className="rounded-md border border-accent/50 bg-accent/10 px-3 py-1.5 text-sm text-accent hover:bg-accent/20"
             >
-              {showConfig ? 'Ocultar configuração' : 'Configurar Twitch'}
+              {showConfig ? t('connection.showConfig') : t('connection.hideConfig')}
             </button>
           </div>
         )}
@@ -531,9 +533,9 @@ export default function TwitchPresetsPage() {
 
       {showConfig && !status?.connected ? (
         <section className="rounded-lg border border-surface bg-bg-soft p-4 space-y-3">
-          <h2 className="text-sm font-semibold">Configuração da API Twitch</h2>
+          <h2 className="text-sm font-semibold">{t('connection.configTitle')}</h2>
           <p className="text-xs text-text-muted">
-            Crie um app em{' '}
+            {t('connection.configHelpBefore')}{' '}
             <a
               href="https://dev.twitch.tv/console"
               target="_blank"
@@ -542,9 +544,9 @@ export default function TwitchPresetsPage() {
             >
               dev.twitch.tv
             </a>
-            . Se o formulário exigir Redirect URI, use{' '}
-            <code className="rounded bg-surface px-1">https://localhost</code> (não usamos redirect —
-            a conexão é feita via código em twitch.tv/activate).
+            {t('connection.configHelpAfter')}{' '}
+            <code className="rounded bg-surface px-1">https://localhost</code>{' '}
+            {t('connection.configHelpAfterCode')}
           </p>
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="block text-sm">
@@ -553,7 +555,7 @@ export default function TwitchPresetsPage() {
                 type="text"
                 value={clientId}
                 onChange={(e) => setClientId(e.target.value)}
-                placeholder={status?.client_id_configured ? 'Deixe em branco para manter' : ''}
+                placeholder={status?.client_id_configured ? t('connection.keepClientId') : ''}
                 className="mt-1 w-full rounded-md border border-surface bg-bg px-3 py-2"
               />
             </label>
@@ -563,7 +565,7 @@ export default function TwitchPresetsPage() {
                 type="password"
                 value={clientSecret}
                 onChange={(e) => setClientSecret(e.target.value)}
-                placeholder="Obrigatório para renovar token"
+                placeholder={t('connection.clientSecretPlaceholder')}
                 className="mt-1 w-full rounded-md border border-surface bg-bg px-3 py-2"
               />
             </label>
@@ -574,7 +576,7 @@ export default function TwitchPresetsPage() {
               onClick={() => void handleSaveConfig()}
               className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent/90"
             >
-              Salvar configuração
+              {t('connection.saveConfig')}
             </button>
             {status?.client_id_configured ? (
               <button
@@ -582,7 +584,7 @@ export default function TwitchPresetsPage() {
                 onClick={() => void handleConnect()}
                 className="rounded-md border border-accent px-4 py-2 text-sm text-accent hover:bg-accent/10"
               >
-                Conectar conta Twitch
+                {t('connection.connect')}
               </button>
             ) : null}
           </div>
@@ -591,10 +593,10 @@ export default function TwitchPresetsPage() {
 
       {deviceAuth ? (
         <section className="rounded-lg border border-accent/40 bg-accent/10 p-4 space-y-3">
-          <h2 className="text-sm font-semibold">Ative o acesso na Twitch</h2>
+          <h2 className="text-sm font-semibold">{t('connection.deviceTitle')}</h2>
           <ol className="list-decimal space-y-2 pl-5 text-sm text-text-muted">
             <li>
-              Abra{' '}
+              {t('connection.deviceOpen')}{' '}
               <a
                 href={deviceAuth.verification_uri}
                 target="_blank"
@@ -605,12 +607,12 @@ export default function TwitchPresetsPage() {
               </a>
             </li>
             <li>
-              Digite o código:{' '}
+              {t('connection.deviceCode')}{' '}
               <span className="font-mono text-lg font-bold tracking-widest text-text">
                 {deviceAuth.user_code}
               </span>
             </li>
-            <li>Autorize o app e aguarde — esta página detecta automaticamente.</li>
+            <li>{t('connection.deviceAuthorize')}</li>
           </ol>
           <div className="flex gap-2">
             <button
@@ -618,14 +620,14 @@ export default function TwitchPresetsPage() {
               onClick={() => window.open(deviceAuth.verification_uri, '_blank', 'noopener,noreferrer')}
               className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent/90"
             >
-              Abrir twitch.tv/activate
+              {t('connection.deviceOpenButton')}
             </button>
             <button
               type="button"
               onClick={cancelDeviceAuth}
               className="rounded-md border border-surface px-4 py-2 text-sm text-text-muted hover:text-text"
             >
-              Cancelar
+              {t('connection.deviceCancel')}
             </button>
           </div>
         </section>
@@ -650,7 +652,7 @@ export default function TwitchPresetsPage() {
               onClick={startNew}
               className="flex-1 rounded-md border border-surface px-3 py-2 text-sm hover:border-accent hover:text-accent"
             >
-              + Novo
+              + {t('actions.new')}
             </button>
           </div>
           <div className="relative">
@@ -661,8 +663,8 @@ export default function TwitchPresetsPage() {
               type="search"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Buscar presets…"
-              aria-label="Buscar presets"
+              placeholder={t('list.searchPlaceholder')}
+              aria-label={t('list.searchLabel')}
               className="w-full rounded-md border border-surface bg-bg-soft py-2 pl-8 pr-2 text-sm outline-none focus:border-accent"
             />
           </div>
@@ -685,14 +687,14 @@ export default function TwitchPresetsPage() {
                       onClick={() => void handleApply(preset.id)}
                       className="flex-1 rounded bg-accent px-2 py-1 text-xs font-medium text-white hover:bg-accent/90 disabled:opacity-50"
                     >
-                      {applyingId === preset.id ? 'Aplicando…' : 'Aplicar'}
+                      {applyingId === preset.id ? t('actions.applying') : t('actions.apply')}
                     </button>
                     <button
                       type="button"
                       onClick={() => openEdit(preset)}
                       className="rounded border border-surface px-2 py-1 text-xs text-text-muted hover:border-accent hover:text-text"
-                      title="Editar"
-                      aria-label={`Editar ${preset.name}`}
+                      title={t('actions.edit')}
+                      aria-label={t('actions.editLabel', { name: preset.name })}
                     >
                       <EditIcon className="h-3.5 w-3.5" />
                     </button>
@@ -700,7 +702,7 @@ export default function TwitchPresetsPage() {
                       type="button"
                       onClick={() => void handleDuplicate(preset.id)}
                       className="rounded border border-surface px-2 py-1 text-xs text-text-muted hover:text-text"
-                      title="Duplicar"
+                      title={t('actions.duplicate')}
                     >
                       ⧉
                     </button>
@@ -708,7 +710,7 @@ export default function TwitchPresetsPage() {
                       type="button"
                       onClick={() => void handleDelete(preset.id)}
                       className="rounded border border-surface px-2 py-1 text-xs text-red-400 hover:bg-red-500/10"
-                      title="Excluir"
+                      title={t('actions.delete')}
                     >
                       ×
                     </button>
@@ -718,11 +720,11 @@ export default function TwitchPresetsPage() {
             ))}
             {sortedPresets.length === 0 ? (
               <p className="px-2 py-4 text-center text-sm text-text-muted">
-                Nenhum preset ainda.
+                {t('list.empty')}
               </p>
             ) : filteredPresets.length === 0 ? (
               <p className="px-2 py-4 text-center text-sm text-text-muted">
-                Nenhum preset corresponde a &quot;{trimmedSearch}&quot;.
+                {t('list.noMatches', { query: trimmedSearch })}
               </p>
             ) : null}
           </ul>
@@ -731,48 +733,48 @@ export default function TwitchPresetsPage() {
         <section className="rounded-lg border border-surface bg-bg-soft p-4">
           {!canEdit ? (
             <p className="py-12 text-center text-sm text-text-muted">
-              Clique no ícone de lápis para editar um preset, ou crie um novo.
+              {t('list.editHint')}
             </p>
           ) : (
             <div className="space-y-4">
               <div className="flex items-center justify-between gap-2">
                 <h2 className="text-sm font-semibold">
-                  {editingId === 'new' ? 'Novo preset' : 'Editar preset'}
+                  {editingId === 'new' ? t('editor.newTitle') : t('editor.editTitle')}
                 </h2>
                 <button
                   type="button"
                   onClick={closeEditor}
                   className="rounded-md border border-surface px-2 py-1 text-xs text-text-muted hover:text-text"
                 >
-                  Fechar
+                  {t('actions.close')}
                 </button>
               </div>
               <label className="block text-sm">
-                <span className="text-text-muted">Nome do preset</span>
+                <span className="text-text-muted">{t('editor.nameLabel')}</span>
                 <input
                   type="text"
                   value={form.name}
                   onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
                   className="mt-1 w-full rounded-md border border-surface bg-bg px-3 py-2"
-                  placeholder="Ex: Stellar Blade"
+                  placeholder={t('editor.namePlaceholder')}
                 />
               </label>
 
               <label className="block text-sm">
-                <span className="text-text-muted">Título</span>
+                <span className="text-text-muted">{t('editor.titleLabel')}</span>
                 <input
                   type="text"
                   value={form.title}
                   maxLength={140}
                   onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))}
                   className="mt-1 w-full rounded-md border border-surface bg-bg px-3 py-2"
-                  placeholder="Título da live"
+                  placeholder={t('editor.titlePlaceholder')}
                 />
                 <span className="mt-0.5 block text-xs text-text-muted">{titleChars}/140</span>
               </label>
 
               <div className="text-sm">
-                <span className="text-text-muted">Categoria</span>
+                <span className="text-text-muted">{t('editor.categoryLabel')}</span>
                 <div className="relative mt-1">
                   <input
                     type="text"
@@ -793,9 +795,9 @@ export default function TwitchPresetsPage() {
                     placeholder={
                       status?.connected
                         ? form.game_name
-                          ? 'Buscar para trocar categoria…'
-                          : 'Buscar jogo ou categoria…'
-                        : 'Conecte a Twitch para buscar'
+                          ? t('editor.categoryPlaceholderChange')
+                          : t('editor.categoryPlaceholderEmpty')
+                        : t('editor.categoryPlaceholderDisconnected')
                     }
                   />
                   {categorySearching ? (
@@ -847,7 +849,7 @@ export default function TwitchPresetsPage() {
                         type="button"
                         onClick={() => removeTag(tag)}
                         className="text-text-muted hover:text-text"
-                        aria-label={`Remover tag ${tag}`}
+                        aria-label={t('editor.tagRemoveLabel', { tag })}
                       >
                         ×
                       </button>
@@ -875,8 +877,8 @@ export default function TwitchPresetsPage() {
                       disabled={form.tags.length >= 10 || !status?.connected}
                       placeholder={
                         status?.connected
-                          ? 'Buscar ou digitar tag…'
-                          : 'Conecte a Twitch para buscar tags'
+                          ? t('editor.tagPlaceholder')
+                          : t('editor.tagPlaceholderDisconnected')
                       }
                       className="w-full rounded-md border border-surface bg-bg px-3 py-2 disabled:opacity-50"
                     />
@@ -916,16 +918,16 @@ export default function TwitchPresetsPage() {
                     disabled={form.tags.length >= 10 || !tagInput.trim()}
                     className="shrink-0 rounded-md border border-surface px-3 py-2 text-sm hover:border-accent disabled:opacity-50"
                   >
-                    Adicionar tag
+                    {t('editor.addTag')}
                   </button>
                 </div>
                 <span className="mt-0.5 block text-xs text-text-muted">
-                  Busca tags usadas na Twitch (como no OBS). Até 10 tags, 25 caracteres, sem espaços.
+                  {t('editor.tagsHint')}
                 </span>
               </div>
 
               <label className="block text-sm">
-                <span className="text-text-muted">Idioma da transmissão</span>
+                <span className="text-text-muted">{t('editor.languageLabel')}</span>
                 <select
                   value={form.broadcaster_language}
                   onChange={(e) =>
@@ -949,14 +951,12 @@ export default function TwitchPresetsPage() {
                   onToggle={toggleContentLabel}
                 />
               ) : status?.connected ? (
-                <p className="text-xs text-text-muted">Carregando classificações de conteúdo…</p>
+                <p className="text-xs text-text-muted">{t('editor.labelsLoading')}</p>
               ) : (
-                <p className="text-xs text-text-muted">
-                  Conecte a Twitch para configurar a classificação de conteúdo.
-                </p>
+                <p className="text-xs text-text-muted">{t('editor.labelsConnect')}</p>
               )}
               {lockedLabelsLoading && form.game_id ? (
-                <p className="text-xs text-text-muted">Verificando labels obrigatórias da categoria…</p>
+                <p className="text-xs text-text-muted">{t('editor.lockedLabelsLoading')}</p>
               ) : null}
 
               <label className="flex items-center gap-2 text-sm">
@@ -967,7 +967,7 @@ export default function TwitchPresetsPage() {
                     setForm((f) => ({ ...f, is_branded_content: e.target.checked }))
                   }
                 />
-                <span>Conteúdo patrocinado</span>
+                <span>{t('editor.brandedContent')}</span>
               </label>
 
               <div className="flex gap-2 border-t border-surface pt-4">
@@ -977,7 +977,7 @@ export default function TwitchPresetsPage() {
                   onClick={() => void handleSave()}
                   className="rounded-md bg-surface px-4 py-2 text-sm font-medium hover:bg-surface/80 disabled:opacity-50"
                 >
-                  {saving ? 'Salvando…' : 'Salvar preset'}
+                  {saving ? t('actions.saving') : t('actions.savePreset')}
                 </button>
                 {typeof editingId === 'number' && status?.connected ? (
                   <button
@@ -986,7 +986,7 @@ export default function TwitchPresetsPage() {
                     onClick={() => void handleApply(editingId)}
                     className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent/90 disabled:opacity-50"
                   >
-                    {applyingId === editingId ? 'Aplicando…' : 'Aplicar na Twitch'}
+                    {applyingId === editingId ? t('actions.applying') : t('actions.applyOnTwitch')}
                   </button>
                 ) : null}
               </div>

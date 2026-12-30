@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import type { TwitchContentClassificationLabel } from '../../lib/api';
 
 type ContentClassificationDropdownProps = {
@@ -29,6 +30,7 @@ export default function ContentClassificationDropdown({
   onToggle,
   maxSelected = 6,
 }: ContentClassificationDropdownProps) {
+  const { t } = useTranslation('twitchPresets');
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const listboxId = useId();
@@ -42,10 +44,12 @@ export default function ContentClassificationDropdown({
 
   const triggerLabel =
     displayCount === 0
-      ? 'Selecionar classificações'
+      ? t('classification.select')
       : displayCount === 1
-        ? (lockedLabels[0]?.name ?? optionalSelectedLabels[0]?.name ?? '1 classificação selecionada')
-        : `${displayCount} classificações selecionadas`;
+        ? (lockedLabels[0]?.name ??
+          optionalSelectedLabels[0]?.name ??
+          t('classification.none'))
+        : t('classification.selected', { count: displayCount });
 
   const close = useCallback(() => setOpen(false), []);
 
@@ -67,7 +71,7 @@ export default function ContentClassificationDropdown({
 
   return (
     <div ref={rootRef} className="relative text-sm">
-      <span className="text-text-muted">Classificação de conteúdo</span>
+      <span className="text-text-muted">{t('classification.label')}</span>
       <button
         type="button"
         aria-haspopup="listbox"
@@ -88,7 +92,7 @@ export default function ContentClassificationDropdown({
             <span
               key={label.id}
               className="inline-flex items-center gap-1 rounded-full bg-surface px-2 py-0.5 text-xs text-text-muted"
-              title="Classificação obrigatória para esta categoria (não pode ser removida)"
+              title={t('classification.lockedHint')}
             >
               <LockIcon />
               {label.name}
@@ -104,7 +108,7 @@ export default function ContentClassificationDropdown({
                 type="button"
                 onClick={() => onToggle(label.id)}
                 className="text-text-muted hover:text-text"
-                aria-label={`Remover ${label.name}`}
+                aria-label={t('classification.removeLabel', { name: label.name })}
               >
                 ×
               </button>
@@ -121,9 +125,10 @@ export default function ContentClassificationDropdown({
           className="absolute z-20 mt-1 max-h-72 w-full overflow-y-auto rounded-md border border-surface bg-bg shadow-xl"
         >
           <p className="border-b border-surface/60 px-3 py-2 text-xs text-text-muted">
-            Até {maxSelected} classificações opcionais por preset ({optionalSelectedLabels.length}/
-            {maxSelected}). Alguns jogos (ex.: Stellar Blade) impõem classificações com cadeado que
-            não podem ser removidas.
+            {t('classification.limit', {
+              max: String(maxSelected),
+              selected: String(optionalSelectedLabels.length),
+            })}
           </p>
           <ul className="divide-y divide-surface/40">
             {labels.map((label) => {
@@ -160,7 +165,7 @@ export default function ContentClassificationDropdown({
                       ) : null}
                       {locked ? (
                         <span className="mt-1 block text-xs text-text-muted">
-                          Obrigatória para a categoria selecionada.
+                          {t('classification.lockedDescription')}
                         </span>
                       ) : null}
                     </span>
