@@ -108,7 +108,7 @@ npm run dev
 
 Admin UI strings are translated with i18next (English is the source and fallback locale). See [docs/i18n.md](docs/i18n.md) for the catalog layout and how to add a language.
 
-UI/UX review conventions for modals, notifications, card actions, CRUD, and duplication are documented in [docs/ui-patterns.md](docs/ui-patterns.md).
+UI/UX review conventions for modals, notifications, card actions, CRUD, and duplication are documented in [docs/ui-patterns.md](docs/ui-patterns.md). Deferred ideas and open decisions are tracked in [docs/ui-review-backlog.md](docs/ui-review-backlog.md).
 
 ## Local Production
 

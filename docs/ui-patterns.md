@@ -4,6 +4,8 @@ Este documento registra decisões de UX/UI tomadas durante a revisão tela a tel
 
 Toda nova tela revisada deve seguir estes padrões. Quando uma tela introduzir um padrão reutilizável novo, documente aqui antes de replicá-lo em outras telas.
 
+Itens adiados, ideias e decisões ainda em aberto ficam em [`docs/ui-review-backlog.md`](ui-review-backlog.md); eles não fazem parte destas regras até serem aprovados.
+
 ## Fluxo de trabalho
 
 - Revisar **uma tela por vez**, commitando cada tela ou correção separadamente.

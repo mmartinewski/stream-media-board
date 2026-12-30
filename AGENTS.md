@@ -7,6 +7,7 @@ Stream Media Board é uma aplicação local (backend Express + SQLite, frontend 
 ## Diretrizes para sessões de código
 
 - Antes de alterar UI, leia [`docs/ui-patterns.md`](docs/ui-patterns.md) e [`docs/i18n.md`](docs/i18n.md).
+- Itens adiados, ideias e decisões em aberto estão em [`docs/ui-review-backlog.md`](docs/ui-review-backlog.md). Eles **não** são regras nem decisões aprovadas: confirme com o usuário antes de puxar um item do backlog.
 - A revisão de UX/UI é incremental: **uma tela por vez**, com commit separado por tela ou correção. Não fazer bump de versão nem release sem aprovação explícita.
 - Preserve telas ainda não revisadas. Ao alterar componente compartilhado, verifique o efeito nas demais telas.
 - Antes de criar componente, procure um equivalente existente. Reutilize, promova para compartilhado ou adapte; não crie uma segunda versão do mesmo padrão.
