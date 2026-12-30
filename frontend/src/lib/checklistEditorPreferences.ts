@@ -52,5 +52,6 @@ export function serializeTodoListForm(form: TodoListInput): string {
     background_color: form.background_color ?? '#000000',
     max_display_seconds: form.max_display_seconds ?? null,
     auto_show_on_item_update: form.auto_show_on_item_update ?? false,
+    auto_show_display_seconds: form.auto_show_display_seconds ?? 5,
   });
 }

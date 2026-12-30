@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import ChecklistTrashButton from '../components/ChecklistTrashButton';
 import ChecklistVisibilityToggle from '../components/ChecklistVisibilityToggle';
@@ -78,7 +79,7 @@ import {
   type TodoListInput,
 } from '../lib/todoOverlay';
 
-type EditorTab = 'display' | 'groups';
+type EditorTab = 'display' | 'itemBehavior' | 'groups';
 type ThemeSection = 'general' | 'background' | 'typography' | 'panel';
 type PreviewPhase = 'visible' | 'hidden' | 'entering' | 'exiting';
 
@@ -87,11 +88,6 @@ const THEME_SECTIONS: { id: ThemeSection; label: string }[] = [
   { id: 'background', label: 'Background' },
   { id: 'typography', label: 'Typography' },
   { id: 'panel', label: 'Panel' },
-];
-
-const EDITOR_MAIN_TABS: { id: EditorTab; label: string }[] = [
-  { id: 'display', label: 'Display' },
-  { id: 'groups', label: 'Columns, groups & items' },
 ];
 
 const AUTO_SAVE_DEBOUNCE_MS = 800;
@@ -221,12 +217,19 @@ const DEFAULT_LIST: TodoListInput = {
   background_color: '#000000',
   max_display_seconds: null,
   auto_show_on_item_update: false,
+  auto_show_display_seconds: 5,
 };
 
 export default function ChecklistEditorPage({ mode }: { mode: 'create' | 'edit' }) {
+  const { t } = useTranslation('checklistEditor');
   const { id: idParam } = useParams();
   const navigate = useNavigate();
   const listId = mode === 'edit' ? Number(idParam) : null;
+  const editorTabs: { id: EditorTab; label: string }[] = [
+    { id: 'display', label: 'Display' },
+    { id: 'itemBehavior', label: t('tabs.itemBehavior') },
+    { id: 'groups', label: 'Columns, groups & items' },
+  ];
 
   const [tab, setTab] = useState<EditorTab>('display');
   const [themeSection, setThemeSection] = useState<ThemeSection>('general');
@@ -386,6 +389,7 @@ export default function ChecklistEditorPage({ mode }: { mode: 'create' | 'edit' 
       background_color: toHexColor(list.theme.background_color, DEFAULT_LIST.background_color!),
       max_display_seconds: list.max_display_seconds ?? null,
       auto_show_on_item_update: list.auto_show_on_item_update ?? false,
+      auto_show_display_seconds: list.auto_show_display_seconds ?? 5,
     };
     setForm(nextForm);
     savedFormSnapshotRef.current = serializeTodoListForm(nextForm);
@@ -433,6 +437,7 @@ export default function ChecklistEditorPage({ mode }: { mode: 'create' | 'edit' 
       background_blur_px: 0,
       max_display_seconds: form.max_display_seconds ?? null,
       auto_show_on_item_update: form.auto_show_on_item_update ?? false,
+      auto_show_display_seconds: form.auto_show_display_seconds ?? 5,
       columns: filterVisibleTodoColumns(columns),
     };
   }, [backgroundCacheBust, backgroundUrl, columns, form, listId]);
@@ -1090,7 +1095,7 @@ export default function ChecklistEditorPage({ mode }: { mode: 'create' | 'edit' 
 
       <nav aria-label="Editor sections" className="mb-4 border-b border-surface">
         <div className="flex flex-wrap gap-1" role="tablist">
-          {EDITOR_MAIN_TABS.map(({ id, label }) => (
+          {editorTabs.map(({ id, label }) => (
             <button
               key={id}
               type="button"
@@ -1668,11 +1673,12 @@ export default function ChecklistEditorPage({ mode }: { mode: 'create' | 'edit' 
                         className="w-full"
                       />
                     </label>
-                    <label className="block text-sm">
-                      <span className="mb-1 block text-text-muted">
-                        Max display time (seconds, 0 = until manual hide)
-                      </span>
+                    <div className="block text-sm">
+                      <label htmlFor="checklist-max-display-seconds" className="mb-1 block text-text-muted">
+                        {t('panel.maxDisplayLabel')}
+                      </label>
                       <input
+                        id="checklist-max-display-seconds"
                         type="number"
                         min={0}
                         max={3600}
@@ -1688,30 +1694,92 @@ export default function ChecklistEditorPage({ mode }: { mode: 'create' | 'edit' 
                         }}
                         className="w-full rounded-md border border-surface bg-bg px-3 py-2"
                       />
-                    </label>
-                    <label className="flex items-start gap-2 text-sm">
-                      <input
-                        type="checkbox"
-                        className="mt-1"
-                        checked={form.auto_show_on_item_update ?? false}
-                        onChange={(e) =>
-                          setForm((f) => ({
-                            ...f,
-                            auto_show_on_item_update: e.target.checked,
-                          }))
-                        }
-                      />
-                      <span>
-                        Show on overlay when an item is checked or unchecked
-                        {form.max_display_seconds != null && form.max_display_seconds > 0
-                          ? ` (auto-hide after ${form.max_display_seconds}s)`
-                          : ''}
-                      </span>
-                    </label>
+                      <p className="mt-1 text-xs leading-5 text-text-muted">
+                        {t('panel.maxDisplayHint')}
+                      </p>
+                    </div>
                   </div>
                 </div>
               </div>
             ) : null}
+          </div>
+        </section>
+      ) : null}
+
+      {tab === 'itemBehavior' ? (
+        <section
+          aria-label={t('itemBehavior.sectionTitle')}
+          className="overflow-hidden rounded-lg border border-surface bg-surface-soft/20"
+        >
+          <div className="border-b border-surface bg-surface-soft/50 px-4 py-3">
+            <p className="text-xs font-semibold uppercase tracking-wide text-text-muted">
+              {t('itemBehavior.sectionTitle')}
+            </p>
+            <p className="mt-1 text-sm text-text-muted">
+              {t('itemBehavior.sectionDescription')}
+            </p>
+          </div>
+
+          <div className="max-w-xl space-y-5 p-4 md:p-5">
+            <div>
+              <label className="flex items-start gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  className="mt-1"
+                  checked={form.auto_show_on_item_update ?? false}
+                  onChange={(e) =>
+                    setForm((f) => ({
+                      ...f,
+                      auto_show_on_item_update: e.target.checked,
+                      auto_show_display_seconds: f.auto_show_display_seconds ?? 5,
+                    }))
+                  }
+                />
+                <span>{t('itemBehavior.toggleLabel')}</span>
+              </label>
+              <p className="mt-1 pl-6 text-xs leading-5 text-text-muted">
+                {t('itemBehavior.toggleHint')}
+              </p>
+            </div>
+
+            {form.auto_show_on_item_update ? (
+              <div>
+                <label htmlFor="checklist-auto-show-seconds" className="block text-sm">
+                  <span className="mb-1 block text-text-muted">
+                    {t('itemBehavior.timeoutLabel')}
+                  </span>
+                  <span className="flex items-center gap-2">
+                    <input
+                      id="checklist-auto-show-seconds"
+                      type="number"
+                      min={1}
+                      max={300}
+                      step={1}
+                      value={form.auto_show_display_seconds ?? 5}
+                      onChange={(e) => {
+                        const raw = Number(e.target.value);
+                        setForm((f) => ({
+                          ...f,
+                          auto_show_display_seconds:
+                            !Number.isFinite(raw) || raw <= 0
+                              ? 5
+                              : Math.min(300, Math.max(1, Math.round(raw))),
+                        }));
+                      }}
+                      className="w-24 rounded-md border border-surface bg-bg px-3 py-2 text-sm text-text outline-none focus:border-accent"
+                    />
+                    <span className="text-text-muted">{t('itemBehavior.timeoutUnit')}</span>
+                  </span>
+                </label>
+                <p className="mt-1.5 text-xs leading-5 text-text-muted">
+                  {t('itemBehavior.timeoutHint')}
+                </p>
+              </div>
+            ) : null}
+
+            <p className="border-t border-surface/40 pt-4 text-xs leading-5 text-text-muted">
+              {t('itemBehavior.previewNote')}
+            </p>
           </div>
         </section>
       ) : null}

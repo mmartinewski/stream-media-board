@@ -93,6 +93,8 @@ export interface TodoListDetailDto {
   max_display_seconds: number | null;
   /** Show on overlay when an item completed flag changes. */
   auto_show_on_item_update: boolean;
+  /** Seconds before an item-triggered overlay preview hides. */
+  auto_show_display_seconds: number;
   columns: TodoColumnDto[];
 }
 
@@ -126,6 +128,7 @@ export interface TodoListInput {
   background_color?: string;
   max_display_seconds?: number | null;
   auto_show_on_item_update?: boolean;
+  auto_show_display_seconds?: number;
 }
 
 export interface TodoColumnInput {
@@ -258,6 +261,19 @@ export function parseDurationMs(raw: unknown, fallback: number): number {
 }
 
 /** Overlay auto-hide duration; null/0 = unlimited. */
+export const DEFAULT_AUTO_SHOW_DISPLAY_SECONDS = 5;
+export const MAX_AUTO_SHOW_DISPLAY_SECONDS = 300;
+
+export function parseAutoShowDisplaySeconds(
+  raw: unknown,
+  fallback = DEFAULT_AUTO_SHOW_DISPLAY_SECONDS,
+): number {
+  if (raw === null || raw === '' || raw === undefined) return fallback;
+  const n = typeof raw === 'number' ? raw : Number(raw);
+  if (!Number.isFinite(n) || n <= 0) return fallback;
+  return Math.min(MAX_AUTO_SHOW_DISPLAY_SECONDS, Math.max(1, Math.round(n)));
+}
+
 export function parseMaxDisplaySeconds(
   raw: unknown,
   fallback: number | null = null,

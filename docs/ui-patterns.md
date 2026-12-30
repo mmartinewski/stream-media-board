@@ -186,6 +186,14 @@ Padrão usado nos cartões de Panels:
 - `+ Texto` não abre modal: cria o widget de markdown já em modo de edição, com o `textarea` focado.
 - Durante a edição de um texto markdown, esconder os controles sobrepostos do widget (arrastar, remover e redimensionar) e usar uma barra própria em fluxo com **Pronto**. A edição termina por **Pronto**, `Escape` ou perda de foco para fora do widget. No modo de edição com o markdown renderizado, reservar espaço no topo para o conteúdo não ficar sob os controles.
 
+## Checklist overlay timers
+
+- `max_display_seconds` controls the checklist panel when shown manually or already visible; `0`/empty means it stays until manual Hide.
+- `auto_show_on_item_update` only shows/highlights when the toggled item is in a visible column and a visible group. Items in hidden columns/groups do not show the overlay, highlight, or restart timers.
+- `auto_show_display_seconds` (default 5, range 1–300) controls the timeout when the overlay opens because of an item toggle. It is independent from `max_display_seconds`.
+- If the checklist is already visible manually, item toggles sync/highlight but keep the checklist timeout; a new visible item toggle while an item preview is open restarts the preview timeout.
+- In the checklist editor, these item-triggered behaviors live in the dedicated **Item behavior** tab, separate from Display → Panel. The editor preview is local and unaffected by overlay timers.
+
 ## Checklist para a próxima tela
 
 1. Ler este documento e [`docs/i18n.md`](i18n.md).

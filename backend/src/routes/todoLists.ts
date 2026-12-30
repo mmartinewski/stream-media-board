@@ -53,10 +53,12 @@ import {
   parseTodoFontSize,
   parseMaxDisplaySeconds,
   parseAutoShowOnItemUpdate,
+  parseAutoShowDisplaySeconds,
   type TodoColumnInput,
   type TodoGroupInput,
   type TodoItemInput,
   type TodoListInput,
+  type TodoListOverlayDto,
 } from '../services/todoListTypes.js';
 
 const IMAGE_EXT = new Set(['.jpg', '.jpeg', '.png', '.webp', '.gif']);
@@ -433,12 +435,19 @@ export function todoListsRouter(): Router {
         const highlightItemId = itemId;
         const highlightItemMode = item.completed ? 'check' : 'uncheck';
         const overlay = getTodoListOverlayDto(db, listId);
-        if (overlay) {
+        if (overlay && isTodoItemVisibleOnOverlay(overlay, itemId)) {
           if (listSettings?.auto_show_on_item_update) {
             if (getActiveTodoListId() === listId) {
-              publishBrowserSourceTodoSync(overlay, highlightItemId, highlightItemMode);
+              publishBrowserSourceTodoSync(overlay, highlightItemId, highlightItemMode, {
+                itemToggle: true,
+              });
             } else {
-              publishBrowserSourceTodoShow(overlay, highlightItemId, highlightItemMode);
+              publishBrowserSourceTodoShow(
+                overlay,
+                highlightItemId,
+                highlightItemMode,
+                'item-preview',
+              );
             }
           } else {
             syncIfActive(db, listId, highlightItemId, highlightItemMode);
@@ -480,6 +489,17 @@ function syncIfActive(
   if (list) {
     publishBrowserSourceTodoSync(list, highlightItemId, highlightItemMode);
   }
+}
+
+function isTodoItemVisibleOnOverlay(list: TodoListOverlayDto, itemId: number): boolean {
+  return list.columns.some(
+    (column) =>
+      column.visible &&
+      column.groups.some(
+        (group) =>
+          group.visible && group.items.some((item) => item.id === itemId),
+      ),
+  );
 }
 
 function parseId(raw: string | undefined): number {
@@ -572,6 +592,9 @@ function parseListInput(body: unknown): TodoListInput {
   }
   if (b.auto_show_on_item_update !== undefined) {
     input.auto_show_on_item_update = parseAutoShowOnItemUpdate(b.auto_show_on_item_update, false);
+  }
+  if (b.auto_show_display_seconds !== undefined) {
+    input.auto_show_display_seconds = parseAutoShowDisplaySeconds(b.auto_show_display_seconds);
   }
   return input;
 }

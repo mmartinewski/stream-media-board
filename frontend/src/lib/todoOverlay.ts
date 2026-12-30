@@ -101,6 +101,7 @@ export interface TodoListDetailDto {
   background_blur_px?: number;
   max_display_seconds: number | null;
   auto_show_on_item_update: boolean;
+  auto_show_display_seconds: number;
   columns: TodoColumnDto[];
 }
 
@@ -139,6 +140,7 @@ export interface TodoListInput {
   background_color?: string;
   max_display_seconds?: number | null;
   auto_show_on_item_update?: boolean;
+  auto_show_display_seconds?: number;
 }
 
 export interface TodoListOverlayState {

@@ -8,6 +8,7 @@ import {
   type LanguageCode,
 } from './languages';
 import alerts from './locales/en/alerts';
+import checklistEditor from './locales/en/checklistEditor';
 import checklists from './locales/en/checklists';
 import common from './locales/en/common';
 import cueSound from './locales/en/cueSound';
@@ -32,6 +33,7 @@ export const namespaces = [
   'twitchPresets',
   'alerts',
   'panelEditor',
+  'checklistEditor',
 ] as const;
 
 export const resources = {
@@ -47,6 +49,7 @@ export const resources = {
     twitchPresets,
     alerts,
     panelEditor,
+    checklistEditor,
   },
 } as const;
 

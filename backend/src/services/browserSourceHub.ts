@@ -89,8 +89,11 @@ interface SseClient {
 
 let nextClientId = 1;
 const clients = new Map<number, SseClient>();
+type TodoDisplayMode = 'panel' | 'item-preview';
+
 let activeTodoListId: number | null = null;
 let activeTodoListSnapshot: TodoListOverlayDto | null = null;
+let todoDisplayMode: TodoDisplayMode | null = null;
 let todoDisplayTimer: ReturnType<typeof setTimeout> | null = null;
 
 function clearTodoDisplayTimer(): void {
@@ -100,9 +103,19 @@ function clearTodoDisplayTimer(): void {
   }
 }
 
-function scheduleTodoDisplayTimer(list: TodoListOverlayDto): void {
+function resolveTodoDisplaySeconds(
+  list: TodoListOverlayDto,
+  mode: TodoDisplayMode,
+): number | null {
+  if (mode === 'item-preview') {
+    return list.auto_show_display_seconds > 0 ? list.auto_show_display_seconds : 5;
+  }
+  return list.max_display_seconds;
+}
+
+function scheduleTodoDisplayTimer(list: TodoListOverlayDto, mode: TodoDisplayMode): void {
   clearTodoDisplayTimer();
-  const sec = list.max_display_seconds;
+  const sec = resolveTodoDisplaySeconds(list, mode);
   if (sec == null || sec <= 0) return;
   const listId = list.id;
   todoDisplayTimer = setTimeout(() => {
@@ -276,9 +289,11 @@ export function publishBrowserSourceTodoShow(
   list: TodoListOverlayDto,
   highlightItemId?: number,
   highlightItemMode?: 'check' | 'uncheck',
+  displayMode: TodoDisplayMode = 'panel',
 ): void {
   activeTodoListId = list.id;
   activeTodoListSnapshot = list;
+  todoDisplayMode = displayMode;
   const payload = JSON.stringify({
     type: 'todo_show',
     list,
@@ -286,13 +301,14 @@ export function publishBrowserSourceTodoShow(
     ...(highlightItemMode != null ? { highlight_item_mode: highlightItemMode } : {}),
   } satisfies BrowserSourceTodoShowEvent);
   writeToTodoClients(payload);
-  scheduleTodoDisplayTimer(list);
+  scheduleTodoDisplayTimer(list, displayMode);
 }
 
 export function publishBrowserSourceTodoHide(): void {
   clearTodoDisplayTimer();
   activeTodoListId = null;
   activeTodoListSnapshot = null;
+  todoDisplayMode = null;
   const payload = JSON.stringify({ type: 'todo_hide' } satisfies BrowserSourceTodoHideEvent);
   writeToTodoClients(payload);
 }
@@ -301,6 +317,7 @@ export function publishBrowserSourceTodoSync(
   list: TodoListOverlayDto,
   highlightItemId?: number,
   highlightItemMode?: 'check' | 'uncheck',
+  options?: { itemToggle?: boolean },
 ): void {
   if (activeTodoListId !== list.id) return;
   activeTodoListSnapshot = list;
@@ -311,7 +328,15 @@ export function publishBrowserSourceTodoSync(
     ...(highlightItemMode != null ? { highlight_item_mode: highlightItemMode } : {}),
   } satisfies BrowserSourceTodoSyncEvent);
   writeToTodoClients(payload);
-  scheduleTodoDisplayTimer(list);
+
+  if (todoDisplayMode === 'item-preview') {
+    // A new visible item toggle restarts the preview timer; unrelated syncs
+    // keep the remaining preview time untouched.
+    if (options?.itemToggle) scheduleTodoDisplayTimer(list, 'item-preview');
+    return;
+  }
+  todoDisplayMode = 'panel';
+  scheduleTodoDisplayTimer(list, 'panel');
 }
 
 export function browserSourceClientsForEvent(event: BrowserSourcePlayEvent): number {

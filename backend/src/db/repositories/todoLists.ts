@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import type { Database as BetterDatabase } from 'better-sqlite3';
 import type { AppPaths } from '../../config/paths.js';
 import { HttpError } from '../../middleware/errorHandler.js';
+import { DEFAULT_AUTO_SHOW_DISPLAY_SECONDS } from '../../services/todoListTypes.js';
 import type {
   TodoColumnDto,
   TodoColumnInput,
@@ -54,6 +55,7 @@ interface TodoListRow {
   item_zebra_opacity_percent: number;
   max_display_seconds: number | null;
   auto_show_on_item_update: number;
+  auto_show_display_seconds: number;
 }
 
 interface TodoGroupRow {
@@ -159,6 +161,21 @@ function ensureDisplayBehaviorColumns(db: BetterDatabase): void {
       `ALTER TABLE todo_lists ADD COLUMN auto_show_on_item_update INTEGER NOT NULL DEFAULT 0
         CHECK (auto_show_on_item_update IN (0, 1))`,
     );
+  }
+  if (!rows.some((row) => row.name === 'auto_show_display_seconds')) {
+    db.exec(
+      `ALTER TABLE todo_lists ADD COLUMN auto_show_display_seconds INTEGER NOT NULL DEFAULT 5`,
+    );
+    // Preserve the effective item-preview timeout of existing auto-show lists.
+    db.prepare(
+      `UPDATE todo_lists
+       SET auto_show_display_seconds = CASE
+         WHEN max_display_seconds IS NOT NULL AND max_display_seconds > 0
+           THEN MIN(MAX(CAST(max_display_seconds AS INTEGER), 1), 300)
+         ELSE 5
+       END
+       WHERE auto_show_on_item_update = 1`,
+    ).run();
   }
 }
 
@@ -465,6 +482,8 @@ export function buildTodoListDetailDto(
         ? row.max_display_seconds
         : null,
     auto_show_on_item_update: row.auto_show_on_item_update === 1,
+    auto_show_display_seconds:
+      row.auto_show_display_seconds > 0 ? row.auto_show_display_seconds : DEFAULT_AUTO_SHOW_DISPLAY_SECONDS,
     columns: columns.map((column) => mapColumn(db, column)),
   };
 }
@@ -502,8 +521,8 @@ export function createTodoList(db: BetterDatabase, input: TodoListInput): TodoLi
         panel_padding_x_percent, panel_padding_y_percent,
         panel_inset_x_percent, panel_inset_y_percent,
         item_zebra_opacity_percent,
-        max_display_seconds, auto_show_on_item_update
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        max_display_seconds, auto_show_on_item_update, auto_show_display_seconds
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .run(
       name,
@@ -534,6 +553,7 @@ export function createTodoList(db: BetterDatabase, input: TodoListInput): TodoLi
       input.item_zebra_opacity_percent ?? 24,
       input.max_display_seconds ?? null,
       input.auto_show_on_item_update ? 1 : 0,
+      input.auto_show_display_seconds ?? DEFAULT_AUTO_SHOW_DISPLAY_SECONDS,
     );
   const listId = Number(result.lastInsertRowid);
   db.prepare(`INSERT INTO todo_columns (list_id, sort_order) VALUES (?, 10)`).run(listId);
@@ -599,6 +619,7 @@ export function updateTodoList(
       item_zebra_opacity_percent = ?,
       max_display_seconds = ?,
       auto_show_on_item_update = ?,
+      auto_show_display_seconds = ?,
       updated_at = CURRENT_TIMESTAMP
     WHERE id = ?`,
   ).run(
@@ -640,6 +661,9 @@ export function updateTodoList(
         ? 1
         : 0
       : (existing.auto_show_on_item_update ?? 0),
+    input.auto_show_display_seconds ??
+      existing.auto_show_display_seconds ??
+      DEFAULT_AUTO_SHOW_DISPLAY_SECONDS,
     id,
   );
   const updated = getTodoListById(db, id);
