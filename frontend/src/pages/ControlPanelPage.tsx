@@ -110,7 +110,7 @@ export default function ControlPanelPage() {
   const [widgets, setWidgets] = useState<LocalWidget[]>([]);
   const [dirty, setDirty] = useState(false);
   const [picker, setPicker] = useState<PickerMode>(null);
-  const [markdownAutoEditKey, setMarkdownAutoEditKey] = useState<string | null>(null);
+  const [markdownSourceEditKey, setMarkdownSourceEditKey] = useState<string | null>(null);
   const [macros, setMacros] = useState<MacroDto[]>([]);
   const [playPulse, setPlayPulse] = useState<{ key: string; token: number } | null>(null);
   const [width, setWidth] = useState(0);
@@ -155,6 +155,10 @@ export default function ControlPanelPage() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  useEffect(() => {
+    if (!editing) setMarkdownSourceEditKey(null);
+  }, [editing]);
 
   useEffect(() => {
     const el = containerRef.current;
@@ -328,7 +332,7 @@ export default function ControlPanelPage() {
         markdown_body: '# Seção\n\nTexto de apoio.',
       },
     ]);
-    setMarkdownAutoEditKey(key);
+    setMarkdownSourceEditKey(key);
     setDirty(true);
   };
 
@@ -569,10 +573,16 @@ export default function ControlPanelPage() {
                 key={widget.key}
                 className={
                   'relative rounded-md border border-surface/70 bg-bg-soft ' +
-                  (editing ? 'ring-1 ring-accent/30' : '')
+                  (editing ? 'ring-1 ring-accent/30 ' : '') +
+                  (widget.widget_type === 'markdown' &&
+                  editing &&
+                  markdownSourceEditKey === widget.key
+                    ? '[&_.react-resizable-handle]:hidden'
+                    : '')
                 }
               >
-                {editing ? (
+                {editing &&
+                !(widget.widget_type === 'markdown' && markdownSourceEditKey === widget.key) ? (
                   <>
                     <div
                       className="widget-drag-handle absolute left-1 top-1 z-20 flex h-7 w-7 cursor-grab items-center justify-center rounded-md border border-white/15 bg-bg/35 text-sm leading-none text-text-muted/90 backdrop-blur-[2px] active:cursor-grabbing hover:bg-bg/55"
@@ -613,7 +623,12 @@ export default function ControlPanelPage() {
                   {widget.widget_type === 'markdown' ? (
                     <MarkdownWidget
                       editing={editing}
-                      autoEdit={markdownAutoEditKey === widget.key}
+                      sourceEditing={markdownSourceEditKey === widget.key}
+                      onSourceEditingChange={(next) =>
+                        setMarkdownSourceEditKey((current) =>
+                          next ? widget.key : current === widget.key ? null : current,
+                        )
+                      }
                       body={widget.markdown_body ?? ''}
                       onChange={(value) => updateMarkdown(widget.key, value)}
                     />
@@ -835,48 +850,59 @@ function ActionCard({
 
 function MarkdownWidget({
   editing,
-  autoEdit = false,
+  sourceEditing,
+  onSourceEditingChange,
   body,
   onChange,
 }: {
   editing: boolean;
-  autoEdit?: boolean;
+  sourceEditing: boolean;
+  onSourceEditingChange: (editing: boolean) => void;
   body: string;
   onChange: (value: string) => void;
 }) {
-  const [sourceEditing, setSourceEditing] = useState(autoEdit);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (!editing) setSourceEditing(false);
-  }, [editing]);
-
-  useEffect(() => {
-    if (sourceEditing) textareaRef.current?.focus();
-  }, [sourceEditing]);
+    if (editing && sourceEditing) textareaRef.current?.focus();
+  }, [editing, sourceEditing]);
 
   const html = renderSimpleMarkdownToHtml(body || '');
   const showSource = editing && sourceEditing;
 
   if (showSource) {
     return (
-      <div className="relative h-full">
-        <button
-          type="button"
-          className="no-drag absolute right-9 top-1 z-10 rounded-md border border-white/15 bg-bg/35 px-2 py-0.5 text-xs text-text-muted backdrop-blur-[2px] hover:border-accent/50 hover:bg-bg/55 hover:text-text"
-          onClick={() => setSourceEditing(false)}
-        >
-          Pronto
-        </button>
+      <div
+        ref={rootRef}
+        className="flex h-full flex-col"
+        onBlur={(event) => {
+          const next = event.relatedTarget as Node | null;
+          if (next && rootRef.current?.contains(next)) return;
+          onSourceEditingChange(false);
+        }}
+      >
+        <div className="flex h-9 shrink-0 items-center justify-between border-b border-surface/50 pl-3 pr-1.5">
+          <span className="text-[10px] font-semibold uppercase tracking-[0.12em] text-text-muted">
+            Texto
+          </span>
+          <button
+            type="button"
+            className="no-drag rounded-md border border-white/15 bg-bg/35 px-2 py-1 text-xs text-text-muted transition-colors hover:border-accent/50 hover:bg-bg/55 hover:text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/70"
+            onClick={() => onSourceEditingChange(false)}
+          >
+            Pronto
+          </button>
+        </div>
         <textarea
           ref={textareaRef}
-          className="no-drag h-full w-full resize-none bg-transparent p-3 font-mono text-sm outline-none"
+          className="no-drag min-h-0 flex-1 resize-none bg-transparent px-3 py-2 font-mono text-sm outline-none"
           value={body}
           onChange={(e) => onChange(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === 'Escape') {
               e.preventDefault();
-              setSourceEditing(false);
+              onSourceEditingChange(false);
             }
           }}
           spellCheck={false}
@@ -888,19 +914,19 @@ function MarkdownWidget({
   return (
     <div
       className={
-        'control-md h-full overflow-auto p-3 text-sm leading-relaxed ' +
-        (editing ? 'cursor-text' : '')
+        'control-md h-full overflow-auto px-3 pb-3 text-sm leading-relaxed ' +
+        (editing ? 'cursor-text pt-10 ' : 'pt-3 ')
       }
       role={editing ? 'button' : undefined}
       tabIndex={editing ? 0 : undefined}
       title={editing ? 'Clique para editar o markdown' : undefined}
-      onClick={editing ? () => setSourceEditing(true) : undefined}
+      onClick={editing ? () => onSourceEditingChange(true) : undefined}
       onKeyDown={
         editing
           ? (e) => {
               if (e.key === 'Enter' || e.key === ' ') {
                 e.preventDefault();
-                setSourceEditing(true);
+                onSourceEditingChange(true);
               }
             }
           : undefined
