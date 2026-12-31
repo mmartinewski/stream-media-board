@@ -1,0 +1,12 @@
+{
+	auto_https disable_redirects
+	skip_install_trust
+}
+
+192.168.100.111:8443, smb.home:8443 {
+	tls internal
+
+	reverse_proxy 127.0.0.1:3847 {
+		flush_interval -1
+	}
+}

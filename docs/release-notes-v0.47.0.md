@@ -6,7 +6,7 @@
 - **Backend restrito a loopback:** o Express agora escuta em `127.0.0.1` por padrão (`SMB_HOST` apenas por env) e o servidor de desenvolvimento Vite também fica em loopback (`VITE_DEV_HOST` opt-in).
 - **Proxy HTTPS documentado:** guia completo em `docs/security.md` e exemplo `docs/Caddyfile.example` com Caddy + CA local (ou mkcert), firewall Windows, confiança da CA no OBS/dispositivos e recuperação de senha local.
 - **Segredos de integração cifrados:** credenciais Twitch (`client_secret`, access/refresh token, OAuth state, device code) e API key do GIPHY passam a ser gravadas com AES-256-GCM (`enc:v1:`) com migração idempotente e backup do banco.
-- **Setup LAN automatizado:** `scripts/lan-setup` (e zip em `release/smb-lan-setup.zip`) configura Caddy, `SMB_ALLOWED_HOSTS`, tarefa de logon, CA raiz e regras de firewall.
+- **Guia de setup LAN:** `scripts/lan-setup` (e zip em `release/smb-lan-setup.zip`) com comandos manuais para Caddy, `SMB_ALLOWED_HOSTS`, tarefa de logon, CA raiz e regras de firewall.
 
 ### Autenticação e sessão
 

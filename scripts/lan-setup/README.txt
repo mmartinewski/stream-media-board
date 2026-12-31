@@ -1,111 +1,154 @@
-Stream Media Board - Setup de acesso LAN via HTTPS local (Caddy + firewall + CA)
-===============================================================================
+Stream Media Board - Guia manual de HTTPS na LAN (Caddy + firewall + CA)
+========================================================================
 
-Este pacote prepara o computador que roda o SMB (maquina A / notebook) para
-expor a interface administrativa e os overlays por HTTPS na LAN, mantendo o
-backend escutando somente em 127.0.0.1:3847.
+Este guia substitui o script automatizado (que foi removido porque antivirus
+podem sinalizar PowerShell executando download/firewall/certificados). Rode os
+comandos manualmente no notebook (maquina A), em um PowerShell como
+Administrador, quando indicado.
 
-O que o script faz:
-- Detecta (ou usa -HostIp) o IPv4 da rede local.
-- Define SMB_ALLOWED_HOSTS no escopo da MAQUINA (Machine), valendo para todos os
-  usuarios do Windows (IP:8443 e, opcionalmente, smb.home:8443).
-- Copia o Caddy portatil do pacote (caddy.exe) para o perfil do usuario alvo:
-  %LOCALAPPDATA%\Programs\Caddy\caddy.exe
-  Se o caddy.exe nao estiver junto do zip, baixa a versao portatil do GitHub.
-- Gera o Caddyfile com:
-    auto_https disable_redirects
-    skip_install_trust
-    tls internal
-    reverse_proxy 127.0.0.1:3847 { flush_interval -1 }
-- Cria a tarefa agendada "SMB Caddy" para o usuario original que iniciou o
-  script (mesmo quando o UAC eleva com outra conta administradora), iniciando
-  no logon desse usuario. Pode ser desativada com -NoScheduledTask.
-- Exporta a CA raiz do Caddy para C:\Users\Public\Desktop\smb-caddy-root.crt e
-  instala essa CA no store LocalMachine Root deste computador.
-- Cria as regras de firewall:
-    SMB HTTPS proxy (LAN authorized)  -> libera TCP 8443 para LocalSubnet
-    SMB backend direct (block)        -> bloqueia TCP 3847 na LAN
-    SMB Vite dev direct (block)       -> bloqueia TCP 5173 na LAN
-- Valida o Caddyfile e testa https://<IP>:8443/api/health.
+Visao geral:
+- SMB backend escuta em 127.0.0.1:3847 (NAO mude para 8443).
+- Caddy escuta em 0.0.0.0:8443 e faz proxy HTTPS para 127.0.0.1:3847.
+- Clientes na LAN/mesh acessam https://<IP-do-notebook>:8443 e confiam na CA
+  raiz gerada pelo Caddy.
 
-Requisitos:
-- Windows 10/11, PowerShell 5.1+.
-- Internet no momento do setup (para baixar o Caddy na primeira vez).
-- Execute o script pelo seu usuario normal (nao abra um PowerShell elevado de
-  outra conta antes); o script pede elevacao via UAC e preserva o usuario
-  original para a tarefa do Caddy. Se necessario, use -TargetUser "PC\Usuario".
-- SMB instalado no computador (backend em 127.0.0.1:3847, ou ajuste -BackendPort).
-- Recomendado: IP fixo configurado na placa de rede antes de rodar.
-- O SMB backend precisa estar na porta 3847; quem usa a 8443 e o Caddy.
+1) IP fixo e SMB
+----------------
+- Fixe o IPv4 na placa de rede do notebook (ex.: 192.168.100.111 /24,
+  gateway 192.168.100.254).
+- Instale a versao nova do SMB e feche-o enquanto configura o Caddy.
+- Garanta que o SMB use a porta padrao 3847 (se existir config\config.json,
+  use "port": 3847 ou remova a linha).
 
-Como usar:
-1. Configure o IP fixo do notebook na placa de rede (ex.: 192.168.1.13).
-2. Feche o SMB se ele estiver aberto.
-3. Extraia este zip em qualquer pasta.
-4. Execute Run-Setup.cmd (duplo clique) ou, no PowerShell como administrador:
-     powershell -ExecutionPolicy Bypass -File .\Setup-SmbLan.ps1 -HostIp 192.168.1.13
-   Se o IP for omitido, o script tenta detectar o IPv4 da placa com rota padrao.
-5. O script exporta smb-caddy-root.crt na Area de Trabalho.
-6. Abra o SMB novamente (para herdar SMB_ALLOWED_HOSTS).
+2) Caddy
+--------
+- Baixe o Caddy para Windows em https://caddyserver.com/download (ou
+  https://github.com/caddyserver/caddy/releases; arquivo
+  caddy_<versao>_windows_amd64.zip) e extraia para:
+    %LOCALAPPDATA%\Programs\Caddy\
+  Deve existir caddy.exe nessa pasta.
+  Alternativa: instale via winget (CaddyServer.Caddy) e aponte os caminhos
+  abaixo para o caddy.exe instalado.
 
-Parametros opcionais:
-  -HostIp 192.168.1.13          IP fixo do notebook (recomendado informar)
-  -Hostname smb.home            Hostname extra aceito (use "" para desativar)
-  -BackendPort 3847             Porta local do backend SMB
-  -AllowedRemoteAddress LocalSubnet
-                                Escopo do firewall para 8443
-                                (ex.: "192.168.1.17,192.168.1.20")
-  -CaddyVersion 2.11.9          Versao do Caddy baixada
-  -CaddyDir C:\caminho          Pasta do Caddy
-  -CertExportPath C:\...\crt    Onde exportar o certificado raiz
-  -NoScheduledTask              Nao cria a tarefa agendada (inicia so agora)
-  -SkipCaTrust                  Nao instala a CA neste computador
-  -NoPause                      Nao aguarda Enter ao final
+- Crie o arquivo %LOCALAPPDATA%\Programs\Caddy\Caddyfile com o conteudo abaixo
+  (ajuste IP/hostname e porta do backend se necessario):
 
-Confiando na CA nos outros dispositivos:
-- Windows (computador B/OBS), como administrador:
-    certutil -addstore -f Root smb-caddy-root.crt
-  Depois feche e reabra o OBS/navegador.
+  {
+      auto_https disable_redirects
+      skip_install_trust
+  }
+
+  192.168.100.111:8443, smb.home:8443 {
+      tls internal
+
+      reverse_proxy 127.0.0.1:3847 {
+          flush_interval -1
+      }
+  }
+
+- Valide (PowerShell normal ou admin):
+    & "$env:LOCALAPPDATA\Programs\Caddy\caddy.exe" validate --config "$env:LOCALAPPDATA\Programs\Caddy\Caddyfile" --adapter caddyfile
+
+- Teste manualmente antes de criar a inicializacao automatica:
+    & "$env:LOCALAPPDATA\Programs\Caddy\caddy.exe" run --config "$env:LOCALAPPDATA\Programs\Caddy\Caddyfile" --adapter caddyfile
+  (Ctrl+C para parar depois de testar; deve mostrar "server running" na 8443.)
+
+3) Inicio automatico do Caddy (no logon do SEU usuario)
+-------------------------------------------------------
+No notebook o SMB roda no seu usuario normal (ex.: PC\Marcos Pessoal), mesmo
+que o UAC peca a senha de outra conta admin (ex.: PC\mmart). Registre a tarefa
+para o usuario normal (troque o usuario abaixo pelo seu):
+
+  $taskUser = "NOME-DO-PC\SeuUsuario"
+  $caddyDir = "$env:LOCALAPPDATA\Programs\Caddy"
+  $action = New-ScheduledTaskAction -Execute "$caddyDir\caddy.exe" -Argument "run --config `"$caddyDir\Caddyfile`" --adapter caddyfile" -WorkingDirectory $caddyDir
+  $trigger = New-ScheduledTaskTrigger -AtLogOn -User $taskUser
+  $principal = New-ScheduledTaskPrincipal -UserId $taskUser -LogonType Interactive -RunLevel Limited
+  $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable
+  Register-ScheduledTask -TaskName "SMB Caddy" -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Force
+  Start-ScheduledTask -TaskName "SMB Caddy"
+
+- Confira: Get-ScheduledTask -TaskName "SMB Caddy"; Get-NetTCPConnection -LocalPort 8443 -State Listen
+- Alternativa simples: crie um atalho de caddy.exe com esses argumentos na
+  pasta shell:startup do seu usuario (sem privilegios de admin).
+
+4) SMB_ALLOWED_HOSTS (variavel de ambiente da maquina)
+------------------------------------------------------
+Em PowerShell como Administrador:
+
+  setx SMB_ALLOWED_HOSTS "192.168.100.111:8443,smb.home:8443" /M
+
+Feche e abra o SMB depois (ou faca logoff/logon) para ele herdar o valor.
+
+5) Firewall do Windows (PowerShell como Administrador)
+-----------------------------------------------------
+  Get-NetFirewallRule -DisplayName "SMB *" -ErrorAction SilentlyContinue | Remove-NetFirewallRule
+
+  New-NetFirewallRule -DisplayName "SMB HTTPS proxy (LAN authorized)" `
+    -Direction Inbound -Protocol TCP -LocalPort 8443 -Action Allow `
+    -RemoteAddress LocalSubnet,192.168.1.0/24 -Profile Any
+
+  New-NetFirewallRule -DisplayName "SMB backend direct (block)" `
+    -Direction Inbound -Protocol TCP -LocalPort 3847 -Action Block `
+    -RemoteAddress Any -Profile Any
+
+  New-NetFirewallRule -DisplayName "SMB Vite dev direct (block)" `
+    -Direction Inbound -Protocol TCP -LocalPort 5173 -Action Block `
+    -RemoteAddress Any -Profile Any
+
+Notas:
+- LocalSubnet cobre clientes NATeados pelo roteador da mesh (fonte 192.168.100.x);
+  192.168.1.0/24 cobre roteamento sem NAT. Ajuste conforme sua rede.
+- Se quiser restringir, troque por IPs fixos: -RemoteAddress "192.168.1.17,192.168.1.20"
+
+6) Exportar e confiar na CA raiz do Caddy
+-----------------------------------------
+No notebook (PowerShell como Administrador), depois do Caddy ter iniciado ao
+menos uma vez:
+
+  $rootCert = Join-Path $env:APPDATA "Caddy\pki\authorities\local\root.crt"
+  # Se o Caddy estiver rodando no usuario normal, use o path desse usuario:
+  # C:\Users\<Usuario>\AppData\Roaming\Caddy\pki\authorities\local\root.crt
+  Copy-Item $rootCert "$env:PUBLIC\Desktop\smb-caddy-root.crt" -Force
+  certutil -addstore -f Root "$env:PUBLIC\Desktop\smb-caddy-root.crt"
+  (New-Object System.Security.Cryptography.X509Certificates.X509Certificate2 "$env:PUBLIC\Desktop\smb-caddy-root.crt") | Format-List Subject,Thumbprint,NotAfter
+
+O certificado aparece como:
+  CN=Caddy Local Authority - 2026 ECC Root
+Confira em certlm.msc (Computador Local) ou certmgr.msc (Usuario Atual) em
+Autoridades de Certificacao Raiz Confiaveis -> Certificados.
+
+7) Confiar na CA nos outros dispositivos
+-----------------------------------------
+Copie smb-caddy-root.crt para o computador B e para celulares/tablets:
+- Windows (admin): certutil -addstore -f Root smb-caddy-root.crt
+  Depois feche/reabra OBS e navegador.
 - Android: Configuracoes -> Seguranca -> Criptografia e credenciais ->
-  Instalar certificado -> Certificado CA -> escolher smb-caddy-root.crt.
-- iPhone/iPad: abrir/instalar o perfil, depois Ajustes -> Geral -> Sobre ->
-  Ajustes de Confianca de Certificados -> habilitar confianca total na CA.
-- Confira em certlm.msc (Computador Local) ou certmgr.msc (Usuario Atual):
-  Autoridades de Certificacao Raiz Confiaveis -> Certificados ->
-  "Caddy Local Authority - 2026 ECC Root".
+  Instalar certificado -> Certificado CA.
+- iPhone/iPad: instalar perfil; depois Ajustes -> Geral -> Sobre ->
+  Ajustes de Confianca de Certificados -> habilitar confianca total.
 
-URLs depois do setup:
-  Admin/UI:  https://<IP>:8443
-  OBS:       https://<IP>:8443/overlay/browser?mode=stage
-  OBS verde: https://<IP>:8443/overlay/browser?mode=stage&category=green-screen
-  OBS audio: https://<IP>:8443/overlay/browser?mode=audio
+8) Testes
+---------
+No notebook:
+  Test-NetConnection 192.168.100.111 -Port 8443
+  curl.exe -k https://192.168.100.111:8443/api/health
 
-Cenario com mesh/outra sub-rede (ex.: notebook em 192.168.100.x e clientes em
-192.168.1.x):
-- Se o roteador da mesh ja roteia/NATeia para a rede do notebook, os clientes
-  da mesh conseguem acessar o notebook pelo IP dele. Teste de um PC da mesh:
-    ping 192.168.100.111
-    Test-NetConnection 192.168.100.111 -Port 8443
-- Nesse caso rode o setup no notebook com o IP dele:
-    .\Setup-SmbLan.ps1 -HostIp 192.168.100.111 -AllowedRemoteAddress "LocalSubnet,192.168.1.0/24"
-  (LocalSubnet cobre o IP WAN/NAT do roteador da mesh; a sub-rede 192.168.1.0/24
-  cobre o caso de roteamento sem NAT. Ajuste conforme a sua rede.)
-- Os clientes usam https://192.168.100.111:8443 e confiam na CA exportada.
-- Se o notebook iniciar conexoes para a mesh, pode ser necessario roteamento
-  adicional/port forwarding; para o SMB como servidor isso nao e necessario.
+Em um PC da mesh (ex.: 192.168.1.13):
+  ping 192.168.100.111
+  Test-NetConnection 192.168.100.111 -Port 8443
+  Test-NetConnection 192.168.100.111 -Port 3847   # deve ser False
+
+URLs:
+  Admin/UI:  https://192.168.100.111:8443
+  OBS:       https://192.168.100.111:8443/overlay/browser?mode=stage
+  OBS verde: https://192.168.100.111:8443/overlay/browser?mode=stage&category=green-screen
+  OBS audio: https://192.168.100.111:8443/overlay/browser?mode=audio
 
 Manutencao:
-- Se o IP do notebook mudar, rode novamente:
-    .\Setup-SmbLan.ps1 -HostIp <novo-ip>
-  (ou prefira manter IP fixo na placa para nao precisar mudar nada).
-- Nao apague %APPDATA%\Caddy (contem a CA/chave) nem
-  %APPDATA%\LocalSoundboardServer\database\secrets.key (chave dos segredos).
-  Se o Caddy for reinstalado com dados limpos, uma nova CA sera gerada e
-  precisara ser reinstalada nos dispositivos.
-- O firewall usa LocalSubnet por padrao, entao nao precisa atualizar regra a
-  cada mudanca de IP de celulares/tablets na mesma rede.
-- Para ver o Caddy: Get-ScheduledTask -TaskName "SMB Caddy"
-- Para parar o Caddy manualmente: Stop-ScheduledTask -TaskName "SMB Caddy"
-- Para remover as regras: Get-NetFirewallRule -DisplayName "SMB *" | Remove-NetFirewallRule
-- Teste local no notebook: https://<IP>:8443/api/health (deve responder ok)
-- Teste bloqueio direto: http://<IP>:3847/api/health deve falhar.
+- Nao apague %APPDATA%\Caddy do usuario que roda o Caddy (contem CA/chaves) nem
+  %APPDATA%\LocalSoundboardServer\database\secrets.key.
+- Se o IP do notebook mudar, atualize o Caddyfile, a tarefa/atalho, o
+  SMB_ALLOWED_HOSTS e as regras de firewall; ou mantenha IP fixo na placa.
+- Para parar o Caddy: Stop-ScheduledTask -TaskName "SMB Caddy"
+- Para remover regras: Get-NetFirewallRule -DisplayName "SMB *" | Remove-NetFirewallRule

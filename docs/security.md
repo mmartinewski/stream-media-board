@@ -209,23 +209,11 @@ Remove-Item Env:SMB_RESET_PASSWORD
 
 O comando atualiza o hash scrypt, revoga **todas** as sessões e registra `password_reset_cli` na auditoria. No app instalado, execute o script equivalente com o `node.exe` empacotado apontando para o `backend/dist/cli/resetPassword.js` da instalação (ou rode a partir do repositório com o mesmo `APPDATA` do usuário que executa o SMB). Nunca compartilhe a senha em prompts/logs.
 
-## 7. Setup automatizado no Windows (script + zip)
+## 7. Guia manual de setup no Windows (zip)
 
-O pacote [`scripts/lan-setup`](../scripts/lan-setup) contém `Setup-SmbLan.ps1`, `Run-Setup.cmd` e `README.txt` para configurar o notebook que roda o SMB:
+O pacote [`scripts/lan-setup`](../scripts/lan-setup) contém um `README.txt` com os comandos manuais para configurar o notebook que roda o SMB (Caddy + Caddyfile, `SMB_ALLOWED_HOSTS` em escopo de máquina, tarefa/atalho de logon do Caddy, exportação/confiança da CA raiz e regras de firewall). O script PowerShell automatizado foi removido porque antivírus podem sinalizá-lo como ameaça ao baixar/executar Caddy e alterar firewall/certificados.
 
-- baixa o Caddy portátil e gera o Caddyfile (`auto_https disable_redirects`, `skip_install_trust`, `tls internal`, `flush_interval -1`);
-- configura `SMB_ALLOWED_HOSTS` no usuário;
-- cria a tarefa agendada `SMB Caddy` para iniciar no logon;
-- exporta a CA raiz para a Área de Trabalho e instala no store `LocalMachine Root`;
-- cria as regras de firewall (`8443` liberado para `LocalSubnet`, `3847`/`5173` bloqueados).
-
-Uso recomendado (depois de configurar o IP fixo na placa):
-
-```powershell
-powershell -ExecutionPolicy Bypass -File .\Setup-SmbLan.ps1 -HostIp 192.168.1.13
-```
-
-Também é gerado o zip `release/smb-lan-setup.zip` (ignorado pelo Git) com os mesmos arquivos para copiar ao notebook.
+Também é gerado o zip `release/smb-lan-setup.zip` (ignorado pelo Git) com o guia e o exemplo de Caddyfile para copiar ao notebook. Rode os comandos manualmente em um PowerShell como Administrador quando indicado, após configurar o IP fixo na placa e garantir que o backend SMB use a porta `3847` (quem usa `8443` é o Caddy).
 
 ## 8. Segredos das integrações (Twitch/GIPHY)
 
