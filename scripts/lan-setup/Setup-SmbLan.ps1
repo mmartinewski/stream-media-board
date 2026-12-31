@@ -224,7 +224,7 @@ $siteAddresses {
       Register-ScheduledTask -TaskName 'SMB Caddy' -Action $action -Trigger $trigger -Principal $taskPrincipal -Settings $settings -Force | Out-Null
       Start-ScheduledTask -TaskName 'SMB Caddy'
       $taskCreated = $true
-      Write-Ok "Tarefa agendada \"SMB Caddy\" criada para o usuario $taskUser (inicia no logon)."
+      Write-Ok "Tarefa agendada 'SMB Caddy' criada para o usuario $taskUser (inicia no logon)."
     } catch {
       Write-Warn "Nao foi possivel criar a tarefa agendada: $($_.Exception.Message)."
     }

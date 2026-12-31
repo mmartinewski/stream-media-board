@@ -38,7 +38,7 @@ Parametros opcionais do script:
   -Hostname smb.home              (use "" para desativar o hostname extra)
   -BackendPort 3847               (o SMB backend fica em 3847; Caddy em 8443)
   -AllowedRemoteAddress "LocalSubnet,192.168.1.0/24"
-  -TargetUser "NOME-DO-PC\SeuUsuario"
+  -TargetUser "$env:USERDOMAIN\$env:USERNAME"   (opcional; so use o valor real, nunca o texto NOME-DO-PC)
   -NoScheduledTask                (nao cria tarefa; inicia o Caddy manualmente)
   -SkipCaTrust                    (nao instala a CA neste computador)
   -NoPause
