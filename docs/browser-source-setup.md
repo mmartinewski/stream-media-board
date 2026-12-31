@@ -28,11 +28,11 @@ Append `?mode=` to choose which clips that source receives. Use the same host an
 
 | Environment | Audio | Universal | Landscape | Portrait |
 | --- | --- | --- | --- | --- |
-| Development (`npm run dev`) | `http://localhost:5173/overlay/browser?mode=audio` | `...?mode=universal` | `...?mode=landscape` | `...?mode=portrait` |
-| Production / installed app | `http://localhost:3847/overlay/browser?mode=audio` | `...?mode=universal` | `...?mode=landscape` | `...?mode=portrait` |
-| Another device on your LAN | `http://<streaming-PC-IP>:3847/overlay/browser?mode=...` | same | same | same |
+| Development (`npm run dev`, loopback only) | `http://127.0.0.1:5173/overlay/browser?mode=audio` | `...?mode=universal` | `...?mode=landscape` | `...?mode=portrait` |
+| Production / installed app (machine A) | `http://localhost:3847/overlay/browser?mode=audio` | `...?mode=universal` | `...?mode=landscape` | `...?mode=portrait` |
+| Another device on your LAN (OBS machine B) | `https://smb.home:8443/overlay/browser?mode=audio` | same | same | same |
 
-In development, the Vite dev server (port **5173**) proxies API calls to the backend.
+Both backend and Vite bind to loopback by default. For OBS on another PC, use the local HTTPS proxy (Caddy/mkcert), allowed hosts, trusted CA, and firewall rules in [security.md](./security.md); ports 3847/5173 are not exposed to the LAN. Overlay pages and their read-only SSE/media endpoints stay public (no admin login); only the admin UI requires login.
 
 **Square** (1:1) videos are treated as **landscape** for routing to browser sources.
 

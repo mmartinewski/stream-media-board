@@ -1,6 +1,7 @@
 import type { Server as HttpServer, IncomingMessage } from 'node:http';
 import type { Duplex } from 'node:stream';
 import { WebSocketServer, type WebSocket } from 'ws';
+import { isHostAllowed, loadSecurityConfig } from '../config/security.js';
 import { logger } from '../lib/logger.js';
 
 export const ADVSS_WS_PATH = '/ws/advss';
@@ -46,6 +47,15 @@ export function attachAdvssWebSocket(server: HttpServer): void {
   server.on('upgrade', (req: IncomingMessage, socket: Duplex, head: Buffer) => {
     const pathname = req.url ? new URL(req.url, 'http://localhost').pathname : '';
     if (pathname !== ADVSS_WS_PATH) {
+      socket.destroy();
+      return;
+    }
+    if (!isHostAllowed(req.headers.host, loadSecurityConfig())) {
+      try {
+        socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
+      } catch {
+        /* noop */
+      }
       socket.destroy();
       return;
     }

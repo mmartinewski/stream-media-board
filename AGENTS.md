@@ -21,6 +21,7 @@ Stream Media Board é uma aplicação local (backend Express + SQLite, frontend 
 - Duplicação de entidades com filhos deve ser feita no backend em transação; não recriar os filhos no cliente.
 - Ao introduzir um padrão reutilizável novo, atualize `docs/ui-patterns.md` no mesmo commit.
 - Em testes que alterem dados locais, use registros temporários e remova-os ao final. Nunca trate dados de produção do usuário como descartáveis.
+- Segurança local/LAN (bind loopback, proxy HTTPS, auth/sessão, CSRF, Host/Origin, segredos cifrados): consulte [`docs/security.md`](docs/security.md).
 
 ## Comandos úteis
 

@@ -1,6 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import type { Database as BetterDatabase } from 'better-sqlite3';
 import { HttpError } from '../../middleware/errorHandler.js';
+import {
+  getSecretSetting,
+  isSecretSettingKey,
+  setSecretSetting,
+} from '../../services/secretSettings.js';
 import type {
   GiphyContentRating,
   GiphyIntegrationSettingsPublic,
@@ -20,6 +25,7 @@ const DEFAULT_RATING: GiphyContentRating = 'pg-13';
 const RATING_SET = new Set<string>(['g', 'pg', 'pg-13', 'r']);
 
 function getAppSetting(db: BetterDatabase, key: string): string | null {
+  if (isSecretSettingKey(key)) return getSecretSetting(db, key);
   const row = db.prepare('SELECT value FROM app_settings WHERE key = ?').get(key) as
     | { value: string }
     | undefined;
@@ -27,6 +33,10 @@ function getAppSetting(db: BetterDatabase, key: string): string | null {
 }
 
 function setAppSetting(db: BetterDatabase, key: string, value: string): void {
+  if (isSecretSettingKey(key)) {
+    setSecretSetting(db, key, value);
+    return;
+  }
   db.prepare(
     `INSERT INTO app_settings(key, value) VALUES (?, ?)
      ON CONFLICT(key) DO UPDATE SET value = excluded.value`,

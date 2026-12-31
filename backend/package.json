@@ -8,6 +8,8 @@
     "dev": "tsx watch src/index.ts",
     "build": "tsc -p tsconfig.json",
     "start": "node dist/index.js",
+    "reset-password": "tsx src/cli/resetPassword.ts",
+    "reset-password:built": "node dist/cli/resetPassword.js",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

@@ -1,7 +1,11 @@
 import express, { type Express } from 'express';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
+import { loadSecurityConfig } from './config/security.js';
+import { createSecurityMiddleware } from './middleware/security.js';
+import { initSecretStore } from './services/secretStore.js';
 import { errorHandler } from './middleware/errorHandler.js';
+import { authRouter } from './routes/auth.js';
 import { healthRouter } from './routes/health.js';
 import { clipsRouter } from './routes/clips.js';
 import { prefetchRouter } from './routes/prefetch.js';
@@ -35,10 +39,18 @@ import type { AppPaths } from './config/paths.js';
 
 export function createApp(paths: AppPaths): Express {
   const app = express();
+  initSecretStore(paths);
+  const security = createSecurityMiddleware(paths, loadSecurityConfig());
 
   app.disable('x-powered-by');
+  app.set('trust proxy', 'loopback');
+  app.use(security.hostGuard);
+  app.use(security.originGuard);
   app.use(express.json({ limit: '2mb' }));
+  app.use(security.sessionLoader);
+  app.use('/api', security.apiGate);
 
+  app.use('/api/auth', authRouter(paths));
   app.use('/api/health', healthRouter(paths));
   app.use('/api/clips/prefetch', prefetchRouter(paths));
   app.use('/api/clips', playRouter(paths));

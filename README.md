@@ -59,9 +59,11 @@ Use separate browser sources when you want different on-canvas layouts. Add `?mo
 
 | Environment | Example (audio) |
 | --- | --- |
-| Development (`npm run dev`) | `http://localhost:5173/overlay/browser?mode=audio` |
-| Production / installed app | `http://localhost:3847/overlay/browser?mode=audio` |
-| LAN (phone or another PC) | `http://<streaming-PC-IP>:3847/overlay/browser?mode=audio` |
+| Development (`npm run dev`, loopback only) | `http://127.0.0.1:5173/overlay/browser?mode=audio` |
+| Production / installed app (machine A) | `http://localhost:3847/overlay/browser?mode=audio` |
+| LAN (machine B/dispositivos admin) | `https://smb.home:8443/overlay/browser?mode=audio` (via proxy HTTPS; veja [docs/security.md](docs/security.md)) |
+
+The backend and Vite dev server bind to loopback (`127.0.0.1`) by default. For LAN access from OBS/other devices, configure the local HTTPS proxy (Caddy or mkcert), allowed hosts, trusted CA, and firewall rules described in **[docs/security.md](docs/security.md)**. The admin UI requires local login on first access.
 
 The clip form lists overlay URLs with **Copy** when editing clips. Set **Video orientation** so clips route correctly in legacy modes.
 
@@ -102,9 +104,10 @@ Release checklist: [docs/next-release.md](docs/next-release.md).
 npm run dev
 ```
 
-- Frontend Vite: `http://localhost:5173`
-- Backend Express: `http://localhost:3847`
-- To use a phone, open the network URL shown by Vite and keep the backend running on the streaming PC.
+- Frontend Vite: `http://127.0.0.1:5173`
+- Backend Express: `http://127.0.0.1:3847`
+- Both servers listen only on loopback by default. For LAN access from OBS/other devices, use the HTTPS proxy setup in [docs/security.md](docs/security.md); do not expose ports 3847/5173 directly to the LAN.
+- Security documentation (auth, CSRF, TLS proxy, firewall, local password reset, Twitch/GIPHY secret storage): [docs/security.md](docs/security.md).
 
 Admin UI strings are translated with i18next (English is the source and fallback locale). See [docs/i18n.md](docs/i18n.md) for the catalog layout and how to add a language.
 

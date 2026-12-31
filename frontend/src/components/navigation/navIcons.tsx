@@ -34,6 +34,24 @@ export function CloseIcon({ className }: IconProps) {
   );
 }
 
+export function LogoutIcon({ className }: IconProps) {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 20 20"
+      className={className}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path d="M8 4H5.5A1.5 1.5 0 0 0 4 5.5v9A1.5 1.5 0 0 0 5.5 16H8" />
+      <path d="M12.5 6.5 16 10l-3.5 3.5M16 10H8" />
+    </svg>
+  );
+}
+
 export function CollapseSidebarIcon({ className, collapsed }: IconProps & { collapsed: boolean }) {
   return (
     <svg

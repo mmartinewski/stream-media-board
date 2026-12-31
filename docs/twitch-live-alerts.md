@@ -12,9 +12,9 @@ Add a **Browser Source** at full canvas size (e.g. 1920×1080):
 
 | Environment | URL |
 | --- | --- |
-| Production / installed app | `http://localhost:3847/overlay/alerts` |
-| Development (`npm run dev`) | `http://localhost:5173/overlay/alerts` |
-| LAN | `http://<streaming-PC-IP>:3847/overlay/alerts` |
+| Production / installed app (machine A) | `http://localhost:3847/overlay/alerts` |
+| Development (`npm run dev`, loopback only) | `http://127.0.0.1:5173/overlay/alerts` |
+| LAN (OBS on machine B) | `https://smb.home:8443/overlay/alerts` (via local HTTPS proxy; see [security.md](./security.md)) |
 
 Recommended:
 
@@ -31,30 +31,20 @@ In Streamer.bot:
 
 1. **Actions** → **Import** (or right-click → Import).
 2. Select `Live Alert Event Ingestion.cfg` from this repository.
-3. Open the imported action **Live Alert Event Ingestion** and confirm the webhook URL matches your Stream Media Board host (default `http://localhost:3847/api/webhooks/streamerbot/events`).
+3. Open the imported action **Live Alert Event Ingestion** and confirm the webhook URL matches your Stream Media Board host (local default `http://localhost:3847/api/webhooks/streamerbot/events`; when Streamer.bot is on machine B, use `https://smb.home:8443/api/webhooks/streamerbot/events` via the HTTPS proxy — the webhook POST stays public in this phase, protected by Host validation and the LAN firewall).
 4. Enable the action and assign its triggers (Follow, Cheer, Subscription, etc.) — the imported action includes the C# sub-action that forwards all trigger `args` as JSON to the webhook.
 
 You only need **one** action; all Twitch triggers can point to it.
 
 ### 3. Test
 
-**Without Streamer.bot** (dashboard backend running):
+Use the admin UI (alert triggers page / Streamer.bot events) while signed in — these read/debug/test endpoints require the admin session:
 
-```bash
-curl -X POST http://localhost:3847/api/alerts/test -H "Content-Type: application/json" -d "{}"
-```
+- `POST /api/alerts/test` (admin session + CSRF)
+- `GET /api/webhooks/streamerbot/debug` (admin session)
+- `GET /api/alerts/status` (admin session)
 
-**Webhook debug** (last 20 events):
-
-```bash
-curl http://localhost:3847/api/webhooks/streamerbot/debug
-```
-
-**Overlay status** (connected clients, queue):
-
-```bash
-curl http://localhost:3847/api/alerts/status
-```
+The overlay SSE (`GET /api/alerts/events`) and the webhook `POST /api/webhooks/streamerbot/events` remain public for OBS/Streamer.bot. See [security.md](./security.md) for auth/CSRF details.
 
 ## Supported events (v1)
 

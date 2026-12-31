@@ -2,9 +2,11 @@ import { createServer, type Server } from 'node:http';
 import { createApp } from './app.js';
 import { ensureAppDataDirs, resolvePaths, type AppPaths } from './config/paths.js';
 import { resolvePort } from './config/port.js';
+import { resolveHost } from './config/host.js';
 import { closeLogger, initLogger, logger } from './lib/logger.js';
 import { migrate } from './db/migrate.js';
 import { closeDb, getDb } from './db/connection.js';
+import { initSecretStore } from './services/secretStore.js';
 import { cleanupExpiredStaging } from './services/stagingStore.js';
 import { backfillVideoClipMetadata } from './services/videoClipMetadata.js';
 import { attachAdvssWebSocket, closeAdvssWebSocket } from './services/advssHub.js';
@@ -27,8 +29,10 @@ export async function startBackendServer(): Promise<BackendServer> {
   });
 
   const port = resolvePort(paths.configFile);
-  logger.info(`resolved port: ${port}`);
+  const host = resolveHost();
+  logger.info(`resolved port: ${port}; bind host: ${host}`);
 
+  initSecretStore(paths);
   const db = getDb(paths.databaseFile);
   const migratedPaths = migrate(db, paths);
   if (migratedPaths > 0) {
@@ -47,21 +51,21 @@ export async function startBackendServer(): Promise<BackendServer> {
   }
 
   const app = createApp(paths);
-  logger.info(`binding HTTP server on 0.0.0.0:${port}...`);
+  logger.info(`binding HTTP server on ${host}:${port}...`);
   let server: Server;
   try {
-    server = await listen(createServer(app), port);
+    server = await listen(createServer(app), port, host);
   } catch (err) {
     const code = err && typeof err === 'object' && 'code' in err ? String((err as NodeJS.ErrnoException).code) : '';
     if (code === 'EADDRINUSE') {
       logger.error(`port ${port} is already in use — close the other app or change port in config.json`, err);
     } else {
-      logger.error(`failed to bind HTTP server on port ${port}`, err);
+      logger.error(`failed to bind HTTP server on ${host}:${port}`, err);
     }
     throw err;
   }
 
-  logger.info(`Express listening at http://0.0.0.0:${port}`);
+  logger.info(`Express listening at http://${host}:${port}`);
   attachAdvssWebSocket(server);
 
   let stopped = false;
@@ -75,15 +79,16 @@ export async function startBackendServer(): Promise<BackendServer> {
     closeLogger();
   };
 
+  const browserHost = host === '0.0.0.0' || host === '::' ? '127.0.0.1' : host;
   return {
     paths,
     port,
-    url: `http://localhost:${port}`,
+    url: `http://${browserHost}:${port}`,
     stop,
   };
 }
 
-function listen(server: Server, port: number): Promise<Server> {
+function listen(server: Server, port: number, host: string): Promise<Server> {
   return new Promise((resolve, reject) => {
     const onError = (err: Error) => {
       server.off('listening', onListening);
@@ -96,7 +101,7 @@ function listen(server: Server, port: number): Promise<Server> {
 
     server.once('error', onError);
     server.once('listening', onListening);
-    server.listen(port, '0.0.0.0');
+    server.listen(port, host);
   });
 }
 

@@ -1,5 +1,8 @@
 import { Route, Routes } from 'react-router-dom';
 import AppShell from './AppShell';
+import RequireAuth from './components/RequireAuth';
+import { AuthProvider } from './contexts/AuthContext';
+import AuthPage from './pages/AuthPage';
 import BrowserSourcePage from './pages/BrowserSourcePage';
 import AlertsOverlayPage from './pages/AlertsOverlayPage';
 import CueOverlayPage from './pages/CueOverlayPage';
@@ -24,32 +27,42 @@ import ContentPanelOverlayPage from './pages/ContentPanelOverlayPage';
 
 export default function App() {
   return (
-    <Routes>
-      <Route path="/overlay/browser" element={<BrowserSourcePage />} />
-      <Route path="/overlay/alerts" element={<AlertsOverlayPage />} />
-      <Route path="/overlay/cue" element={<CueOverlayPage />} />
-      <Route path="/overlay/panel/:key" element={<ContentPanelOverlayPage />} />
-      <Route element={<AppShell />}>
-        <Route path="/" element={<DashboardPage />} />
-        <Route path="/browse" element={<BrowseCategoriesPage />} />
-        <Route path="/browse/favorites" element={<BrowseCategoryClipsPage />} />
-        <Route path="/browse/categories/:categoryId" element={<BrowseCategoryClipsPage />} />
-        <Route path="/content" element={<ContentPanelsPage />} />
-        <Route path="/content/:id" element={<ContentEditorPage />} />
-        <Route path="/checklists" element={<ChecklistsListPage />} />
-        <Route path="/gifs" element={<GifsPage />} />
-        <Route path="/macros" element={<MacrosPage />} />
-        <Route path="/panel" element={<ControlDashboardsListPage />} />
-        <Route path="/panel/:id" element={<ControlPanelPage />} />
-        <Route path="/checklists/:id" element={<ChecklistEditorPage mode="edit" />} />
-        <Route path="/clips/new" element={<ClipFormPage mode="create" />} />
-        <Route path="/clips/:id/edit" element={<ClipFormPage mode="edit" />} />
-        <Route path="/settings/layout-areas" element={<LayoutAreasPage />} />
-        <Route path="/settings/twitch-presets" element={<TwitchPresetsPage />} />
-        <Route path="/settings/alert-triggers" element={<AlertTriggersPage />} />
-        <Route path="/settings/cue-sound" element={<CueSoundPage />} />
-        <Route path="/settings/streamerbot-events" element={<StreamerBotEventsPage />} />
-      </Route>
-    </Routes>
+    <AuthProvider>
+      <Routes>
+        <Route path="/overlay/browser" element={<BrowserSourcePage />} />
+        <Route path="/overlay/alerts" element={<AlertsOverlayPage />} />
+        <Route path="/overlay/cue" element={<CueOverlayPage />} />
+        <Route path="/overlay/panel/:key" element={<ContentPanelOverlayPage />} />
+        <Route path="/login" element={<AuthPage mode="login" />} />
+        <Route path="/setup" element={<AuthPage mode="setup" />} />
+        <Route
+          element={
+            <RequireAuth>
+              <AppShell />
+            </RequireAuth>
+          }
+        >
+          <Route path="/" element={<DashboardPage />} />
+          <Route path="/browse" element={<BrowseCategoriesPage />} />
+          <Route path="/browse/favorites" element={<BrowseCategoryClipsPage />} />
+          <Route path="/browse/categories/:categoryId" element={<BrowseCategoryClipsPage />} />
+          <Route path="/content" element={<ContentPanelsPage />} />
+          <Route path="/content/:id" element={<ContentEditorPage />} />
+          <Route path="/checklists" element={<ChecklistsListPage />} />
+          <Route path="/gifs" element={<GifsPage />} />
+          <Route path="/macros" element={<MacrosPage />} />
+          <Route path="/panel" element={<ControlDashboardsListPage />} />
+          <Route path="/panel/:id" element={<ControlPanelPage />} />
+          <Route path="/checklists/:id" element={<ChecklistEditorPage mode="edit" />} />
+          <Route path="/clips/new" element={<ClipFormPage mode="create" />} />
+          <Route path="/clips/:id/edit" element={<ClipFormPage mode="edit" />} />
+          <Route path="/settings/layout-areas" element={<LayoutAreasPage />} />
+          <Route path="/settings/twitch-presets" element={<TwitchPresetsPage />} />
+          <Route path="/settings/alert-triggers" element={<AlertTriggersPage />} />
+          <Route path="/settings/cue-sound" element={<CueSoundPage />} />
+          <Route path="/settings/streamerbot-events" element={<StreamerBotEventsPage />} />
+        </Route>
+      </Routes>
+    </AuthProvider>
   );
 }

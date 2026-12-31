@@ -6,6 +6,12 @@ export interface HealthResponse {
   appData: string;
 }
 
+export interface AuthSessionResponse {
+  configured: boolean;
+  authenticated: boolean;
+  csrfToken?: string;
+}
+
 export interface SettingsResponse {
   playback_volume: number;
 }
@@ -504,14 +510,58 @@ export const TWITCH_STREAM_LANGUAGES = [
   { code: 'other', label: 'Other' },
 ] as const;
 
+const MUTATING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+
+let csrfToken: string | null = null;
+
+export function setCsrfToken(token: string | null): void {
+  csrfToken = token;
+}
+
+export function getCsrfToken(): string | null {
+  return csrfToken;
+}
+
 /** API GETs must never reuse cached JSON (e.g. old versioned thumbnail URLs). */
 function withoutGetCache(init?: RequestInit): RequestInit | undefined {
   const method = (init?.method ?? 'GET').toUpperCase();
   return method === 'GET' ? { cache: 'no-store', ...init } : init;
 }
 
+function prepareRequestInit(input: RequestInfo, init?: RequestInit): RequestInit {
+  const base = withoutGetCache(init) ?? {};
+  const method = (base.method ?? (input instanceof Request ? input.method : 'GET')).toUpperCase();
+  const headers = new Headers(base.headers);
+  if (MUTATING_METHODS.has(method) && csrfToken && !headers.has('X-CSRF-Token')) {
+    headers.set('X-CSRF-Token', csrfToken);
+  }
+  return {
+    ...base,
+    headers,
+    credentials: base.credentials ?? 'same-origin',
+  };
+}
+
+function isAuthEndpoint(input: RequestInfo): boolean {
+  const url = typeof input === 'string' ? input : input.url;
+  try {
+    const path = new URL(url, window.location.origin).pathname;
+    return path.startsWith('/api/auth/');
+  } catch {
+    return url.includes('/api/auth/');
+  }
+}
+
+async function apiFetch(input: RequestInfo, init?: RequestInit): Promise<Response> {
+  const res = await fetch(input, prepareRequestInit(input, init));
+  if (res.status === 401 && !isAuthEndpoint(input)) {
+    window.dispatchEvent(new Event('smb:unauthorized'));
+  }
+  return res;
+}
+
 async function request<T>(input: RequestInfo, init?: RequestInit): Promise<T> {
-  const res = await fetch(input, withoutGetCache(init));
+  const res = await apiFetch(input, init);
   if (!res.ok) {
     let detail = '';
     try {
@@ -528,7 +578,7 @@ async function request<T>(input: RequestInfo, init?: RequestInit): Promise<T> {
 }
 
 async function requestBlob(input: RequestInfo, init?: RequestInit): Promise<Blob> {
-  const res = await fetch(input, withoutGetCache(init));
+  const res = await apiFetch(input, init);
   if (!res.ok) {
     let detail = '';
     try {
@@ -546,6 +596,30 @@ async function requestBlob(input: RequestInfo, init?: RequestInit): Promise<Blob
 
 export const api = {
   health: () => request<HealthResponse>('/api/health'),
+  getAuthSession: () => request<AuthSessionResponse>('/api/auth/session'),
+  setupAuth: (password: string) =>
+    request<AuthSessionResponse>('/api/auth/setup', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password }),
+    }),
+  loginAuth: (password: string) =>
+    request<AuthSessionResponse>('/api/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password }),
+    }),
+  logoutAuth: () =>
+    request<{ authenticated: false }>('/api/auth/logout', { method: 'POST' }),
+  changeAuthPassword: (currentPassword: string, newPassword: string) =>
+    request<AuthSessionResponse>('/api/auth/password', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        current_password: currentPassword,
+        new_password: newPassword,
+      }),
+    }),
   getClips: (search?: string) =>
     request<ClipsResponse>(
       '/api/clips' + (search ? `?search=${encodeURIComponent(search)}` : ''),

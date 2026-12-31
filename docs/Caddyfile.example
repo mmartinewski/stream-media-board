@@ -1,0 +1,28 @@
+# Exemplo de proxy HTTPS local para o Stream Media Board.
+# Ajuste os nomes/IPs conforme a máquina A e configure SMB_ALLOWED_HOSTS no backend.
+#
+# Com tls internal:
+#   caddy trust   (na máquina A)
+#   exporte %APPDATA%\Caddy\pki\authorities\root.crt e confie na máquina B/OBS
+#
+# Alternativa com certificados mkcert:
+#   tls C:\certs\smb.home+3.pem C:\certs\smb.home+3-key.pem
+#
+# O backend escuta somente em 127.0.0.1:3847; nunca exponha 3847/5173 na LAN.
+
+{
+	# Não abrir a porta 80 só para redirecionar HTTP -> HTTPS.
+	auto_https disable_redirects
+	# A confiança na CA é instalada manualmente (root.crt) neste cenário local.
+	# Evita o Caddy tentar instalar a CA automaticamente via keytool/certutil.
+	skip_install_trust
+}
+
+smb.home:8443, 192.168.1.13:8443 {
+	tls internal
+
+	reverse_proxy 127.0.0.1:3847 {
+		# Sem buffering para SSE/EventSource do OBS.
+		flush_interval -1
+	}
+}

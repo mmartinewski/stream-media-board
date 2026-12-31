@@ -134,3 +134,30 @@ CREATE TABLE IF NOT EXISTS control_dashboard_widgets (
     FOREIGN KEY (macro_id) REFERENCES macros(id) ON DELETE SET NULL,
     FOREIGN KEY (clip_id) REFERENCES clips(id) ON DELETE SET NULL
 );
+
+CREATE TABLE IF NOT EXISTS app_auth (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    password_hash TEXT NOT NULL,
+    password_salt TEXT NOT NULL,
+    password_updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS app_sessions (
+    id TEXT PRIMARY KEY,
+    token_hash TEXT NOT NULL UNIQUE,
+    csrf_token TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL,
+    last_seen_at INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_app_sessions_token_hash ON app_sessions(token_hash);
+CREATE INDEX IF NOT EXISTS idx_app_sessions_expires_at ON app_sessions(expires_at);
+
+CREATE TABLE IF NOT EXISTS security_audit_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    created_at TEXT NOT NULL,
+    event TEXT NOT NULL,
+    ip TEXT,
+    detail TEXT
+);

@@ -1,6 +1,11 @@
 import { randomBytes } from 'node:crypto';
 import type { Database as BetterDatabase } from 'better-sqlite3';
 import { HttpError } from '../../middleware/errorHandler.js';
+import {
+  getSecretSetting,
+  isSecretSettingKey,
+  setSecretSetting,
+} from '../../services/secretSettings.js';
 import { TWITCH_BROADCAST_SCOPE } from '../../services/twitchTypes.js';
 import type { TwitchIntegrationConfigPublic } from '../../services/twitchTypes.js';
 
@@ -18,6 +23,7 @@ const KEY_DEVICE_CODE = 'integration.twitch.device_code';
 const KEY_DEVICE_SCOPES = 'integration.twitch.device_scopes';
 
 function getAppSetting(db: BetterDatabase, key: string): string | null {
+  if (isSecretSettingKey(key)) return getSecretSetting(db, key);
   const row = db.prepare('SELECT value FROM app_settings WHERE key = ?').get(key) as
     | { value: string }
     | undefined;
@@ -25,6 +31,10 @@ function getAppSetting(db: BetterDatabase, key: string): string | null {
 }
 
 function setAppSetting(db: BetterDatabase, key: string, value: string): void {
+  if (isSecretSettingKey(key)) {
+    setSecretSetting(db, key, value);
+    return;
+  }
   db.prepare(
     `INSERT INTO app_settings(key, value) VALUES (?, ?)
      ON CONFLICT(key) DO UPDATE SET value = excluded.value`,

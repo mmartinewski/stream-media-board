@@ -23,11 +23,11 @@ Cada fonte browser usa `?mode=universal`, `?mode=landscape` ou `?mode=portrait`.
 
 | Ambiente | Exemplo (universal) |
 | --- | --- |
-| Desenvolvimento (`npm run dev`) | `http://localhost:5173/overlay/browser?mode=universal` |
+| Desenvolvimento (`npm run dev`, loopback) | `http://127.0.0.1:5173/overlay/browser?mode=universal` |
 | Produção local (`npm start`) | `http://localhost:3847/overlay/browser?mode=universal` |
-| LAN (celular / outro PC) | `http://<IP-do-PC-streaming>:3847/overlay/browser?mode=landscape` (etc.) |
+| LAN (celular / outro PC) | `https://smb.home:8443/overlay/browser?mode=landscape` (etc., via proxy HTTPS — veja [security.md](./security.md)) |
 
-Use a mesma origem do backend em produção (porta **3847**). No dev, o Vite (**5173**) faz proxy de `/api` para o backend.
+Backend e Vite escutam apenas em loopback por padrão; para LAN, use o proxy HTTPS local e o firewall conforme [security.md](./security.md). No dev, o Vite (**5173**) faz proxy de `/api` para o backend.
 
 No formulário de clipe (**Video clip**), o card lista as três URLs (universal / landscape / portrait) com **Copy**. O campo **Video orientation** define como o clipe é classificado; dimensões são gravadas no banco e clipes antigos são preenchidos via ffprobe na subida do servidor.
 

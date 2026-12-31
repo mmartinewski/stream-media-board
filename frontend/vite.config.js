@@ -34,7 +34,7 @@ var __generator = (this && this.__generator) || function (thisArg, body) {
         if (op[0] & 5) throw op[1]; return { value: op[0] ? op[1] : void 0, done: true };
     }
 };
-var _a;
+var _a, _b;
 import fs from 'node:fs';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
@@ -94,15 +94,15 @@ export default defineConfig({
         },
     },
     server: {
-        host: true,
+        host: ((_b = process.env.VITE_DEV_HOST) === null || _b === void 0 ? void 0 : _b.trim()) || '127.0.0.1',
         port: 5173,
         proxy: {
             '/api': {
-                target: "http://localhost:".concat(BACKEND_PORT),
+                target: "http://127.0.0.1:".concat(BACKEND_PORT),
                 changeOrigin: true,
             },
             '/ws': {
-                target: "ws://localhost:".concat(BACKEND_PORT),
+                target: "ws://127.0.0.1:".concat(BACKEND_PORT),
                 ws: true,
             },
         },

@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { readSidebarCollapsed, writeSidebarCollapsed } from '../../lib/sidebarPreferences';
 import BrandLink from './BrandLink';
 import LanguageSwitcher from './LanguageSwitcher';
+import LogoutButton from './LogoutButton';
 import { CollapseSidebarIcon } from './navIcons';
 import SidebarNav from './SidebarNav';
 
@@ -45,6 +46,7 @@ export default function AppSidebar() {
         }
       >
         <LanguageSwitcher collapsed={collapsed} />
+        <LogoutButton collapsed={collapsed} />
         <button
           type="button"
           onClick={toggleCollapsed}

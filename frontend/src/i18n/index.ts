@@ -8,6 +8,7 @@ import {
   type LanguageCode,
 } from './languages';
 import alerts from './locales/en/alerts';
+import auth from './locales/en/auth';
 import checklistEditor from './locales/en/checklistEditor';
 import checklists from './locales/en/checklists';
 import common from './locales/en/common';
@@ -36,6 +37,7 @@ export const namespaces = [
   'panelEditor',
   'checklistEditor',
   'contentPanels',
+  'auth',
 ] as const;
 
 export const resources = {
@@ -53,6 +55,7 @@ export const resources = {
     panelEditor,
     checklistEditor,
     contentPanels,
+    auth,
   },
 } as const;
 

@@ -6,12 +6,12 @@ Stream Media Board exposes a plain WebSocket endpoint so OBS Advanced Scene Swit
 
 | Item | Value |
 | --- | --- |
-| WebSocket URL | `ws://127.0.0.1:3847/ws/advss` |
-| Status | `GET /api/advss/status` |
-| Send message | `POST /api/advss/send` with JSON `{ "message": "..." }` |
+| WebSocket URL (machine A) | `ws://127.0.0.1:3847/ws/advss` |
+| Status | `GET /api/advss/status` (admin session) |
+| Send message | `POST /api/advss/send` with JSON `{ "message": "..." }` (admin session + CSRF) |
 | UI | `/macros` in the dashboard |
 
-If the backend port in `config.json` is not `3847`, use that port instead.
+If the backend port in `config.json` is not `3847`, use that port instead. The WebSocket `/ws/advss` remains public for OBS AdvSS but validates `Host` and should only be reachable via the LAN firewall / HTTPS proxy ([security.md](./security.md)).
 
 ## AdvSS connection
 
@@ -23,7 +23,7 @@ If the backend port in `config.json` is not `3847`, use that port instead.
    - **Is using OBS protocol?** **No** (plain text messages)
 3. Use **Test connection** if available; you should see a client on `GET /api/advss/status` (`connected_clients` ≥ 1).
 
-OBS on another PC on the LAN: use `ws://<IP-do-PC-do-SMB>:3847/ws/advss`.
+OBS on another PC on the LAN: use the local HTTPS proxy, e.g. `wss://smb.home:8443/ws/advss` (configure `SMB_ALLOWED_HOSTS` and the Caddy proxy as documented in [security.md](./security.md); do not connect directly to port 3847).
 
 ## Macro trigger
 
@@ -34,19 +34,9 @@ OBS on another PC on the LAN: use `ws://<IP-do-PC-do-SMB>:3847/ws/advss`.
 
 Use one AdvSS connection for all macros; differentiate by message text.
 
-## Smoke test (without UI)
+## Smoke test
 
-With Stream Media Board running and AdvSS connected:
-
-```powershell
-# Status
-curl http://127.0.0.1:3847/api/advss/status
-
-# Trigger (must match the macro message field)
-curl -X POST http://127.0.0.1:3847/api/advss/send `
-  -H "Content-Type: application/json" `
-  -d "{\"message\":\"ja-vai-comecar\"}"
-```
+With Stream Media Board running, sign in to the admin UI and trigger the macro from the Macros page; the UI sends the admin session cookie and CSRF token automatically. `GET /api/advss/status` and `POST /api/advss/send` return `401` without an admin session (see [security.md](./security.md)).
 
 Expected JSON from send:
 

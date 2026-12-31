@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { useLocation } from 'react-router-dom';
 import BrandLink from './BrandLink';
 import LanguageSwitcher from './LanguageSwitcher';
+import LogoutButton from './LogoutButton';
 import { CloseIcon, MenuIcon } from './navIcons';
 import SidebarNav from './SidebarNav';
 
@@ -167,8 +168,9 @@ export default function MobileNav() {
 
                 <SidebarNav onNavigate={handleNavigate} />
 
-                <div className="shrink-0 border-t border-surface/50 p-3">
+                <div className="shrink-0 space-y-2 border-t border-surface/50 p-3">
                   <LanguageSwitcher />
+                  <LogoutButton />
                 </div>
               </aside>
             </>,

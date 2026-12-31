@@ -19,6 +19,9 @@ import { ensureMacrosSchema } from './repositories/macros.js';
 import { ensureControlDashboardSchema } from './repositories/controlDashboard.js';
 import { ensureContentPanelsSchema } from './repositories/contentPanels.js';
 import { ensureContentFontsSchema } from '../services/contentFonts.js';
+import { ensureAuthSchema } from './repositories/auth.js';
+import { initSecretStore } from '../services/secretStore.js';
+import { migratePlaintextSecrets } from '../services/secretSettings.js';
 
 // IMPORTANT: keep this in sync with `schema.sql` in the same folder.
 // The `.sql` file is the human reference; this DDL is what actually runs.
@@ -71,7 +74,10 @@ INSERT OR IGNORE INTO app_settings(key, value) VALUES ('playback_volume', '75');
 `;
 
 export function migrate(db: BetterDatabase, paths: AppPaths): number {
+  initSecretStore(paths);
   db.exec(SCHEMA_DDL);
+  ensureAuthSchema(db);
+  migratePlaintextSecrets(db, paths);
   ensureColumn(db, 'clips', 'volume', 'INTEGER NOT NULL DEFAULT 75');
   ensureColumn(db, 'clips', 'audio_normalize', 'INTEGER NOT NULL DEFAULT 0');
   ensureColumn(db, 'clips', 'audio_fade', 'INTEGER NOT NULL DEFAULT 0');
