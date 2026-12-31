@@ -1,9 +1,52 @@
-Stream Media Board - Guia manual de HTTPS na LAN (Caddy + firewall + CA)
-========================================================================
+Stream Media Board - Setup de HTTPS na LAN (script + guia manual)
+=================================================================
 
-Este guia substitui o script automatizado (que foi removido porque antivirus
-podem sinalizar PowerShell executando download/firewall/certificados). Rode os
-comandos manualmente no notebook (maquina A), em um PowerShell como
+ATENCAO (antivirus): o script Setup-SmbLan.ps1 e um script PowerShell sem
+assinatura que configura firewall, tarefa agendada e certificado. Alguns
+antivirus (Kaspersky, por exemplo) podem sinaliza-lo como falso positivo,
+especialmente por ele ser executado elevado. Se isso acontecer, adicione uma
+exclusao para a pasta onde o zip foi extraido (ex.: ...\setup smb\smb-lan-setup)
+no antivirus antes de rodar. O codigo e aberto e esta no repositorio em
+scripts/lan-setup/Setup-SmbLan.ps1. Se preferir nao usar o script, ignore esta
+primeira parte e siga o guia manual nas secoes seguintes.
+
+USO RAPIDO DO SCRIPT (no notebook):
+1. Feche o SMB.
+2. Extraia o zip (ele ja inclui caddy.exe, entao nao precisa baixar nada).
+3. Rode pelo seu usuario normal (nao abra PowerShell elevado de outra conta):
+     powershell -ExecutionPolicy Bypass -File .\Setup-SmbLan.ps1 -HostIp 192.168.100.111 -AllowedRemoteAddress "LocalSubnet,192.168.1.0/24"
+   (ou clique com botao direito em Run-Setup.cmd e escolha Executar como
+   administrador; o UAC pode pedir a senha de outra conta admin)
+4. O script:
+   - copia o caddy.exe do pacote para %LOCALAPPDATA%\Programs\Caddy do seu usuario;
+   - gera o Caddyfile;
+   - cria a tarefa "SMB Caddy" para o SEU usuario normal (o usuario original
+     que iniciou o script, mesmo que o UAC eleve com outra conta);
+   - define SMB_ALLOWED_HOSTS no escopo da maquina (vale para todos os usuarios);
+   - exporta a CA para C:\Users\Public\Desktop\smb-caddy-root.crt e instala no
+     LocalMachine Root;
+   - cria as regras de firewall (8443 para LocalSubnet/192.168.1.0/24 e bloqueia
+     3847/5173);
+   - valida https://<IP>:8443/api/health.
+5. Abra o SMB novamente.
+6. Copie smb-caddy-root.crt para o computador B/celulares/tablets e confie nele.
+   Importante: se o Caddy gerar uma CA nova neste notebook, use ESTE certificado
+   novo nos dispositivos (confira o thumbprint mostrado pelo script).
+
+Parametros opcionais do script:
+  -HostIp 192.168.100.111
+  -Hostname smb.home              (use "" para desativar o hostname extra)
+  -BackendPort 3847               (o SMB backend fica em 3847; Caddy em 8443)
+  -AllowedRemoteAddress "LocalSubnet,192.168.1.0/24"
+  -TargetUser "NOME-DO-PC\SeuUsuario"
+  -NoScheduledTask                (nao cria tarefa; inicia o Caddy manualmente)
+  -SkipCaTrust                    (nao instala a CA neste computador)
+  -NoPause
+
+--------------------------------------------------------------------------------
+
+GUIA MANUAL (alternativa, sem executar o .ps1)
+Rode os comandos manualmente no notebook (maquina A), em um PowerShell como
 Administrador, quando indicado.
 
 Visao geral:
