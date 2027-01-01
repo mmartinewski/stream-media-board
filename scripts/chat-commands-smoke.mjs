@@ -469,6 +469,48 @@ async function main() {
   );
   assert(rules.suggestClipChatCommand(42) === '!cl42', 'rule: clip suggestion');
 
+  // Legacy compatibility: older local databases may still have media_source NOT NULL.
+  const legacyDb = new Database(':memory:');
+  legacyDb.pragma('foreign_keys = ON');
+  legacyDb.exec(`
+    CREATE TABLE clips (id INTEGER PRIMARY KEY, title TEXT, clip_type TEXT);
+    CREATE TABLE media_search_cache (
+      provider TEXT NOT NULL, external_id TEXT NOT NULL, title TEXT NOT NULL,
+      PRIMARY KEY (provider, external_id)
+    );
+    CREATE TABLE chat_commands (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      command TEXT NOT NULL UNIQUE,
+      media_source TEXT NOT NULL CHECK (media_source IN ('clip', 'gif')),
+      clip_id INTEGER REFERENCES clips(id) ON DELETE SET NULL,
+      gif_provider TEXT,
+      gif_external_id TEXT,
+      enabled INTEGER NOT NULL DEFAULT 1,
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    );
+    INSERT INTO clips (id, title, clip_type) VALUES (1, 'Legacy clip', 'audio');
+  `);
+  const legacyRepo = await import(
+    pathToFileURL(path.join(REPO, 'backend/dist/db/repositories/chatCommands.js')).href
+  );
+  legacyRepo.ensureChatCommandsSchema(legacyDb);
+  const legacyInserted = legacyRepo.insertChatCommandRow(
+    legacyDb,
+    { type: 'clip', id: 1 },
+    '!legacy_clip',
+    true,
+  );
+  const legacyStored = legacyDb
+    .prepare('SELECT media_source, clip_id FROM chat_commands WHERE id = ?')
+    .get(legacyInserted.id);
+  assert(
+    legacyStored.media_source === 'clip' && legacyStored.clip_id === 1,
+    'legacy chat_commands table with media_source column still accepts new commands',
+    JSON.stringify(legacyStored),
+  );
+  legacyDb.close();
+
   const listener = await import(
     pathToFileURL(path.join(REPO, 'backend/dist/services/chatCommandListener.js')).href
   );

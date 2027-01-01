@@ -231,24 +231,50 @@ export function listChatCommandGifKeys(db: BetterDatabase): Set<string> {
   return new Set(rows.map((row) => `${row.gif_provider}:${row.gif_external_id}`));
 }
 
+const legacyMediaSourceCache = new WeakMap<BetterDatabase, boolean>();
+
+function hasLegacyMediaSourceColumn(db: BetterDatabase): boolean {
+  const cached = legacyMediaSourceCache.get(db);
+  if (cached !== undefined) return cached;
+  const columns = db.prepare('PRAGMA table_info(chat_commands)').all() as Array<{
+    name: string;
+  }>;
+  const present = columns.some((column) => column.name === 'media_source');
+  legacyMediaSourceCache.set(db, present);
+  return present;
+}
+
 export function insertChatCommandRow(
   db: BetterDatabase,
   media: ChatCommandMediaRef,
   command: string,
   enabled: boolean,
 ): ChatCommandRow {
+  const legacyMediaSource = hasLegacyMediaSourceColumn(db);
   const result =
     media.type === 'clip'
-      ? db
-          .prepare(
-            'INSERT INTO chat_commands (command, enabled, clip_id) VALUES (?, ?, ?)',
-          )
-          .run(command, enabled ? 1 : 0, media.id)
-      : db
-          .prepare(
-            'INSERT INTO chat_commands (command, enabled, gif_provider, gif_external_id) VALUES (?, ?, ?, ?)',
-          )
-          .run(command, enabled ? 1 : 0, media.provider, media.externalId);
+      ? legacyMediaSource
+        ? db
+            .prepare(
+              'INSERT INTO chat_commands (command, enabled, clip_id, media_source) VALUES (?, ?, ?, ?)',
+            )
+            .run(command, enabled ? 1 : 0, media.id, 'clip')
+        : db
+            .prepare(
+              'INSERT INTO chat_commands (command, enabled, clip_id) VALUES (?, ?, ?)',
+            )
+            .run(command, enabled ? 1 : 0, media.id)
+      : legacyMediaSource
+        ? db
+            .prepare(
+              'INSERT INTO chat_commands (command, enabled, gif_provider, gif_external_id, media_source) VALUES (?, ?, ?, ?, ?)',
+            )
+            .run(command, enabled ? 1 : 0, media.provider, media.externalId, 'gif')
+        : db
+            .prepare(
+              'INSERT INTO chat_commands (command, enabled, gif_provider, gif_external_id) VALUES (?, ?, ?, ?)',
+            )
+            .run(command, enabled ? 1 : 0, media.provider, media.externalId);
   return db
     .prepare('SELECT * FROM chat_commands WHERE id = ?')
     .get(Number(result.lastInsertRowid)) as ChatCommandRow;
