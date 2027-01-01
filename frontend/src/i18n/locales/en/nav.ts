@@ -4,6 +4,7 @@ const nav = {
     live: 'Live',
     overlays: 'Overlays',
     integrations: 'Integrations',
+    system: 'System',
   },
   items: {
     mediaBoard: 'Media Board',

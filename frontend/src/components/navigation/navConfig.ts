@@ -123,13 +123,6 @@ export const NAV_GROUPS: readonly NavGroupDefinition[] = [
         icon: CueSoundIcon,
         activeFor: ['/settings/cue-sound'],
       },
-      {
-        id: 'lanHelp',
-        to: '/settings/lan',
-        labelKey: 'items.lanHelp',
-        icon: LanHelpIcon,
-        activeFor: ['/settings/lan'],
-      },
     ],
   },
   {
@@ -149,6 +142,19 @@ export const NAV_GROUPS: readonly NavGroupDefinition[] = [
         labelKey: 'items.streamerbotEvents',
         icon: WebhookEventsIcon,
         activeFor: ['/settings/streamerbot-events'],
+      },
+    ],
+  },
+  {
+    id: 'system',
+    labelKey: 'groups.system',
+    items: [
+      {
+        id: 'lanHelp',
+        to: '/settings/lan',
+        labelKey: 'items.lanHelp',
+        icon: LanHelpIcon,
+        activeFor: ['/settings/lan'],
       },
     ],
   },
