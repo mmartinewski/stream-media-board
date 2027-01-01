@@ -267,3 +267,21 @@ export function WebhookEventsIcon({ className }: IconProps) {
     </svg>
   );
 }
+
+export function ChatCommandsIcon({ className }: IconProps) {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 20 20"
+      className={className}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path d="M4 5.5A1.5 1.5 0 0 1 5.5 4h9A1.5 1.5 0 0 1 16 5.5v6A1.5 1.5 0 0 1 14.5 13H9l-3.5 3v-3H5.5A1.5 1.5 0 0 1 4 11.5v-6Z" />
+      <path d="M8.2 7.2v3.6M8.2 12.3v.1M12.2 8.5c0-.7-.5-1.2-1.2-1.2s-1.2.5-1.2 1.1c0 1.5 2.4 1 2.4 2.5 0 .7-.5 1.1-1.2 1.1s-1.2-.4-1.2-1.1" />
+    </svg>
+  );
+}

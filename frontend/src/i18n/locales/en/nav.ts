@@ -10,6 +10,7 @@ const nav = {
     gifs: 'GIFs',
     checklists: 'Checklists',
     panels: 'Control panels',
+    chatCommands: 'Chat commands',
     obsMacros: 'OBS macros',
     contentPanels: 'Content panels',
     layoutAreas: 'Layout areas',

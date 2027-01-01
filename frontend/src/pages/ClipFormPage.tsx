@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
   api,
+  type ChatCommandDto,
   type LayoutAreaDto,
   type PrefetchResponse,
   type StageCategoryDto,
@@ -22,6 +23,14 @@ import {
 import { normalizeVideoCrop, type VideoCropRect } from '../lib/videoCrop';
 import AudioClipEditor from '../components/AudioClipEditor';
 import VideoClipEditor, { type VideoClipEditorHandle } from '../components/VideoClipEditor';
+import ChatCommandFields from '../components/chatCommands/ChatCommandFields';
+import {
+  buildChatCommandMutation,
+  createChatCommandDraft,
+  createEmptyChatCommandDraft,
+  isChatCommandErrorMessage,
+  type ChatCommandDraft,
+} from '../lib/chatCommands';
 import { isValidYoutubeUrl } from '../lib/youtube';
 import { isValidTimeString, secondsToTimeString, timeStringToSeconds } from '../lib/time';
 
@@ -540,6 +549,11 @@ export default function ClipFormPage({ mode }: Props) {
   const [volume, setVolume] = useState(75);
   const [categorySuggestions, setCategorySuggestions] = useState<string[]>([]);
   const [tagSuggestions, setTagSuggestions] = useState<string[]>([]);
+  const [chatCommandExisting, setChatCommandExisting] = useState<ChatCommandDto | null>(null);
+  const [chatCommandDraft, setChatCommandDraft] = useState<ChatCommandDraft>(
+    createEmptyChatCommandDraft,
+  );
+  const [chatCommandError, setChatCommandError] = useState<string | null>(null);
 
   const [thumbFile, setThumbFile] = useState<File | null>(null);
   const [thumbPreviewSrc, setThumbPreviewSrc] = useState('');
@@ -698,6 +712,9 @@ export default function ClipFormPage({ mode }: Props) {
         const c = await api.getClip(clipId);
         if (cancelled) return;
         setTitle(c.title);
+        setChatCommandExisting(c.chat_command ?? null);
+        setChatCommandDraft(createChatCommandDraft(c.chat_command ?? null));
+        setChatCommandError(null);
         setCategories(
           c.categories?.length
             ? c.categories.map((category) => category.name)
@@ -1218,6 +1235,10 @@ export default function ClipFormPage({ mode }: Props) {
     if (thumbFile) {
       fd.append('thumbnail', thumbFile);
     }
+    const chatCommand = buildChatCommandMutation(chatCommandDraft, chatCommandExisting);
+    if (chatCommand) {
+      fd.append('chat_command', JSON.stringify(chatCommand));
+    }
     return fd;
   };
 
@@ -1253,6 +1274,7 @@ export default function ClipFormPage({ mode }: Props) {
     }
     setSaving(true);
     setError(null);
+    setChatCommandError(null);
     try {
       const fd = buildFormData();
       if (mode === 'create') {
@@ -1262,7 +1284,9 @@ export default function ClipFormPage({ mode }: Props) {
       }
       navigate('/');
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      const message = e instanceof Error ? e.message : String(e);
+      setError(message);
+      if (isChatCommandErrorMessage(e)) setChatCommandError(message);
     } finally {
       setSaving(false);
     }
@@ -1930,6 +1954,19 @@ export default function ClipFormPage({ mode }: Props) {
               className="mt-1 w-full rounded-md border border-surface bg-bg px-3 py-2 text-sm outline-none focus:border-accent"
             />
           </div>
+          <ChatCommandFields
+            mediaType="clip"
+            clipId={mode === 'edit' ? clipId : null}
+            title={title}
+            existing={chatCommandExisting}
+            draft={chatCommandDraft}
+            onChange={(next) => {
+              setChatCommandDraft(next);
+              if (chatCommandError) setChatCommandError(null);
+            }}
+            disabled={saving || deleting}
+            error={chatCommandError}
+          />
           <div>
             <label htmlFor="categories" className="block text-sm font-medium">
               Categories

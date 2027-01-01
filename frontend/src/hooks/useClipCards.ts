@@ -10,10 +10,18 @@ import {
 } from 'react';
 import {
   api,
+  type ChatCommandDto,
   type ClipDto,
   type LayoutAreaDto,
   type StageCategoryDto,
 } from '../lib/api';
+import {
+  buildChatCommandMutation,
+  createChatCommandDraft,
+  createEmptyChatCommandDraft,
+  isChatCommandErrorMessage,
+  type ChatCommandDraft,
+} from '../lib/chatCommands';
 import { computeGridPopoverStyle } from '../lib/clipCardPopover';
 import { parseTags, toDownloadFilename } from '../lib/clipLabels';
 import {
@@ -55,6 +63,12 @@ export function useClipCards({ reloadClips, updateClipVolume }: UseClipCardsOpti
   const [metadataLoop, setMetadataLoop] = useState(false);
   const [metadataSaving, setMetadataSaving] = useState(false);
   const [metadataError, setMetadataError] = useState<string | null>(null);
+  const [metadataChatCommandExisting, setMetadataChatCommandExisting] =
+    useState<ChatCommandDto | null>(null);
+  const [metadataChatCommandDraft, setMetadataChatCommandDraft] = useState<ChatCommandDraft>(
+    createEmptyChatCommandDraft,
+  );
+  const [metadataChatCommandError, setMetadataChatCommandError] = useState<string | null>(null);
   const metadataTitleRef = useRef<HTMLInputElement>(null);
   const [volumeSavingId, setVolumeSavingId] = useState<number | null>(null);
   const clipVolumeTimersRef = useRef<Map<number, ReturnType<typeof setTimeout>>>(new Map());
@@ -348,6 +362,9 @@ export function useClipCards({ reloadClips, updateClipVolume }: UseClipCardsOpti
       setMetadataLoop(clip.clip_type === 'video' && clip.loop === 1);
       setMetadataTagInput('');
       setMetadataError(null);
+      setMetadataChatCommandExisting(clip.chat_command ?? null);
+      setMetadataChatCommandDraft(createChatCommandDraft(clip.chat_command ?? null));
+      setMetadataChatCommandError(null);
     },
     [closeClipCardMenus, stageCategories],
   );
@@ -360,6 +377,9 @@ export function useClipCards({ reloadClips, updateClipVolume }: UseClipCardsOpti
     setMetadataDefaultLayoutAreaId('');
     setMetadataStageCategoryId('');
     setMetadataLoop(false);
+    setMetadataChatCommandExisting(null);
+    setMetadataChatCommandDraft(createEmptyChatCommandDraft());
+    setMetadataChatCommandError(null);
   }, [metadataSaving]);
 
   const saveMetadata = useCallback(async () => {
@@ -371,9 +391,14 @@ export function useClipCards({ reloadClips, updateClipVolume }: UseClipCardsOpti
     }
 
     setMetadataError(null);
+    setMetadataChatCommandError(null);
     setMetadataSaving(true);
     setCardErrors((prev) => ({ ...prev, [clipToEditMetadata.id]: '' }));
     try {
+      const chatCommand = buildChatCommandMutation(
+        metadataChatCommandDraft,
+        metadataChatCommandExisting,
+      );
       await api.updateClipMetadata(clipToEditMetadata.id, {
         title,
         categories: metadataCategories,
@@ -388,12 +413,18 @@ export function useClipCards({ reloadClips, updateClipVolume }: UseClipCardsOpti
               loop: metadataLoop,
             }
           : {}),
+        ...(chatCommand ? { chat_command: chatCommand } : {}),
       });
       setClipToEditMetadata(null);
       setMetadataTagInput('');
       await reloadClips();
     } catch (err) {
-      setMetadataError(err instanceof Error ? err.message : String(err));
+      const message = err instanceof Error ? err.message : String(err);
+      if (isChatCommandErrorMessage(err)) {
+        setMetadataChatCommandError(message);
+      } else {
+        setMetadataError(message);
+      }
     } finally {
       setMetadataSaving(false);
     }
@@ -405,6 +436,8 @@ export function useClipCards({ reloadClips, updateClipVolume }: UseClipCardsOpti
     metadataDefaultLayoutAreaId,
     metadataStageCategoryId,
     metadataLoop,
+    metadataChatCommandDraft,
+    metadataChatCommandExisting,
     metadataSaving,
     reloadClips,
   ]);
@@ -561,6 +594,11 @@ export function useClipCards({ reloadClips, updateClipVolume }: UseClipCardsOpti
     setMetadataLoop,
     metadataSaving,
     metadataError,
+    metadataChatCommandExisting,
+    metadataChatCommandDraft,
+    setMetadataChatCommandDraft,
+    metadataChatCommandError,
+    setMetadataChatCommandError,
     metadataTitleRef,
     addMetadataCategory,
     removeMetadataCategory,

@@ -13,6 +13,8 @@ import {
 import { useTopCenterToast } from '../components/TopCenterToast';
 import { TwitchIcon } from '../components/navigation/navIcons';
 import ContentClassificationDropdown from '../components/twitch/ContentClassificationDropdown';
+import TwitchDeviceAuthPanel from '../components/twitch/TwitchDeviceAuthPanel';
+import { useTwitchDeviceAuth } from '../hooks/useTwitchDeviceAuth';
 import CardActionMenu from '../components/ui/CardActionMenu';
 import ConfirmDialog from '../components/ui/ConfirmDialog';
 import EmptyState from '../components/ui/EmptyState';
@@ -81,7 +83,6 @@ export default function TwitchPresetsPage() {
   const deleteReturnFocusRef = useRef<HTMLElement | null>(null);
   const [saving, setSaving] = useState(false);
   const [applyingId, setApplyingId] = useState<number | null>(null);
-  const [connecting, setConnecting] = useState(false);
   const [disconnecting, setDisconnecting] = useState(false);
   const [savingConfig, setSavingConfig] = useState(false);
   const [showConfig, setShowConfig] = useState(false);
@@ -96,15 +97,9 @@ export default function TwitchPresetsPage() {
   const [tagSearching, setTagSearching] = useState(false);
   const [tagMenuOpen, setTagMenuOpen] = useState(false);
   const [tagHighlightIndex, setTagHighlightIndex] = useState(-1);
-  const [deviceAuth, setDeviceAuth] = useState<{
-    user_code: string;
-    verification_uri: string;
-    interval: number;
-  } | null>(null);
   const categoryDebounce = useRef<ReturnType<typeof setTimeout> | null>(null);
   const tagDebounce = useRef<ReturnType<typeof setTimeout> | null>(null);
   const tagListRef = useRef<HTMLUListElement>(null);
-  const devicePollTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const { showToast, toastPortal } = useTopCenterToast();
 
   const showError = useCallback(
@@ -244,49 +239,19 @@ export default function TwitchPresetsPage() {
     void fetchLockedLabels(form.game_id);
   }, [form.game_id, fetchLockedLabels]);
 
-  const stopDevicePoll = useCallback(() => {
-    if (devicePollTimer.current) {
-      clearTimeout(devicePollTimer.current);
-      devicePollTimer.current = null;
-    }
-  }, []);
-
-  useEffect(() => () => stopDevicePoll(), [stopDevicePoll]);
-
-  const scheduleDevicePoll = useCallback(
-    (intervalSec: number) => {
-      stopDevicePoll();
-      devicePollTimer.current = setTimeout(() => {
-        void (async () => {
-          try {
-            const result = await api.pollTwitchDeviceAuth();
-            if (result.status === 'connected') {
-              stopDevicePoll();
-              setDeviceAuth(null);
-              setStatus(result);
-              showToast(t('feedback.connected'), 'success');
-              await reload();
-              return;
-            }
-            if (result.status === 'error') {
-              stopDevicePoll();
-              setDeviceAuth(null);
-              showToast(result.message, 'error');
-              return;
-            }
-            const nextInterval =
-              result.status === 'slow_down' ? result.interval : intervalSec;
-            scheduleDevicePoll(nextInterval);
-          } catch (err: unknown) {
-            stopDevicePoll();
-            setDeviceAuth(null);
-            showError(err);
-          }
-        })();
-      }, intervalSec * 1000);
+  const {
+    deviceAuth,
+    connecting,
+    start: startDeviceAuth,
+    cancel: cancelDeviceAuth,
+  } = useTwitchDeviceAuth({
+    onConnected: async (nextStatus) => {
+      setStatus(nextStatus);
+      showToast(t('feedback.connected'), 'success');
+      await reload();
     },
-    [reload, showError, showToast, stopDevicePoll, t],
-  );
+    onError: (message) => showToast(message, 'error'),
+  });
 
   const resetEditorFields = useCallback(() => {
     setCategoryInput('');
@@ -421,28 +386,6 @@ export default function TwitchPresetsPage() {
     } catch (err: unknown) {
       showError(err);
     }
-  };
-
-  const handleConnect = async () => {
-    setConnecting(true);
-    try {
-      const started = await api.startTwitchDeviceAuth();
-      setDeviceAuth({
-        user_code: started.user_code,
-        verification_uri: started.verification_uri,
-        interval: started.interval,
-      });
-      scheduleDevicePoll(started.interval);
-    } catch (err: unknown) {
-      showError(err);
-    } finally {
-      setConnecting(false);
-    }
-  };
-
-  const cancelDeviceAuth = () => {
-    stopDevicePoll();
-    setDeviceAuth(null);
   };
 
   const handleSaveConfig = async () => {
@@ -611,7 +554,7 @@ export default function TwitchPresetsPage() {
         <button
           type="button"
           disabled={connecting}
-          onClick={() => void handleConnect()}
+          onClick={() => void startDeviceAuth()}
           className={buttonClassName({
             variant: 'primary',
             size: 'sm',
@@ -699,7 +642,7 @@ export default function TwitchPresetsPage() {
                   <button
                     type="button"
                     disabled={connecting}
-                    onClick={() => void handleConnect()}
+                    onClick={() => void startDeviceAuth()}
                     className={buttonClassName({ variant: 'secondary' })}
                   >
                     {connecting ? t('connection.connecting') : t('connection.connect')}
@@ -710,49 +653,17 @@ export default function TwitchPresetsPage() {
           ) : null}
 
           {deviceAuth ? (
-            <section className="rounded-xl border border-accent/40 bg-accent/[0.08] p-4 sm:p-5">
-              <h2 className="text-base font-semibold tracking-tight text-text">
-                {t('connection.deviceTitle')}
-              </h2>
-              <ol className="mt-3 list-decimal space-y-2 pl-5 text-sm text-text-muted">
-                <li>
-                  {t('connection.deviceOpen')}{' '}
-                  <a
-                    href={deviceAuth.verification_uri}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="text-accent-highlight underline underline-offset-2"
-                  >
-                    twitch.tv/activate
-                  </a>
-                </li>
-                <li>
-                  {t('connection.deviceCode')}{' '}
-                  <span className="font-mono text-lg font-bold tracking-widest text-text">
-                    {deviceAuth.user_code}
-                  </span>
-                </li>
-                <li>{t('connection.deviceAuthorize')}</li>
-              </ol>
-              <div className="mt-4 flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  onClick={() =>
-                    window.open(deviceAuth.verification_uri, '_blank', 'noopener,noreferrer')
-                  }
-                  className={buttonClassName({ variant: 'primary' })}
-                >
-                  {t('connection.deviceOpenButton')}
-                </button>
-                <button
-                  type="button"
-                  onClick={cancelDeviceAuth}
-                  className={buttonClassName({ variant: 'secondary' })}
-                >
-                  {t('connection.deviceCancel')}
-                </button>
-              </div>
-            </section>
+            <TwitchDeviceAuthPanel
+              userCode={deviceAuth.user_code}
+              verificationUri={deviceAuth.verification_uri}
+              title={t('connection.deviceTitle')}
+              openLabel={t('connection.deviceOpen')}
+              codeLabel={t('connection.deviceCode')}
+              authorizeLabel={t('connection.deviceAuthorize')}
+              openButtonLabel={t('connection.deviceOpenButton')}
+              cancelLabel={t('connection.deviceCancel')}
+              onCancel={cancelDeviceAuth}
+            />
           ) : null}
 
           {loading ? (

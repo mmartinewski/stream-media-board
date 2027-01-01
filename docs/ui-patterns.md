@@ -210,6 +210,20 @@ Referência: editor de checklist.
 - Preview em destaque na área principal (esquerda/centro), sticky, com as configurações como inspector à direita (380px) em telas largas (`xl+`). Fica recolhido por padrão em Content e aberto em Appearance/Behavior; em Content ou em telas menores, o botão Preview abre o preview em modal amplo (16:9).
 - Trocar de aba volta a rolagem para o topo.
 
+## Chat commands em mídia
+
+Referência: `frontend/src/components/chatCommands/ChatCommandFields.tsx` e `frontend/src/pages/ChatCommandsPage.tsx`.
+
+- Cada clipe/GIF tem no máximo um comando. O editor compartilhado aparece nos formulários de clipe (criação/edição e modal de metadata) e de GIF (modal de metadata e novo GIF).
+- Sem comando existente, a opção **Create chat command** começa desmarcada. Ao marcar, o campo **Command** é preenchido com a sugestão enquanto a pessoa não editar manualmente o valor; alterar o título depois não renomeia um comando já existente.
+- A sugestão de clipe usa `!cl<id>`; na criação o ID ainda não existe, então o campo fica vazio com ajuda explícita e o backend gera o comando ao salvar.
+- Erros de validação/duplicidade aparecem inline no próprio bloco, com o formulário/modal aberto. O backend retorna códigos estáveis (`chat_command_conflict`, `invalid_chat_command` etc.).
+- **Remove command** dentro de formulários usa `ConfirmDialog` e fica pendente até **Save**, com aviso e **Undo**; cancelar o formulário não remove o comando. Na lista da tela **Chat commands**, a remoção é imediata após confirmação.
+- A tela **Chat commands** usa `PageHeader`, `SearchField`, `EmptyState`, `ConfirmDialog`, `ShortFormDialog`, `buttonClassName` e `useTopCenterToast`, com estados de carregando, vazio, sem resultados e erro. Toggle de enabled, edição e remoção só alteram a lista após a resposta do servidor.
+- O seletor de mídia para **New command** busca no servidor via `media-options`, reutilizando as consultas de clipes e GIFs, e mostra somente mídias sem comando.
+- **Copy Markdown** abre um `ShortFormDialog` com `textarea` editável e botão de copiar; o modal mantém foco preso, fecha com `Escape`/Cancelar e usa o helper de clipboard existente com toast de sucesso/erro.
+- O status do listener Twitch fica no topo da tela, com aviso de reconexão quando faltam escopos; o device auth é compartilhado com Twitch presets via `useTwitchDeviceAuth` e `TwitchDeviceAuthPanel`.
+
 ## Checklist overlay timers
 
 - `max_display_seconds` controls the checklist panel when shown manually or already visible; `0`/empty means it stays until manual Hide.

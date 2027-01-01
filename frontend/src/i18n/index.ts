@@ -11,6 +11,7 @@ import alerts from './locales/en/alerts';
 import auth from './locales/en/auth';
 import checklistEditor from './locales/en/checklistEditor';
 import checklists from './locales/en/checklists';
+import chatCommands from './locales/en/chatCommands';
 import common from './locales/en/common';
 import contentPanels from './locales/en/contentPanels';
 import cueSound from './locales/en/cueSound';
@@ -30,6 +31,7 @@ export const namespaces = [
   'shell',
   'panels',
   'checklists',
+  'chatCommands',
   'macros',
   'streamerbotEvents',
   'cueSound',
@@ -49,6 +51,7 @@ export const resources = {
     shell,
     panels,
     checklists,
+    chatCommands,
     macros,
     streamerbotEvents,
     cueSound,

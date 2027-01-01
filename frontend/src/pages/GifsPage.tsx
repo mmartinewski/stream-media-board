@@ -4,11 +4,21 @@ import NewGifModal from '../components/NewGifModal';
 import { useTopCenterToast } from '../components/TopCenterToast';
 import {
   api,
+  type ChatCommandDto,
+  type ChatCommandMutation,
   type GiphyContentRating,
   type GiphyIntegrationSettings,
   type MediaSearchResult,
 } from '../lib/api';
 import { preloadMediaSearchResult } from '../lib/mediaPreload';
+import ChatCommandFields from '../components/chatCommands/ChatCommandFields';
+import {
+  buildChatCommandMutation,
+  createChatCommandDraft,
+  createEmptyChatCommandDraft,
+  isChatCommandErrorMessage,
+  type ChatCommandDraft,
+} from '../lib/chatCommands';
 
 const SEARCH_DEBOUNCE_MS = 300;
 const PAGE_SIZE = 25;
@@ -49,9 +59,16 @@ export default function GifsPage() {
   const [metadataProviderTags, setMetadataProviderTags] = useState<string[]>([]);
   const [metadataLoading, setMetadataLoading] = useState(false);
   const [metadataSaving, setMetadataSaving] = useState(false);
+  const [metadataChatCommandExisting, setMetadataChatCommandExisting] =
+    useState<ChatCommandDto | null>(null);
+  const [metadataChatCommandDraft, setMetadataChatCommandDraft] = useState<ChatCommandDraft>(
+    createEmptyChatCommandDraft,
+  );
+  const [metadataChatCommandError, setMetadataChatCommandError] = useState<string | null>(null);
   const [deletingKey, setDeletingKey] = useState<string | null>(null);
   const [newGifOpen, setNewGifOpen] = useState(false);
   const [newGifSaving, setNewGifSaving] = useState(false);
+  const [newGifChatCommandError, setNewGifChatCommandError] = useState<string | null>(null);
 
   const playActionRef = useRef(false);
   const { showToast, toastPortal } = useTopCenterToast();
@@ -194,12 +211,17 @@ export default function GifsPage() {
     setMetadataUserTags([]);
     setMetadataTagInput('');
     setMetadataProviderTags([]);
+    setMetadataChatCommandExisting(null);
+    setMetadataChatCommandDraft(createEmptyChatCommandDraft());
+    setMetadataChatCommandError(null);
     setMetadataLoading(true);
     try {
       const metadata = await api.getMediaSearchCache(gif.provider, gif.externalId);
       setMetadataTitle(metadata.title ?? gif.title);
       setMetadataProviderTags(metadata.provider_tags);
       setMetadataUserTags(metadata.user_tags);
+      setMetadataChatCommandExisting(metadata.chat_command ?? null);
+      setMetadataChatCommandDraft(createChatCommandDraft(metadata.chat_command ?? null));
       if (metadata.cached) markGifSaved(gif);
     } catch (err: unknown) {
       showError(err);
@@ -217,21 +239,35 @@ export default function GifsPage() {
       return;
     }
     setMetadataSaving(true);
+    setMetadataChatCommandError(null);
     try {
-      await api.updateMediaSearchCacheMetadata(
+      const chatCommand = buildChatCommandMutation(
+        metadataChatCommandDraft,
+        metadataChatCommandExisting,
+      );
+      const saved = await api.updateMediaSearchCacheMetadata(
         metadataModalGif.provider,
         metadataModalGif.externalId,
-        { title, tags: metadataUserTags },
+        {
+          title,
+          tags: metadataUserTags,
+          ...(chatCommand ? { chat_command: chatCommand } : {}),
+        },
       );
       const key = gifKey(metadataModalGif);
       setResults((current) =>
-        current.map((gif) => (gifKey(gif) === key ? { ...gif, title } : gif)),
+        current.map((gif) => (gifKey(gif) === key ? { ...gif, title: saved.title } : gif)),
       );
       markGifSaved(metadataModalGif);
       showToast('Metadata saved.', 'success');
       setMetadataModalGif(null);
     } catch (err: unknown) {
-      showError(err);
+      const message = err instanceof Error ? err.message : String(err);
+      if (isChatCommandErrorMessage(err)) {
+        setMetadataChatCommandError(message);
+      } else {
+        showError(err);
+      }
     } finally {
       setMetadataSaving(false);
     }
@@ -269,12 +305,17 @@ export default function GifsPage() {
     tags: string[];
     file?: File;
     sourceUrl?: string;
+    chatCommand?: ChatCommandMutation;
   }) => {
     setNewGifSaving(true);
+    setNewGifChatCommandError(null);
     try {
       const form = new FormData();
       form.append('title', payload.title);
       form.append('tags', JSON.stringify(payload.tags));
+      if (payload.chatCommand) {
+        form.append('chat_command', JSON.stringify(payload.chatCommand));
+      }
       if (payload.file) {
         form.append('file', payload.file);
       } else if (payload.sourceUrl) {
@@ -290,6 +331,10 @@ export default function GifsPage() {
       setSearch(saved.result.title);
       showToast('GIF saved.', 'success');
     } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : String(err);
+      if (isChatCommandErrorMessage(err)) {
+        setNewGifChatCommandError(message);
+      }
       showError(err);
     } finally {
       setNewGifSaving(false);
@@ -427,7 +472,10 @@ export default function GifsPage() {
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={() => setNewGifOpen(true)}
+              onClick={() => {
+                setNewGifChatCommandError(null);
+                setNewGifOpen(true);
+              }}
               className="rounded-md bg-accent px-3 py-1.5 text-sm font-medium text-bg"
             >
               New GIF
@@ -562,6 +610,10 @@ export default function GifsPage() {
       {newGifOpen ? (
         <NewGifModal
           saving={newGifSaving}
+          chatCommandError={newGifChatCommandError}
+          onChatCommandChange={() => {
+            if (newGifChatCommandError) setNewGifChatCommandError(null);
+          }}
           onClose={() => {
             if (!newGifSaving) setNewGifOpen(false);
           }}
@@ -578,6 +630,13 @@ export default function GifsPage() {
           providerTags={metadataProviderTags}
           loading={metadataLoading}
           saving={metadataSaving}
+          chatCommandExisting={metadataChatCommandExisting}
+          chatCommandDraft={metadataChatCommandDraft}
+          chatCommandError={metadataChatCommandError}
+          onChatCommandChange={(draft) => {
+            setMetadataChatCommandDraft(draft);
+            if (metadataChatCommandError) setMetadataChatCommandError(null);
+          }}
           onTitleChange={setMetadataTitle}
           onTagInputChange={setMetadataTagInput}
           onAddTag={addGifTag}
@@ -1054,6 +1113,10 @@ function GifMetadataModal({
   providerTags,
   loading,
   saving,
+  chatCommandExisting,
+  chatCommandDraft,
+  chatCommandError,
+  onChatCommandChange,
   onTitleChange,
   onTagInputChange,
   onAddTag,
@@ -1068,6 +1131,10 @@ function GifMetadataModal({
   providerTags: string[];
   loading: boolean;
   saving: boolean;
+  chatCommandExisting: ChatCommandDto | null;
+  chatCommandDraft: ChatCommandDraft;
+  chatCommandError: string | null;
+  onChatCommandChange: (draft: ChatCommandDraft) => void;
   onTitleChange: (value: string) => void;
   onTagInputChange: (value: string) => void;
   onAddTag: (raw: string) => void;
@@ -1122,6 +1189,18 @@ function GifMetadataModal({
             className="w-full rounded-md border border-surface bg-bg-soft px-3 py-2 text-sm outline-none focus:border-accent disabled:opacity-50"
           />
         </label>
+        <div className="mt-4">
+          <ChatCommandFields
+            mediaType="gif"
+            gifExternalId={gif.externalId}
+            title={title}
+            existing={chatCommandExisting}
+            draft={chatCommandDraft}
+            onChange={onChatCommandChange}
+            disabled={disabled}
+            error={chatCommandError}
+          />
+        </div>
         <div className="mt-4">
           <label htmlFor="gif-metadata-tags-input" className="block text-sm font-medium">
             Your tags

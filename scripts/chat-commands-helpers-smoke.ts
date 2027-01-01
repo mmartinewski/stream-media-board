@@ -1,0 +1,93 @@
+import {
+  buildChatCommandMutation,
+  buildChatCommandsMarkdown,
+  createEmptyChatCommandDraft,
+  suggestCommandForMedia,
+  suggestGifCommand,
+} from '../frontend/src/lib/chatCommands';
+import type { ChatCommandDto } from '../frontend/src/lib/api';
+
+let failures = 0;
+function assert(condition: unknown, label: string, detail = '') {
+  if (condition) {
+    console.log(`PASS ${label}`);
+  } else {
+    failures += 1;
+    console.error(`FAIL ${label}${detail ? `: ${detail}` : ''}`);
+  }
+}
+
+function dto(partial: Partial<ChatCommandDto>): ChatCommandDto {
+  return {
+    id: 1,
+    command: '!a',
+    enabled: true,
+    media_type: 'clip',
+    clip_id: 1,
+    gif_provider: null,
+    gif_external_id: null,
+    media_title: 'Title',
+    clip_type: 'audio',
+    created_at: '',
+    updated_at: '',
+    ...partial,
+  };
+}
+
+const markdown = buildChatCommandsMarkdown(
+  [
+    dto({ id: 1, command: '!zeta', media_title: 'Zeta' }),
+    dto({ id: 2, command: '!alpha', media_title: 'Risada\n do Chaves' }),
+    dto({ id: 3, command: '!beta', enabled: false, media_title: 'Off' }),
+    dto({ id: 4, command: '!gif_risada', media_title: 'Risada' }),
+  ],
+  'Chat commands',
+  'en',
+);
+assert(
+  markdown ===
+    '## Chat commands\n\n- !alpha - Risada do Chaves\n- !gif_risada - Risada\n- !zeta - Zeta',
+  'markdown includes only enabled commands, sorted, with sanitized titles',
+  markdown,
+);
+assert(!markdown.includes('`'), 'markdown contains no backticks');
+assert(markdown.includes('\n- !alpha - '), 'markdown uses list format with hyphen separators');
+
+assert(suggestCommandForMedia({ mediaType: 'clip', clipId: 7 }) === '!cl7', 'clip suggestion');
+assert(
+  suggestGifCommand('Risada é Boa!') === '!gif_risada_e_boa',
+  'gif suggestion removes accents and punctuation',
+);
+assert(suggestGifCommand('x'.repeat(100)).length === 41, 'gif suggestion truncates after !');
+
+const autoDraft = { ...createEmptyChatCommandDraft(), create: true };
+const autoMutation = buildChatCommandMutation(autoDraft, null);
+assert(
+  autoMutation?.action === 'save' && autoMutation.auto_generate === true && autoMutation.command === undefined,
+  'new untouched clip command requests server auto-generation',
+  JSON.stringify(autoMutation),
+);
+assert(
+  buildChatCommandMutation({ ...autoDraft, remove: true }, dto({}))?.action === 'remove',
+  'remove action is serialized',
+);
+const customMutation = buildChatCommandMutation(
+  { ...autoDraft, command: '!custom', enabled: false, commandTouched: true },
+  null,
+);
+assert(
+  customMutation?.action === 'save' &&
+    customMutation.command === '!custom' &&
+    customMutation.enabled === false,
+  'custom command and enabled flag are serialized',
+);
+assert(
+  buildChatCommandMutation(createEmptyChatCommandDraft(), null) === undefined,
+  'no command draft produces no mutation',
+);
+
+if (failures > 0) {
+  console.error(`${failures} failure(s)`);
+  process.exit(1);
+}
+console.log('All frontend chat-command helper checks passed.');

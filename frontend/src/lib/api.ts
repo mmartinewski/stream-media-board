@@ -78,6 +78,43 @@ export interface MediaSearchPlayResponse {
   cached?: boolean;
 }
 
+export interface ChatCommandDto {
+  id: number;
+  command: string;
+  enabled: boolean;
+  media_type: 'clip' | 'gif';
+  clip_id: number | null;
+  gif_provider: MediaSearchProvider | null;
+  gif_external_id: string | null;
+  media_title: string;
+  clip_type: ClipType | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ChatCommandMutation {
+  action: 'save' | 'remove';
+  command?: string;
+  enabled?: boolean;
+  auto_generate?: boolean;
+}
+
+export interface ChatCommandMediaOption {
+  media_type: 'clip' | 'gif';
+  clip_id: number | null;
+  gif_provider: MediaSearchProvider | null;
+  gif_external_id: string | null;
+  title: string;
+  clip_type: ClipType | null;
+  media_kind: 'video' | 'image' | null;
+}
+
+export interface ChatCommandListenerStatus {
+  state: 'disconnected' | 'connecting' | 'listening' | 'missing_scopes' | 'error';
+  last_error: string | null;
+  connected_at: string | null;
+}
+
 export interface MediaSearchCacheMetadata {
   provider: MediaSearchProvider;
   external_id: string;
@@ -85,6 +122,7 @@ export interface MediaSearchCacheMetadata {
   provider_tags: string[];
   user_tags: string[];
   cached: boolean;
+  chat_command?: ChatCommandDto | null;
 }
 
 export type ClipType = 'audio' | 'video';
@@ -112,6 +150,7 @@ export interface ClipDto {
   mirror?: number;
   loop?: number;
   video_crop?: VideoCropRect | null;
+  chat_command?: ChatCommandDto | null;
 }
 
 export type ClipsSection =
@@ -430,6 +469,7 @@ export interface ClipDetail {
   mirror?: number;
   loop?: number;
   video_crop?: VideoCropRect | null;
+  chat_command?: ChatCommandDto | null;
 }
 
 export interface CategorySuggestion {
@@ -474,6 +514,9 @@ export interface TwitchIntegrationStatus {
   connected: boolean;
   broadcaster_login: string | null;
   broadcaster_display_name: string | null;
+  granted_scopes?: string[];
+  required_scopes?: string[];
+  missing_required_scopes?: string[];
 }
 
 export interface TwitchCategoryResult {
@@ -574,19 +617,39 @@ async function apiFetch(input: RequestInfo, init?: RequestInit): Promise<Respons
   return res;
 }
 
+export class ApiError extends Error {
+  status: number;
+  code: string | null;
+
+  constructor(message: string, status: number, code: string | null) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+    this.code = code;
+  }
+}
+
+async function readError(res: Response): Promise<ApiError> {
+  let detail = '';
+  let code: string | null = null;
+  try {
+    const body = (await res.json()) as { message?: string; error?: string };
+    detail = body.message ?? '';
+    code = body.error ?? null;
+  } catch {
+    /* noop */
+  }
+  return new ApiError(
+    detail || `Request failed (${res.status} ${res.statusText})`,
+    res.status,
+    code,
+  );
+}
+
 async function request<T>(input: RequestInfo, init?: RequestInit): Promise<T> {
   const res = await apiFetch(input, init);
   if (!res.ok) {
-    let detail = '';
-    try {
-      const body = (await res.json()) as { message?: string };
-      detail = body.message ?? '';
-    } catch {
-      /* noop */
-    }
-    throw new Error(
-      detail || `Request failed (${res.status} ${res.statusText})`,
-    );
+    throw await readError(res);
   }
   return (await res.json()) as T;
 }
@@ -594,16 +657,7 @@ async function request<T>(input: RequestInfo, init?: RequestInit): Promise<T> {
 async function requestBlob(input: RequestInfo, init?: RequestInit): Promise<Blob> {
   const res = await apiFetch(input, init);
   if (!res.ok) {
-    let detail = '';
-    try {
-      const body = (await res.json()) as { message?: string };
-      detail = body.message ?? '';
-    } catch {
-      /* noop */
-    }
-    throw new Error(
-      detail || `Request failed (${res.status} ${res.statusText})`,
-    );
+    throw await readError(res);
   }
   return await res.blob();
 }
@@ -695,7 +749,12 @@ export const api = {
       body: JSON.stringify(body),
     }),
   importMediaGif: (form: FormData) =>
-    request<{ ok: true; cached: boolean; result: MediaSearchResult }>('/api/media-search/import', {
+    request<{
+      ok: true;
+      cached: boolean;
+      result: MediaSearchResult;
+      chat_command?: ChatCommandDto | null;
+    }>('/api/media-search/import', {
       method: 'POST',
       body: form,
     }),
@@ -718,7 +777,11 @@ export const api = {
   updateMediaSearchCacheMetadata: (
     provider: MediaSearchProvider,
     externalId: string,
-    body: { title: string; tags: string[] },
+    body: {
+      title: string;
+      tags: string[];
+      chat_command?: ChatCommandMutation;
+    },
   ) =>
     request<{
       ok: true;
@@ -727,6 +790,7 @@ export const api = {
       title: string;
       provider_tags: string[];
       user_tags: string[];
+      chat_command?: ChatCommandDto | null;
     }>(`/api/media-search/cache/${encodeURIComponent(provider)}/${encodeURIComponent(externalId)}/metadata`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
@@ -804,15 +868,21 @@ export const api = {
   },
   getClip: (id: number) => request<ClipDetail>(`/api/clips/${id}`),
   createClip: (form: FormData) =>
-    request<{ id: number; message: string }>('/api/clips', {
-      method: 'POST',
-      body: form,
-    }),
+    request<{ id: number; message: string; chat_command?: ChatCommandDto | null }>(
+      '/api/clips',
+      {
+        method: 'POST',
+        body: form,
+      },
+    ),
   updateClip: (id: number, form: FormData) =>
-    request<{ id: number; message: string }>(`/api/clips/${id}`, {
-      method: 'PUT',
-      body: form,
-    }),
+    request<{ id: number; message: string; chat_command?: ChatCommandDto | null }>(
+      `/api/clips/${id}`,
+      {
+        method: 'PUT',
+        body: form,
+      },
+    ),
   playClip: (id: number, body?: { layout_area_id?: number }) =>
     request<PlayClipResponse>(`/api/clips/${id}/play`, {
       method: 'POST',
@@ -931,13 +1001,17 @@ export const api = {
       default_layout_area_id?: number | null;
       stage_category_id?: number;
       loop?: boolean;
+      chat_command?: ChatCommandMutation;
     },
   ) =>
-    request<{ id: number; message: string }>(`/api/clips/${id}/metadata`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-    }),
+    request<{ id: number; message: string; chat_command?: ChatCommandDto | null }>(
+      `/api/clips/${id}/metadata`,
+      {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      },
+    ),
   setFavorite: (id: number, is_favorite: boolean) =>
     request<{ id: number; is_favorite: number }>(`/api/clips/${id}/favorite`, {
       method: 'PATCH',
@@ -1103,6 +1177,49 @@ export const api = {
     request<import('./todoOverlay').TodoItemDto>(
       `/api/todo-lists/${listId}/items/${itemId}/thumbnail`,
       { method: 'DELETE' },
+    ),
+  getChatCommands: (search?: string) =>
+    request<{ commands: ChatCommandDto[] }>(
+      '/api/chat-commands' + (search ? `?search=${encodeURIComponent(search)}` : ''),
+    ),
+  createChatCommand: (body: {
+    media: {
+      type: 'clip';
+      clip_id: number;
+    } | {
+      type: 'gif';
+      gif_provider: MediaSearchProvider;
+      gif_external_id: string;
+    };
+    command?: string;
+    enabled?: boolean;
+    auto_generate?: boolean;
+  }) =>
+    request<{ command: ChatCommandDto }>('/api/chat-commands', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    }),
+  updateChatCommand: (id: number, body: { command?: string; enabled?: boolean }) =>
+    request<{ command: ChatCommandDto }>(`/api/chat-commands/${id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    }),
+  deleteChatCommand: (id: number) =>
+    request<{ status: 'deleted'; id: number }>(`/api/chat-commands/${id}`, {
+      method: 'DELETE',
+    }),
+  getChatCommandMediaOptions: (kind: 'clip' | 'gif', search?: string) => {
+    const params = new URLSearchParams({ kind });
+    if (search?.trim()) params.set('q', search.trim());
+    return request<{ options: ChatCommandMediaOption[] }>(
+      `/api/chat-commands/media-options?${params.toString()}`,
+    );
+  },
+  getChatCommandsStatus: () =>
+    request<{ twitch: TwitchIntegrationStatus; listener: ChatCommandListenerStatus }>(
+      '/api/chat-commands/status',
     ),
   getTwitchStatus: () =>
     request<TwitchIntegrationStatus>('/api/integrations/twitch/status'),

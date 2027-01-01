@@ -3,6 +3,7 @@ import { GridViewIcon } from '../../contexts/DashboardViewContext';
 import type nav from '../../i18n/locales/en/nav';
 import {
   AlertsIcon,
+  ChatCommandsIcon,
   ChecklistsIcon,
   ContentPanelsIcon,
   CueSoundIcon,
@@ -73,6 +74,13 @@ export const NAV_GROUPS: readonly NavGroupDefinition[] = [
         labelKey: 'items.panels',
         icon: PanelIcon,
         activeFor: ['/panel'],
+      },
+      {
+        id: 'chatCommands',
+        to: '/chat-commands',
+        labelKey: 'items.chatCommands',
+        icon: ChatCommandsIcon,
+        activeFor: ['/chat-commands'],
       },
       {
         id: 'obsMacros',

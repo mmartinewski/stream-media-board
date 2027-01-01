@@ -1,5 +1,6 @@
 import type { LayoutAreaDto } from '../../lib/api';
 import type { useClipCards } from '../../hooks/useClipCards';
+import ChatCommandFields from '../chatCommands/ChatCommandFields';
 
 type ClipCardsApi = ReturnType<typeof useClipCards>;
 
@@ -41,6 +42,11 @@ export default function ClipCardsModals({
     stageCategories,
     metadataSaving,
     metadataError,
+    metadataChatCommandExisting,
+    metadataChatCommandDraft,
+    setMetadataChatCommandDraft,
+    metadataChatCommandError,
+    setMetadataChatCommandError,
     metadataTitleRef,
     addMetadataCategory,
     removeMetadataCategory,
@@ -98,6 +104,19 @@ export default function ClipCardsModals({
                   className="mt-1 w-full rounded-md border border-surface bg-bg-soft px-3 py-2 text-sm outline-none focus:border-accent disabled:opacity-50"
                 />
               </div>
+              <ChatCommandFields
+                mediaType="clip"
+                clipId={clipToEditMetadata.id}
+                title={metadataTitle}
+                existing={metadataChatCommandExisting}
+                draft={metadataChatCommandDraft}
+                onChange={(next) => {
+                  setMetadataChatCommandDraft(next);
+                  if (metadataChatCommandError) setMetadataChatCommandError(null);
+                }}
+                disabled={metadataSaving}
+                error={metadataChatCommandError}
+              />
               <div>
                 <label htmlFor="metadata-categories" className="block text-sm font-medium">
                   Categories

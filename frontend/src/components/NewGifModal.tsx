@@ -1,5 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import ChatCommandFields from './chatCommands/ChatCommandFields';
+import {
+  buildChatCommandMutation,
+  createEmptyChatCommandDraft,
+  type ChatCommandDraft,
+} from '../lib/chatCommands';
+import type { ChatCommandMutation } from '../lib/api';
 
 const MAX_IMPORT_BYTES = 50 * 1024 * 1024;
 const ACCEPT = 'image/gif,image/jpeg,image/png,image/webp,video/mp4,.gif,.jpg,.jpeg,.png,.webp,.mp4';
@@ -17,16 +24,25 @@ function revokePreviewUrl(url: string | null) {
 
 interface NewGifModalProps {
   saving: boolean;
+  chatCommandError?: string | null;
+  onChatCommandChange?: () => void;
   onClose: () => void;
   onSave: (payload: {
     title: string;
     tags: string[];
     file?: File;
     sourceUrl?: string;
+    chatCommand?: ChatCommandMutation;
   }) => void;
 }
 
-export default function NewGifModal({ saving, onClose, onSave }: NewGifModalProps) {
+export default function NewGifModal({
+  saving,
+  chatCommandError,
+  onChatCommandChange,
+  onClose,
+  onSave,
+}: NewGifModalProps) {
   const captureRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [title, setTitle] = useState('');
@@ -36,6 +52,9 @@ export default function NewGifModal({ saving, onClose, onSave }: NewGifModalProp
   const [importSourceUrl, setImportSourceUrl] = useState<string | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [captureHint, setCaptureHint] = useState<string | null>(null);
+  const [chatCommandDraft, setChatCommandDraft] = useState<ChatCommandDraft>(
+    createEmptyChatCommandDraft,
+  );
 
   const clearImport = useCallback(() => {
     setImportFile(null);
@@ -277,6 +296,21 @@ export default function NewGifModal({ saving, onClose, onSave }: NewGifModalProp
         </label>
 
         <div className="mt-4">
+          <ChatCommandFields
+            mediaType="gif"
+            title={title}
+            existing={null}
+            draft={chatCommandDraft}
+            onChange={(next) => {
+              setChatCommandDraft(next);
+              onChatCommandChange?.();
+            }}
+            disabled={saving}
+            error={chatCommandError}
+          />
+        </div>
+
+        <div className="mt-4">
           <label htmlFor="new-gif-tags-input" className="block text-sm font-medium">
             Tags
           </label>
@@ -348,6 +382,7 @@ export default function NewGifModal({ saving, onClose, onSave }: NewGifModalProp
                 tags: userTags,
                 file: importFile ?? undefined,
                 sourceUrl: importSourceUrl ?? undefined,
+                chatCommand: buildChatCommandMutation(chatCommandDraft, null),
               })
             }
             className="rounded-md bg-accent px-3 py-1.5 text-sm font-medium text-bg disabled:opacity-50"

@@ -25,6 +25,7 @@ import ControlPanelPage from './pages/ControlPanelPage';
 import ContentPanelsPage from './pages/ContentPanelsPage';
 import ContentEditorPage from './pages/ContentEditorPage';
 import ContentPanelOverlayPage from './pages/ContentPanelOverlayPage';
+import ChatCommandsPage from './pages/ChatCommandsPage';
 
 export default function App() {
   return (
@@ -52,6 +53,7 @@ export default function App() {
           <Route path="/checklists" element={<ChecklistsListPage />} />
           <Route path="/gifs" element={<GifsPage />} />
           <Route path="/macros" element={<MacrosPage />} />
+          <Route path="/chat-commands" element={<ChatCommandsPage />} />
           <Route path="/panel" element={<ControlDashboardsListPage />} />
           <Route path="/panel/:id" element={<ControlPanelPage />} />
           <Route path="/checklists/:id" element={<ChecklistEditorPage mode="edit" />} />
