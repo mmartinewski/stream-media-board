@@ -14,6 +14,7 @@ import ShortFormDialog from '../components/ui/ShortFormDialog';
 import { PlusIcon } from '../components/ui/icons';
 import { buttonClassName } from '../components/ui/buttonStyles';
 import { PAGE_CONTENT_CLASS } from '../components/ui/pageLayout';
+import Tabs from '../components/ui/Tabs';
 import ContentStage from '../components/ContentRenderer';
 import { api } from '../lib/api';
 import { copyTextToClipboard } from '../lib/clipboard';
@@ -284,40 +285,16 @@ export default function ContentPanelsPage() {
         />
 
         <div className={PAGE_CONTENT_CLASS}>
-          <div
-            role="tablist"
-            aria-label={t('tabs.label')}
-            className="mb-5 inline-flex rounded-lg border border-surface/60 bg-bg-soft p-1"
-          >
-            <button
-              type="button"
-              role="tab"
-              aria-selected={tab === 'panels'}
-              onClick={() => setTab('panels')}
-              className={
-                'rounded-md px-3 py-1.5 text-sm font-medium transition-colors ' +
-                (tab === 'panels'
-                  ? 'bg-accent-strong text-white'
-                  : 'text-text-muted hover:text-text')
-              }
-            >
-              {t('tabs.panels')}
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={tab === 'library'}
-              onClick={() => setTab('library')}
-              className={
-                'rounded-md px-3 py-1.5 text-sm font-medium transition-colors ' +
-                (tab === 'library'
-                  ? 'bg-accent-strong text-white'
-                  : 'text-text-muted hover:text-text')
-              }
-            >
-              {t('tabs.library')}
-            </button>
-          </div>
+          <Tabs
+            ariaLabel={t('tabs.label')}
+            value={tab}
+            onChange={setTab}
+            className="mb-5"
+            tabs={[
+              { id: 'panels', label: t('tabs.panels') },
+              { id: 'library', label: t('tabs.library') },
+            ]}
+          />
 
           {loading ? (
             <div role="status" aria-live="polite" className="space-y-3">

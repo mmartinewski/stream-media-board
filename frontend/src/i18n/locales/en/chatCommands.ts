@@ -1,4 +1,11 @@
 const chatCommands = {
+  tabs: {
+    label: 'Chat command sections',
+    commands: 'Commands',
+    settings: 'Settings',
+    pending: 'Pending redemptions',
+    activity: 'Recent activity',
+  },
   page: {
     title: 'Chat commands',
     description: 'Link clips and GIFs to commands for Channel Points rewards and Bits Power-ups. Typing a command in chat does not play media.',

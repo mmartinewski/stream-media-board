@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import type {
@@ -35,6 +35,7 @@ import EmptyState from '../components/ui/EmptyState';
 import ConfirmDialog from '../components/ui/ConfirmDialog';
 import ShortFormDialog from '../components/ui/ShortFormDialog';
 import { buttonClassName } from '../components/ui/buttonStyles';
+import Tabs from '../components/ui/Tabs';
 import { useTopCenterToast } from '../components/TopCenterToast';
 import ChatCommandFields from '../components/chatCommands/ChatCommandFields';
 import ChannelPointsRewardFields from '../components/chatCommands/ChannelPointsRewardFields';
@@ -43,6 +44,8 @@ import RewardIconGenerator from '../components/chatCommands/RewardIconGenerator'
 import TwitchDeviceAuthPanel from '../components/twitch/TwitchDeviceAuthPanel';
 import { useTwitchDeviceAuth } from '../hooks/useTwitchDeviceAuth';
 import { ChatCommandsIcon } from '../components/navigation/navIcons';
+
+type ChatCommandTab = 'commands' | 'settings' | 'pending' | 'activity';
 
 function commandMediaSubtitle(
   command: ChatCommandDto,
@@ -122,6 +125,21 @@ function pendingStatusLabel(
 export default function ChatCommandsPage() {
   const { t, i18n } = useTranslation('chatCommands');
   const { showToast, toastPortal } = useTopCenterToast();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const tabParam = searchParams.get('tab');
+  const activeTab: ChatCommandTab =
+    tabParam === 'settings' || tabParam === 'pending' || tabParam === 'activity'
+      ? tabParam
+      : 'commands';
+  const setActiveTab = (next: ChatCommandTab) => {
+    setSearchParams(next === 'commands' ? {} : { tab: next });
+  };
+  const tabItems: Array<{ id: ChatCommandTab; label: string }> = [
+    { id: 'commands', label: t('tabs.commands') },
+    { id: 'settings', label: t('tabs.settings') },
+    { id: 'pending', label: t('tabs.pending') },
+    { id: 'activity', label: t('tabs.activity') },
+  ];
   const [commands, setCommands] = useState<ChatCommandDto[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -704,17 +722,28 @@ export default function ChatCommandsPage() {
           title={t('page.title')}
           description={t('page.description')}
           actions={
-            <button
-              type="button"
-              onClick={openNewDialog}
-              className={buttonClassName({ variant: 'primary', size: 'sm' })}
-            >
-              {t('page.newCommand')}
-            </button>
+            activeTab === 'commands' ? (
+              <button
+                type="button"
+                onClick={openNewDialog}
+                className={buttonClassName({ variant: 'primary', size: 'sm' })}
+              >
+                {t('page.newCommand')}
+              </button>
+            ) : undefined
           }
         />
 
         <div className={PAGE_CONTENT_CLASS}>
+          <Tabs
+            ariaLabel={t('tabs.label')}
+            value={activeTab}
+            onChange={setActiveTab}
+            tabs={tabItems}
+            className="mb-5"
+          />
+          {activeTab === 'settings' ? (
+            <div role="tabpanel" aria-label={t('tabs.settings')}>
           <section className="mb-5 rounded-xl border border-surface/60 bg-bg-soft/60 p-4">
             <h2 className="text-sm font-semibold text-text">{t('status.title')}</h2>
             {statusLoading ? (
@@ -1029,8 +1058,15 @@ export default function ChatCommandsPage() {
               </div>
             ) : null}
           </section>
+            </div>
+          ) : null}
 
-          <section className="mb-5 rounded-xl border border-surface/60 bg-bg-soft/60 p-4">
+          {activeTab === 'pending' ? (
+          <section
+            role="tabpanel"
+            aria-label={t('tabs.pending')}
+            className="mb-5 rounded-xl border border-surface/60 bg-bg-soft/60 p-4"
+          >
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
                 <h2 className="text-sm font-semibold text-text">{t('pending.title')}</h2>
@@ -1143,8 +1179,14 @@ export default function ChatCommandsPage() {
               </ul>
             )}
           </section>
+          ) : null}
 
-          <section className="mb-5 rounded-xl border border-surface/60 bg-bg-soft/60 p-4">
+          {activeTab === 'activity' ? (
+          <section
+            role="tabpanel"
+            aria-label={t('tabs.activity')}
+            className="mb-5 rounded-xl border border-surface/60 bg-bg-soft/60 p-4"
+          >
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
                 <h2 className="text-sm font-semibold text-text">{t('activity.title')}</h2>
@@ -1214,7 +1256,10 @@ export default function ChatCommandsPage() {
               </ul>
             )}
           </section>
+          ) : null}
 
+          {activeTab === 'commands' ? (
+            <div role="tabpanel" aria-label={t('tabs.commands')}>
           <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <SearchField
               value={search}
@@ -1350,6 +1395,8 @@ export default function ChatCommandsPage() {
               ))}
             </ul>
           )}
+            </div>
+          ) : null}
         </div>
       </div>
 

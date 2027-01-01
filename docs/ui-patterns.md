@@ -29,6 +29,7 @@ Componentes e utilitários compartilhados em `frontend/src/components/ui/`:
 | `ConfirmDialog` | Modal de confirmação destrutiva reutilizável (foco em Cancel, `alertdialog`, `dangerSolid`, estado ocupado). |
 | `ShortFormDialog` | Modal de formulário curto reutilizável (foco no primeiro campo, `Enter` envia, estado ocupado, ações Cancel/Save). |
 | `SearchableSelect` | Seletor único com busca local por rótulo (ignora acentos), menu em portal, teclado e estado sem resultados. |
+| `Tabs` | Abas de seção em pill (`role="tablist"`/`tab`, `aria-selected`, setas/Home/End com roving tabindex), usadas em **Content panels** e **Chat commands** com estado persistido em `?tab=`. |
 | `CardActionMenu` | Menu **⋯** de ações de cartão com links, botões, separador, item perigoso, teclado e foco. |
 | `icons.tsx` | Ícones de UI compartilhados (ex.: `PlusIcon`). |
 | `buttonClassName` (`buttonStyles.ts`) | Classes de botão por variante e tamanho. |
@@ -222,6 +223,7 @@ Referência: `frontend/src/components/chatCommands/ChatCommandFields.tsx` e `fro
 - **Remove command** dentro de formulários usa `ConfirmDialog` e fica pendente até **Save**, com aviso e **Undo**; cancelar o formulário não remove o comando. Na lista da tela **Chat commands**, a remoção é imediata após confirmação.
 - A tela **Chat commands** usa `PageHeader`, `SearchField`, `EmptyState`, `ConfirmDialog`, `ShortFormDialog`, `buttonClassName` e `useTopCenterToast`, com estados de carregando, vazio, sem resultados e erro. Toggle de enabled, edição e remoção só alteram a lista após a resposta do servidor.
 - O seletor de mídia para **New command** busca no servidor via `media-options`, reutilizando as consultas de clipes e GIFs, e mostra somente mídias sem comando.
+- A tela **Chat commands** é dividida nas abas **Commands** (busca, contagem e lista), **Settings** (status do listener Twitch, Channel Points rewards, Bits Power-ups e Paid loop clip duration), **Pending redemptions** e **Recent activity**; a aba ativa fica em `?tab=` e ações primárias de comando (New command) aparecem somente na aba Commands.
 - **Copy Markdown** está oculto enquanto comandos livres no chat estão desativados.
 - O status do listener de eventos Twitch fica no topo da tela, com aviso de reconexão quando faltam escopos; o device auth é compartilhado com Twitch presets via `useTwitchDeviceAuth` e `TwitchDeviceAuthPanel`.
 
