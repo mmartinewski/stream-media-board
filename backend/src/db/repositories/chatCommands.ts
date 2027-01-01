@@ -5,6 +5,10 @@ import {
   getChannelPointsRewardDtoForCommand,
   type TwitchRewardConfigDto,
 } from './twitchRewards.js';
+import {
+  getChatCommandIconsDto,
+  type ChatCommandIconsDto,
+} from './chatCommandIcons.js';
 
 export interface ChatCommandRow {
   id: number;
@@ -38,6 +42,7 @@ export interface ChatCommandDto {
   clip_type: 'audio' | 'video' | null;
   channel_points_reward: TwitchRewardConfigDto | null;
   bits_power_up: TwitchRewardConfigDto | null;
+  icons: ChatCommandIconsDto | null;
   created_at: string;
   updated_at: string;
 }
@@ -95,6 +100,7 @@ function rowToDto(row: ChatCommandListRow): ChatCommandDto {
       row.clip_type === 'video' ? 'video' : row.clip_type === 'audio' ? 'audio' : null,
     channel_points_reward: null,
     bits_power_up: null,
+    icons: null,
     created_at: row.created_at,
     updated_at: row.updated_at,
   };
@@ -105,6 +111,7 @@ function withReward(db: BetterDatabase, dto: ChatCommandDto): ChatCommandDto {
     ...dto,
     channel_points_reward: getChannelPointsRewardDtoForCommand(db, dto.id),
     bits_power_up: getBitsPowerUpDtoForCommand(db, dto.id),
+    icons: getChatCommandIconsDto(db, dto.id),
   };
 }
 

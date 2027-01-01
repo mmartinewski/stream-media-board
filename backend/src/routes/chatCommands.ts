@@ -48,6 +48,14 @@ import {
   savePowerUpForCommand,
   syncAllPowerUpsWithTwitch,
 } from '../services/twitchPowerUpService.js';
+import { commandIconsMultipart } from '../middleware/multipart.js';
+import {
+  getCommandIconPath,
+  getIconsForCommand,
+  parseCommandIconSize,
+  removeCommandIcons,
+  saveCommandIcons,
+} from '../services/chatCommandIconService.js';
 import {
   cancelPaidQueueItem,
   enqueuePendingSpecificRedemptions,
@@ -238,6 +246,7 @@ export function chatCommandsRouter(): Router {
           throw new HttpError(404, 'Chat command not found.', 'chat_command_not_found');
         }
         await removeRewardConfigsRemoteForCommand(db, id);
+        removeCommandIcons(paths, db, id);
         db.transaction(() => deleteChatCommandById(db, id))();
         res.json({ status: 'deleted', id });
       } catch (err) {
@@ -361,6 +370,70 @@ export function chatCommandsRouter(): Router {
       next(err);
     }
   });
+
+  router.get('/:id/icons', (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const id = parseCommandId(req.params.id);
+      const db = getDb(paths.databaseFile);
+      if (!getChatCommandDtoById(db, id)) {
+        throw new HttpError(404, 'Chat command not found.', 'chat_command_not_found');
+      }
+      res.json({ icons: getIconsForCommand(db, id) });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.put(
+    '/:id/icons',
+    commandIconsMultipart.fields([
+      { name: 'icon_28', maxCount: 1 },
+      { name: 'icon_56', maxCount: 1 },
+      { name: 'icon_112', maxCount: 1 },
+    ]),
+    (req: Request, res: Response, next: NextFunction) => {
+      void (async () => {
+        try {
+          const id = parseCommandId(req.params.id);
+          const db = getDb(paths.databaseFile);
+          const files = req.files as
+            | Record<string, Express.Multer.File[]>
+            | undefined;
+          const buffer28 = files?.icon_28?.[0]?.buffer;
+          const buffer56 = files?.icon_56?.[0]?.buffer;
+          const buffer112 = files?.icon_112?.[0]?.buffer;
+          const icons = await saveCommandIcons(db, paths, id, {
+            28: buffer28,
+            56: buffer56,
+            112: buffer112,
+          });
+          res.json({
+            icons,
+            command: getChatCommandDtoById(db, id) ?? null,
+          });
+        } catch (err) {
+          next(err);
+        }
+      })();
+    },
+  );
+
+  router.get(
+    '/icons/:commandId/:size',
+    (req: Request, res: Response, next: NextFunction) => {
+      try {
+        const commandId = parseCommandId(req.params.commandId);
+        const size = parseCommandIconSize(req.params.size);
+        const db = getDb(paths.databaseFile);
+        const filePath = getCommandIconPath(db, paths, commandId, size);
+        res.setHeader('Content-Type', 'image/png');
+        res.setHeader('Cache-Control', 'private, max-age=31536000, immutable');
+        res.sendFile(filePath);
+      } catch (err) {
+        next(err);
+      }
+    },
+  );
 
   router.get('/queue', (_req: Request, res: Response, next: NextFunction) => {
     try {

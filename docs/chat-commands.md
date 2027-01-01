@@ -136,6 +136,16 @@ Todas exigem sessão + CSRF; nenhuma rota pública foi adicionada.
 - **Persistência:** configurações usam `twitch_reward_configs` com `currency='bits'`, `bits` e `cost=bits`; resumo de sync em `app_settings` (`chat_powerups.*`); itens de Bits na `paid_playback_queue` (`currency='bits'`, `redemption_local_id` nulo).
 - **API:** `bits_power_up` opcional (`{action:'save',enabled,title,bits}`/`{action:'remove'}`) nas mesmas mutações de comando/mídia; `GET/PUT /api/chat-commands/rewards/settings` retorna também `bits_sync`; `POST /api/chat-commands/rewards/resync` sincroniza ambos.
 
+## Reward icon generator (28/56/112)
+
+- Na tela **Chat commands**, cada comando tem a ação **Reward icon**, que abre o utilitário de geração de ícones vinculados ao comando.
+- Fluxo: arrastar/selecionar uma imagem (PNG/JPG/WebP/GIF até 15 MB) → ajustar o quadrado perfeito com arraste e zoom → gerar automaticamente os PNGs **28×28**, **56×56** e **112×112** no cliente → salvar no comando.
+- Os três PNGs ficam em `media/command-icons/command_<id>_<size>.png` e são registrados em `chat_command_icons` (1 conjunto por comando; FK cascade).
+- `PUT /api/chat-commands/:id/icons` recebe multipart `icon_28`, `icon_56`, `icon_112`; o backend valida dimensões exatas e formato PNG com `sharp`, limite de 2 MB por arquivo. `GET /api/chat-commands/:id/icons` retorna metadados versionados e os DTOs de comando incluem `icons`; `GET /api/chat-commands/icons/:commandId/:size` serve o PNG (todas as rotas são administrativas, sessão + CSRF).
+- Os previews gerados e os ícones vinculados são `<img draggable>`; no `dragstart` o SMB adiciona um `File` PNG ao `DataTransfer` (fallback `text/uri-list`), permitindo arrastar cada tamanho diretamente para o campo correspondente da Twitch. Também há link de download como alternativa.
+- Ao excluir o comando/mídia, os arquivos de ícone são removidos; arquivos órfãos são limpos no startup.
+- O cropper quadrado foi promovido para `frontend/src/components/ui/SquareImageCropper.tsx` e é reutilizado no formulário de clipe.
+
 ## Validação
 
 ```powershell
@@ -148,6 +158,7 @@ node scripts/chat-commands-smoke.mjs
 node scripts/channel-points-smoke.mjs
 node scripts/paid-queue-smoke.mjs
 node scripts/bits-powerups-smoke.mjs
+node scripts/reward-icons-smoke.mjs
 npx tsx scripts/chat-commands-helpers-smoke.ts
 ```
 

@@ -22,6 +22,7 @@ import {
   syncCommandRewardsWithTwitch,
 } from '../services/twitchRewardService.js';
 import { parseBitsPowerUpField } from '../services/twitchPowerUpService.js';
+import { removeCommandIcons } from '../services/chatCommandIconService.js';
 import { mediaGifImportMultipart } from '../middleware/multipart.js';
 import {
   fetchGiphyGifById,
@@ -318,6 +319,7 @@ export function mediaSearchRouter(): Router {
           );
           if (existingCommand) {
             await removeRewardConfigsRemoteForCommand(db, existingCommand.id);
+            removeCommandIcons(paths, db, existingCommand.id);
           }
           deleteCachedMediaSearch(paths, db, provider, externalId);
           res.json({ ok: true, provider, external_id: externalId });

@@ -14,6 +14,7 @@ import {
   startChatCommandListener,
   stopChatCommandListener,
 } from './services/chatCommandListener.js';
+import { cleanupOrphanCommandIcons } from './services/chatCommandIconService.js';
 import {
   startPaidQueueWorker,
   stopPaidQueueWorker,
@@ -47,6 +48,10 @@ export async function startBackendServer(): Promise<BackendServer> {
     logger.info(`stored media paths normalized: ${migratedPaths} row(s)`);
   }
   logger.info('SQLite migrations applied');
+  const orphanIcons = cleanupOrphanCommandIcons(paths, db);
+  if (orphanIcons > 0) {
+    logger.info(`command icon cleanup: removed ${orphanIcons} orphan file(s)`);
+  }
 
   const backfilled = await backfillVideoClipMetadata(db, paths);
   if (backfilled > 0) {

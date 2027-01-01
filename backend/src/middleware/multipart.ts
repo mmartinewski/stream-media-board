@@ -37,6 +37,16 @@ export const todoBackgroundMultipart = multer({
   },
 });
 
+/** Reward/Power-up icons generated client-side (28/56/112 PNG, <= 2 MB each). */
+export const commandIconsMultipart = multer({
+  storage: multer.memoryStorage(),
+  limits: {
+    fileSize: TWO_MB,
+    files: 3,
+    fields: 4,
+  },
+});
+
 const TEN_MB = 10 * 1024 * 1024;
 
 /** Content panel background image (<= 10 MB). */

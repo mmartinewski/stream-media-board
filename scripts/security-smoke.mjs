@@ -199,6 +199,12 @@ async function main() {
   assert(r.status === 401, 'GET /api/chat-commands/activity requires auth', `got ${r.status}`);
   r = await request({ path: '/api/chat-commands/queue/1/cancel', method: 'POST' });
   assert(r.status === 401, 'POST /api/chat-commands/queue/:id/cancel requires auth', `got ${r.status}`);
+  r = await request({ path: '/api/chat-commands/1/icons' });
+  assert(r.status === 401, 'GET /api/chat-commands/:id/icons requires auth', `got ${r.status}`);
+  r = await request({ path: '/api/chat-commands/1/icons', method: 'PUT', body: '{}' });
+  assert(r.status === 401, 'PUT /api/chat-commands/:id/icons requires auth', `got ${r.status}`);
+  r = await request({ path: '/api/chat-commands/icons/1/112' });
+  assert(r.status === 401, 'GET /api/chat-commands/icons/:commandId/:size requires auth', `got ${r.status}`);
   r = await request({
     path: `/api/browser-source/playback/${'a'.repeat(64)}/started`,
     method: 'POST',
@@ -355,6 +361,17 @@ async function main() {
   assert(
     r.status === 403 && r.json?.error === 'invalid_csrf',
     'queue cancel without CSRF rejected',
+    `got ${r.status}`,
+  );
+  r = await request({
+    path: '/api/chat-commands/1/icons',
+    method: 'PUT',
+    headers: { Cookie: cookie },
+    body: '{}',
+  });
+  assert(
+    r.status === 403 && r.json?.error === 'invalid_csrf',
+    'command icon upload without CSRF rejected',
     `got ${r.status}`,
   );
   r = await request({ path: '/api/settings', method: 'PUT', headers: { Cookie: cookie, 'X-CSRF-Token': csrf }, body: JSON.stringify({ playback_volume: 41 }) });

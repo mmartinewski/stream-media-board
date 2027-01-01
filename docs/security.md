@@ -187,7 +187,7 @@ Estas rotas ficam **sem login** nesta fase, porque o OBS/Streamer.bot não têm 
 - Acknowledge de playback pago (Fase 1C): `POST /api/browser-source/playback/:token/started|completed|failed`. É público **somente** com token hexadecimal de 64 caracteres gerado por item da fila (`playbackToken`, 32 bytes aleatórios). Tokens desconhecidos retornam 404; fase inválida ou formato inválido não é allowlisted. A rota só altera o lifecycle do item correspondente (ack/falha e fulfillment/cancelamento da redemption vinculada), não expõe dados e não permite mutações administrativas. Tokens nunca são logados.
 - WebSocket AdvSS `/ws/advss` continua fora do login (clientes recebem mensagens; o envio `POST /api/advss/send` é administrativo). Restrinja-o pela LAN/firewall.
 - **Nunca** há mutação administrativa pública: qualquer `POST`/`PUT`/`PATCH`/`DELETE` fora das exceções acima exige sessão + CSRF.
-- As Fases 1A/1B/1C de chat commands, Channel Points e fila paga não adicionam outras rotas públicas além do ack por token descrito acima: `/api/chat-commands*` (incluindo status, media-options, rewards/settings, resync, redemptions, queue e activity) exige sessão e, em mutações, CSRF. A sincronização com a Twitch é feita por chamadas Helix de saída e EventSub WebSocket; não há webhook de rewards.
+- As Fases 1A/1B/1C/2 de chat commands, Channel Points, fila paga e Bits Power-ups não adicionam outras rotas públicas além do ack por token descrito acima: `/api/chat-commands*` (incluindo status, media-options, rewards/settings, resync, redemptions, queue, activity e icons) exige sessão e, em mutações, CSRF. Os PNGs de ícones de reward (`GET /api/chat-commands/icons/:commandId/:size`) também são administrativos; o drag para a Twitch usa um `File` criado no navegador a partir de um blob autenticado, sem tornar a rota pública. A sincronização com a Twitch é feita por chamadas Helix de saída e EventSub WebSocket; não há webhook de rewards.
 
 ## 6. OAuth Twitch e recuperação de senha
 
@@ -260,6 +260,7 @@ node scripts/chat-commands-smoke.mjs
 node scripts/channel-points-smoke.mjs
 node scripts/paid-queue-smoke.mjs
 node scripts/bits-powerups-smoke.mjs
+node scripts/reward-icons-smoke.mjs
 ```
 
 Em execução local:

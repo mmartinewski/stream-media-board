@@ -186,6 +186,17 @@ export interface RewardsSettingsResponse {
   bits_sync: PowerUpSyncSummary;
 }
 
+export interface ChatCommandIconsDto {
+  command_id: number;
+  version: string;
+  urls: {
+    28: string;
+    56: string;
+    112: string;
+  };
+  updated_at: string;
+}
+
 export interface ChatCommandDto {
   id: number;
   command: string;
@@ -198,6 +209,7 @@ export interface ChatCommandDto {
   clip_type: ClipType | null;
   channel_points_reward?: TwitchRewardConfigDto | null;
   bits_power_up?: TwitchRewardConfigDto | null;
+  icons?: ChatCommandIconsDto | null;
   created_at: string;
   updated_at: string;
 }
@@ -1347,6 +1359,15 @@ export const api = {
     request<{ status: 'deleted'; id: number }>(`/api/chat-commands/${id}`, {
       method: 'DELETE',
     }),
+  getChatCommandIcons: (id: number) =>
+    request<{ icons: ChatCommandIconsDto | null }>(
+      `/api/chat-commands/${id}/icons`,
+    ),
+  saveChatCommandIcons: (id: number, form: FormData) =>
+    request<{ icons: ChatCommandIconsDto; command?: ChatCommandDto | null }>(
+      `/api/chat-commands/${id}/icons`,
+      { method: 'PUT', body: form },
+    ),
   getChatCommandMediaOptions: (kind: 'clip' | 'gif', search?: string) => {
     const params = new URLSearchParams({ kind });
     if (search?.trim()) params.set('q', search.trim());

@@ -39,6 +39,7 @@ import {
   syncCommandRewardsWithTwitch,
 } from '../services/twitchRewardService.js';
 import { parseBitsPowerUpField } from '../services/twitchPowerUpService.js';
+import { removeCommandIcons } from '../services/chatCommandIconService.js';
 import { isValidProcessId } from '../services/stagingRegistry.js';
 import { isValidYoutubeUrl } from '../services/youtube.js';
 import { parseVideoOrientation } from '../services/videoOrientation.js';
@@ -744,6 +745,7 @@ export function clipsRouter(): Router {
         const existingCommand = getChatCommandDtoByMedia(db, clipMediaRef(id));
         if (existingCommand) {
           await removeRewardConfigsRemoteForCommand(db, existingCommand.id);
+          removeCommandIcons(paths, db, existingCommand.id);
         }
         deleteClipFiles(paths, row);
         deleteClipRecordWithDependents(db, id);

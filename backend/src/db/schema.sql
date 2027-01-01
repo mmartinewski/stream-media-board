@@ -188,6 +188,17 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_chat_commands_clip
 CREATE UNIQUE INDEX IF NOT EXISTS idx_chat_commands_gif
     ON chat_commands(gif_provider, gif_external_id) WHERE gif_provider IS NOT NULL;
 
+CREATE TABLE IF NOT EXISTS chat_command_icons (
+    command_id INTEGER PRIMARY KEY,
+    file_28 TEXT NOT NULL,
+    file_56 TEXT NOT NULL,
+    file_112 TEXT NOT NULL,
+    version TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (command_id) REFERENCES chat_commands(id) ON DELETE CASCADE
+);
+
 CREATE TABLE IF NOT EXISTS twitch_reward_configs (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     kind TEXT NOT NULL CHECK (kind IN ('command', 'wildcard')),

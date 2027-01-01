@@ -22,11 +22,18 @@ import {
   type BrowserSourceMode,
 } from '../lib/videoOrientation';
 import { normalizeVideoCrop, type VideoCropRect } from '../lib/videoCrop';
+import {
+  centeredSquare,
+  clampCrop,
+  parseServerCrop,
+  type CropRect,
+} from '../lib/imageCrop';
 import AudioClipEditor from '../components/AudioClipEditor';
 import VideoClipEditor, { type VideoClipEditorHandle } from '../components/VideoClipEditor';
 import ChatCommandFields from '../components/chatCommands/ChatCommandFields';
 import ChannelPointsRewardFields from '../components/chatCommands/ChannelPointsRewardFields';
 import BitsPowerUpFields from '../components/chatCommands/BitsPowerUpFields';
+import SquareImageCropper from '../components/ui/SquareImageCropper';
 import {
   buildBitsPowerUpMutation,
   buildChannelPointsRewardMutation,
@@ -146,71 +153,11 @@ interface Props {
   mode: 'create' | 'edit';
 }
 
-interface CropRect {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-}
-
 const MAX_CLIP_SEC = 300;
 const MIN_CLIP_SEC = 0.05;
 const MAX_THUMBNAIL_BYTES = 1024 * 1024;
 const VALID_THUMBNAIL_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
 const VALID_THUMBNAIL_EXTENSIONS = new Set(['.jpg', '.jpeg', '.png', '.webp']);
-
-function centeredSquare(nw: number, nh: number): CropRect {
-  const side = Math.min(nw, nh);
-  return {
-    x: Math.floor((nw - side) / 2),
-    y: Math.floor((nh - side) / 2),
-    width: side,
-    height: side,
-  };
-}
-
-function clampCrop(c: CropRect, nw: number, nh: number): CropRect {
-  const side = Math.min(c.width, c.height, nw, nh);
-  const x = Math.max(0, Math.min(c.x, nw - side));
-  const y = Math.max(0, Math.min(c.y, nh - side));
-  return { x, y, width: side, height: side };
-}
-
-function resizeCropAroundCenter(
-  crop: CropRect,
-  side: number,
-  nw: number,
-  nh: number,
-): CropRect {
-  const centerX = crop.x + crop.width / 2;
-  const centerY = crop.y + crop.height / 2;
-  const safeSide = Math.max(1, Math.min(side, nw, nh));
-  return clampCrop(
-    {
-      x: centerX - safeSide / 2,
-      y: centerY - safeSide / 2,
-      width: safeSide,
-      height: safeSide,
-    },
-    nw,
-    nh,
-  );
-}
-
-function parseServerCrop(json: string | null | undefined): CropRect | null {
-  if (!json) return null;
-  try {
-    const o = JSON.parse(json) as Record<string, unknown>;
-    const x = Number(o.x);
-    const y = Number(o.y);
-    const w = Number(o.width);
-    const h = Number(o.height);
-    if (![x, y, w, h].every(Number.isFinite) || w <= 0 || h <= 0) return null;
-    return { x, y, width: w, height: h };
-  } catch {
-    return null;
-  }
-}
 
 function isSavedClipSourceReference(value: string): boolean {
   const trimmed = value.trim();
@@ -267,19 +214,6 @@ function parseTags(raw: string): string[] {
     result.push(tag);
   }
   return result;
-}
-
-function getImageLayout(img: HTMLImageElement) {
-  const cw = img.clientWidth;
-  const ch = img.clientHeight;
-  const nw = img.naturalWidth;
-  const nh = img.naturalHeight;
-  const ratio = Math.min(cw / nw, ch / nh);
-  const dw = nw * ratio;
-  const dh = nh * ratio;
-  const ox = (cw - dw) / 2;
-  const oy = (ch - dh) / 2;
-  return { ratio, ox, oy, nw, nh, cw, ch };
 }
 
 function clampNumber(value: number, min: number, max: number): number {
@@ -347,162 +281,6 @@ function droppedImageUrl(dataTransfer: DataTransfer): string {
 
   const plain = dataTransfer.getData('text/plain').trim();
   return isValidHttpUrl(plain) ? plain : '';
-}
-
-function ThumbnailCropper({
-  src,
-  crop,
-  onCropChange,
-  onNaturalReady,
-}: {
-  src: string;
-  crop: CropRect | null;
-  onCropChange: (c: CropRect) => void;
-  onNaturalReady: (nw: number, nh: number) => void;
-}) {
-  const imgRef = useRef<HTMLImageElement>(null);
-  const dragRef = useRef<{
-    startX: number;
-    startY: number;
-    startCrop: CropRect;
-  } | null>(null);
-  const [, bump] = useState(0);
-  const relayout = useCallback(() => bump((n) => n + 1), []);
-
-  useEffect(() => {
-    const onResize = () => relayout();
-    window.addEventListener('resize', onResize);
-    return () => window.removeEventListener('resize', onResize);
-  }, [relayout]);
-
-  useEffect(() => {
-    relayout();
-  }, [crop, relayout]);
-
-  const onPointerDown = (e: React.PointerEvent) => {
-    const img = imgRef.current;
-    if (!img || img.naturalWidth === 0 || !crop) return;
-    e.preventDefault();
-    (e.target as HTMLElement).setPointerCapture(e.pointerId);
-    dragRef.current = {
-      startX: e.clientX,
-      startY: e.clientY,
-      startCrop: { ...crop },
-    };
-  };
-
-  const onPointerMove = (e: React.PointerEvent) => {
-    const d = dragRef.current;
-    const img = imgRef.current;
-    if (!d || !img) return;
-    const L = getImageLayout(img);
-    const dxNat = (e.clientX - d.startX) / L.ratio;
-    const dyNat = (e.clientY - d.startY) / L.ratio;
-    const next = clampCrop(
-      {
-        x: d.startCrop.x + dxNat,
-        y: d.startCrop.y + dyNat,
-        width: d.startCrop.width,
-        height: d.startCrop.height,
-      },
-      L.nw,
-      L.nh,
-    );
-    onCropChange(next);
-  };
-
-  const onPointerUp = (e: React.PointerEvent) => {
-    if ((e.target as HTMLElement).hasPointerCapture?.(e.pointerId)) {
-      (e.target as HTMLElement).releasePointerCapture(e.pointerId);
-    }
-    dragRef.current = null;
-  };
-
-  const box = useMemo(() => {
-    if (!crop) return null;
-    const img = imgRef.current;
-    if (!img || img.naturalWidth === 0) return null;
-    const L = getImageLayout(img);
-    return {
-      left: L.ox + crop.x * L.ratio,
-      top: L.oy + crop.y * L.ratio,
-      width: crop.width * L.ratio,
-      height: crop.height * L.ratio,
-    };
-  }, [crop, src, relayout]);
-
-  const zoom = useMemo(() => {
-    const img = imgRef.current;
-    if (!img || !crop || img.naturalWidth === 0) return 100;
-    const maxSide = Math.min(img.naturalWidth, img.naturalHeight);
-    return Math.round((maxSide / crop.width) * 100);
-  }, [crop, src, relayout]);
-
-  const onZoomChange = (nextZoom: number) => {
-    const img = imgRef.current;
-    if (!img || !crop || img.naturalWidth === 0) return;
-    const maxSide = Math.min(img.naturalWidth, img.naturalHeight);
-    const clampedZoom = Math.max(100, Math.min(500, nextZoom));
-    const nextSide = maxSide / (clampedZoom / 100);
-    onCropChange(
-      resizeCropAroundCenter(crop, nextSide, img.naturalWidth, img.naturalHeight),
-    );
-  };
-
-  return (
-    <div className="max-w-full rounded-md border border-surface bg-bg-soft p-2">
-      <div className="relative inline-block max-w-full">
-        <img
-          ref={imgRef}
-          src={src}
-          alt="Thumbnail preview"
-          className="block max-h-72 w-auto max-w-full select-none"
-          onLoad={() => {
-            const img = imgRef.current;
-            if (img) {
-              onNaturalReady(img.naturalWidth, img.naturalHeight);
-            }
-            relayout();
-          }}
-          draggable={false}
-        />
-        {crop && box && (
-          <div
-            className="pointer-events-auto absolute cursor-grab border-2 border-accent shadow-md active:cursor-grabbing"
-            style={{
-              left: box.left,
-              top: box.top,
-              width: box.width,
-              height: box.height,
-            }}
-            onPointerDown={onPointerDown}
-            onPointerMove={onPointerMove}
-            onPointerUp={onPointerUp}
-            onPointerCancel={onPointerUp}
-          />
-        )}
-      </div>
-      {crop && (
-        <div className="mt-3 max-w-md">
-          <label htmlFor="thumbnail-zoom" className="block text-xs font-medium text-text-muted">
-            Thumbnail zoom: {zoom}%
-          </label>
-          <input
-            id="thumbnail-zoom"
-            type="range"
-            min={100}
-            max={500}
-            value={zoom}
-            onChange={(e) => onZoomChange(Number(e.target.value))}
-            className="mt-1 w-full accent-accent"
-          />
-        </div>
-      )}
-      <p className="mt-2 text-xs text-text-muted">
-        Adjust the zoom and drag the square to choose the 1:1 thumbnail area.
-      </p>
-    </div>
-  );
 }
 
 export default function ClipFormPage({ mode }: Props) {
@@ -1981,11 +1759,14 @@ export default function ClipFormPage({ mode }: Props) {
           </p>
           {thumbPreviewSrc && (
             <div className="mt-4">
-              <ThumbnailCropper
+              <SquareImageCropper
                 src={thumbPreviewSrc}
                 crop={crop}
                 onCropChange={setCrop}
                 onNaturalReady={handleNaturalReady}
+                imageAlt="Thumbnail preview"
+                zoomLabel="Thumbnail zoom"
+                helpText="Adjust the zoom and drag the square to choose the 1:1 thumbnail area."
               />
             </div>
           )}

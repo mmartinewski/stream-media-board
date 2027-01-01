@@ -41,6 +41,7 @@ import { useTopCenterToast } from '../components/TopCenterToast';
 import ChatCommandFields from '../components/chatCommands/ChatCommandFields';
 import ChannelPointsRewardFields from '../components/chatCommands/ChannelPointsRewardFields';
 import BitsPowerUpFields from '../components/chatCommands/BitsPowerUpFields';
+import RewardIconGenerator from '../components/chatCommands/RewardIconGenerator';
 import TwitchDeviceAuthPanel from '../components/twitch/TwitchDeviceAuthPanel';
 import { useTwitchDeviceAuth } from '../hooks/useTwitchDeviceAuth';
 import { ChatCommandsIcon } from '../components/navigation/navIcons';
@@ -136,6 +137,7 @@ export default function ChatCommandsPage() {
   const statusSeq = useRef(0);
 
   const [togglingId, setTogglingId] = useState<number | null>(null);
+  const [iconTarget, setIconTarget] = useState<ChatCommandDto | null>(null);
   const [removeTarget, setRemoveTarget] = useState<ChatCommandDto | null>(null);
   const [removing, setRemoving] = useState(false);
 
@@ -1400,16 +1402,25 @@ export default function ChatCommandsPage() {
                 <li key={command.id}>
                   <article className="flex h-full flex-col rounded-xl border border-surface/60 bg-bg-soft/60 p-4">
                     <div className="flex items-start justify-between gap-3">
-                      <div className="min-w-0">
-                        <p className="break-all font-mono text-base font-semibold text-text">
-                          {command.command}
-                        </p>
-                        <p className="mt-1 truncate text-sm text-text-muted" title={command.media_title}>
-                          {command.media_title}
-                        </p>
-                        <p className="mt-0.5 text-xs text-text-muted/80">
-                          {commandMediaSubtitle(command, t)}
-                        </p>
+                      <div className="flex min-w-0 items-start gap-2">
+                        {command.icons ? (
+                          <img
+                            src={command.icons.urls[28]}
+                            alt=""
+                            className="mt-0.5 h-7 w-7 shrink-0 rounded-md border border-surface/60"
+                          />
+                        ) : null}
+                        <div className="min-w-0">
+                          <p className="break-all font-mono text-base font-semibold text-text">
+                            {command.command}
+                          </p>
+                          <p className="mt-1 truncate text-sm text-text-muted" title={command.media_title}>
+                            {command.media_title}
+                          </p>
+                          <p className="mt-0.5 text-xs text-text-muted/80">
+                            {commandMediaSubtitle(command, t)}
+                          </p>
+                        </div>
                       </div>
                       <label className="flex shrink-0 items-center gap-2 text-xs text-text-muted">
                         <input
@@ -1424,6 +1435,14 @@ export default function ChatCommandsPage() {
                       </label>
                     </div>
                     <div className="mt-4 flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setIconTarget(command)}
+                        aria-label={t('icons.actionLabel', { command: command.command })}
+                        className={buttonClassName({ variant: 'secondary', size: 'sm' })}
+                      >
+                        {t('icons.action')}
+                      </button>
                       <button
                         type="button"
                         onClick={() => openEdit(command)}
@@ -1448,6 +1467,26 @@ export default function ChatCommandsPage() {
           )}
         </div>
       </div>
+
+      {iconTarget ? (
+        <RewardIconGenerator
+          command={iconTarget}
+          onClose={() => setIconTarget(null)}
+          onSaved={(icons, updatedCommand) => {
+            const nextCommand = { ...(updatedCommand ?? iconTarget), icons };
+            setCommands((current) =>
+              current.map((item) =>
+                item.id === iconTarget.id ? nextCommand : item,
+              ),
+            );
+            setIconTarget(nextCommand);
+            showToast(
+              t('iconGenerator.saved', { command: iconTarget.command }),
+              'success',
+            );
+          }}
+        />
+      ) : null}
 
       {editTarget ? (
         <ShortFormDialog

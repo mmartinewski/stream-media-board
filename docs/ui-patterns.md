@@ -249,6 +249,13 @@ Referência: `frontend/src/components/chatCommands/ChannelPointsRewardFields.tsx
 - A tela **Chat commands** tem a seção **Bits Power-ups** com contador `Bits Power-ups: X/50`, último sync/erro, aviso de Power-ups desconhecidos/não gerenciáveis e o mesmo botão **Re-sync with Twitch** dos rewards.
 - Power-ups de Bits não aparecem em **Pending redemptions**; resultados aparecem em **Recent activity** e itens em andamento na fila paga.
 
+## Reward icon generator / drag para Twitch
+
+- A ação **Reward icon** no cartão de comando abre `RewardIconGenerator`, um diálogo amplo com foco preso, `Escape`/backdrop/Cancelar fechando (exceto durante salvamento).
+- O cropper quadrado é o componente compartilhado `SquareImageCropper` (arraste do quadrado + zoom; também usado no thumbnail de clipe). A imagem de origem entra por dropzone clicável/teclado, drag and drop ou seletor de arquivo.
+- Os três tamanhos (28×28, 56×56, 112×112) são gerados no canvas do cliente, exibidos com o tamanho real e podem ser arrastados diretamente para a Twitch: no `dragstart` um `File` PNG é adicionado ao `DataTransfer`; se o navegador não aceitar, usa-se URL como fallback; há link de download.
+- Depois de salvar no comando, o cartão mostra o ícone 28×28 e a ação **Reward icon** reabre os ícones vinculados prontos para arrastar; mensagens de erro de arquivo/dimensão/salvamento ficam inline e o diálogo permanece aberto em erro.
+
 ## Checklist overlay timers
 
 - `max_display_seconds` controls the checklist panel when shown manually or already visible; `0`/empty means it stays until manual Hide.

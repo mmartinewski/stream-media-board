@@ -21,6 +21,7 @@ import { ensureContentPanelsSchema } from './repositories/contentPanels.js';
 import { ensureContentFontsSchema } from '../services/contentFonts.js';
 import { ensureAuthSchema } from './repositories/auth.js';
 import { ensureChatCommandsSchema } from './repositories/chatCommands.js';
+import { ensureChatCommandIconsSchema } from './repositories/chatCommandIcons.js';
 import { ensureTwitchRewardsSchema } from './repositories/twitchRewards.js';
 import { ensurePaidPlaybackQueueSchema } from './repositories/paidPlaybackQueue.js';
 import { ensureChatActivitySchema } from './repositories/chatActivity.js';
@@ -111,6 +112,7 @@ export function migrate(db: BetterDatabase, paths: AppPaths): number {
   ensureTodoListsSchema(db);
   ensureMediaSearchCacheSchema(db);
   ensureChatCommandsSchema(db);
+  ensureChatCommandIconsSchema(db);
   ensureTwitchRewardsSchema(db);
   ensurePaidPlaybackQueueSchema(db);
   ensureChatActivitySchema(db);

@@ -28,6 +28,7 @@
     "test:channel-points": "node scripts/channel-points-smoke.mjs",
     "test:paid-queue": "node scripts/paid-queue-smoke.mjs",
     "test:bits-powerups": "node scripts/bits-powerups-smoke.mjs",
+    "test:reward-icons": "node scripts/reward-icons-smoke.mjs",
     "start": "npm --workspace backend run start",
     "installer:win": "powershell -ExecutionPolicy Bypass -File scripts/build-installer.ps1",
     "publish:release": "node scripts/publish-release.mjs --skip-build",
