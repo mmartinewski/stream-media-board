@@ -26,6 +26,9 @@ import {
   type TwitchRewardConfigRow,
 } from '../db/repositories/twitchRewards.js';
 import { getChatCommandDtoById } from '../db/repositories/chatCommands.js';
+import { cancelPaidQueueItemByRedemptionLocalId } from '../db/repositories/paidPlaybackQueue.js';
+import { logChatActivity } from '../db/repositories/chatActivity.js';
+import { publishBrowserSourceStopForLane } from './browserSourceHub.js';
 import { getTwitchIntegrationPublic } from '../db/repositories/twitchSettings.js';
 import { HttpError } from '../middleware/errorHandler.js';
 import { logger } from '../lib/logger.js';
@@ -43,6 +46,11 @@ import {
   TWITCH_MANAGE_REDEMPTIONS_SCOPE,
   TWITCH_READ_REDEMPTIONS_SCOPE,
 } from './twitchTypes.js';
+import {
+  getPaidLoopClipDurationSeconds,
+  parsePaidLoopClipDurationSeconds,
+  setPaidLoopClipDurationSeconds,
+} from './chatCommandSettings.js';
 
 const MAX_REWARD_TITLE_LENGTH = 45;
 const MIN_REWARD_COST = 1;
@@ -74,6 +82,7 @@ export interface RewardsSyncSummary {
 
 export interface RewardsSettingsResponse {
   wildcard_reward: TwitchRewardConfigDto | null;
+  paid_loop_clip_duration_seconds: number;
   sync: RewardsSyncSummary;
 }
 
@@ -327,8 +336,20 @@ export function getWildcardChannelPointsReward(
 export function getRewardsSettings(db: BetterDatabase): RewardsSettingsResponse {
   return {
     wildcard_reward: getWildcardChannelPointsReward(db),
+    paid_loop_clip_duration_seconds: getPaidLoopClipDurationSeconds(db),
     sync: getRewardsSyncSummary(db),
   };
+}
+
+export function updatePaidLoopClipDuration(
+  db: BetterDatabase,
+  raw: unknown,
+): number {
+  return setPaidLoopClipDurationSeconds(db, raw);
+}
+
+export function validatePaidLoopClipDuration(raw: unknown): number {
+  return parsePaidLoopClipDurationSeconds(raw);
 }
 
 /**
@@ -578,6 +599,14 @@ async function cancelPendingRedemptionsForConfig(
       canceled_at: new Date().toISOString(),
       error: null,
     });
+    const queued = cancelPaidQueueItemByRedemptionLocalId(
+      db,
+      redemption.id,
+      'Reward removed',
+    );
+    if (queued?.status === 'canceled' && queued.started_at) {
+      publishBrowserSourceStopForLane(queued.lane_key);
+    }
   }
 }
 
@@ -694,6 +723,14 @@ export async function handleRewardRedemptionEvent(
     redeemed_at: event.redeemed_at,
     error,
   });
+  logChatActivity(db, {
+    category: 'reward',
+    status: localStatus,
+    commandText: command?.command ?? null,
+    viewerName: event.user_name ?? event.user_login,
+    mediaTitle: command?.media_title ?? null,
+    detail: `${config.title} (${event.reward?.cost ?? config.cost} points)`,
+  });
   return getRedemptionDtoById(db, inserted.id) ?? null;
 }
 
@@ -780,6 +817,45 @@ export async function cancelPendingRedemption(
     twitch_status: 'CANCELED',
     local_status: 'canceled',
     canceled_at: new Date().toISOString(),
+    error: null,
+  });
+  const queued = cancelPaidQueueItemByRedemptionLocalId(
+    db,
+    row.id,
+    'Redemption canceled',
+  );
+  if (queued?.status === 'canceled' && queued.started_at) {
+    publishBrowserSourceStopForLane(queued.lane_key);
+  }
+  return getRedemptionDtoById(db, updated.id) ?? rowToDtoFallback(updated);
+}
+
+export async function fulfillPendingRedemption(
+  db: BetterDatabase,
+  localId: number,
+  api: TwitchRewardApi = defaultTwitchRewardApi,
+): Promise<ChatRewardRedemptionDto> {
+  const row = getRedemptionById(db, localId);
+  if (!row) {
+    throw new HttpError(404, 'Redemption not found.', 'redemption_not_found');
+  }
+  if (row.twitch_status === 'FULFILLED') {
+    return getRedemptionDtoById(db, row.id) ?? rowToDtoFallback(row);
+  }
+  if (row.twitch_status !== 'UNFULFILLED') {
+    throw new HttpError(409, 'Redemption is no longer pending.', 'redemption_not_pending');
+  }
+  requireRewardScopes(db);
+  await api.updateRedemptionStatus(
+    db,
+    row.reward_id,
+    row.redemption_id,
+    'FULFILLED',
+  );
+  const updated = updateRedemption(db, row.id, {
+    twitch_status: 'FULFILLED',
+    local_status: 'completed',
+    fulfilled_at: new Date().toISOString(),
     error: null,
   });
   return getRedemptionDtoById(db, updated.id) ?? rowToDtoFallback(updated);

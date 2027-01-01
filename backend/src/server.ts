@@ -14,6 +14,10 @@ import {
   startChatCommandListener,
   stopChatCommandListener,
 } from './services/chatCommandListener.js';
+import {
+  startPaidQueueWorker,
+  stopPaidQueueWorker,
+} from './services/playbackCoordinator.js';
 
 export interface BackendServer {
   readonly paths: AppPaths;
@@ -71,6 +75,7 @@ export async function startBackendServer(): Promise<BackendServer> {
 
   logger.info(`Express listening at http://${host}:${port}`);
   attachAdvssWebSocket(server);
+  startPaidQueueWorker(paths);
   startChatCommandListener(paths);
 
   let stopped = false;
@@ -78,6 +83,7 @@ export async function startBackendServer(): Promise<BackendServer> {
     if (stopped) return;
     stopped = true;
     logger.info(`received ${signal}, shutting down...`);
+    stopPaidQueueWorker();
     stopChatCommandListener();
     closeAdvssWebSocket();
     await closeServer(server);

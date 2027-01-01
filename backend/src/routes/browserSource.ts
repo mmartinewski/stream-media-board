@@ -15,6 +15,7 @@ import {
 } from '../services/browserSourceHub.js';
 import { DEFAULT_STAGE_CATEGORY_KEY } from '../services/stageCategoryTypes.js';
 import { parseBrowserSourceMode } from '../services/videoOrientation.js';
+import { ackPaidPlayback } from '../services/playbackCoordinator.js';
 
 const TEST_MEDIA_FILENAME = '15.0-23.0.mp4';
 
@@ -64,6 +65,26 @@ export function browserSourceRouter(paths: AppPaths): Router {
         cue: '/overlay/cue',
       },
     });
+  });
+
+  router.post('/playback/:token/:phase', (req: Request, res: Response, next: NextFunction) => {
+    void (async () => {
+      try {
+        const token = String(req.params.token ?? '');
+        const phase = String(req.params.phase ?? '');
+        if (!/^[a-f0-9]{64}$/.test(token)) {
+          throw new HttpError(404, 'Playback item not found.', 'playback_token_not_found');
+        }
+        if (phase !== 'started' && phase !== 'completed' && phase !== 'failed') {
+          throw new HttpError(400, 'Invalid playback acknowledgment phase.', 'invalid_playback_phase');
+        }
+        const db = getDb(paths.databaseFile);
+        const result = await ackPaidPlayback(db, token, phase);
+        res.json({ ok: true, ...result });
+      } catch (err) {
+        next(err);
+      }
+    })();
   });
 
   router.post('/test', (_req, res, next: NextFunction) => {

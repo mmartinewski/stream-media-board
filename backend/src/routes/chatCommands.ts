@@ -38,8 +38,17 @@ import {
   saveWildcardChannelPointsReward,
   syncAllRewardsWithTwitch,
   syncCommandRewardsWithTwitch,
+  updatePaidLoopClipDuration,
+  validatePaidLoopClipDuration,
 } from '../services/twitchRewardService.js';
 import { listPendingRedemptions } from '../db/repositories/twitchRewards.js';
+import { listChatActivity } from '../db/repositories/chatActivity.js';
+import {
+  cancelPaidQueueItem,
+  enqueuePendingSpecificRedemptions,
+  getQueueState,
+  reconcileQueueRedemptionStatuses,
+} from '../services/playbackCoordinator.js';
 
 const MEDIA_OPTIONS_LIMIT = 50;
 
@@ -234,7 +243,14 @@ export function chatCommandsRouter(): Router {
     void (async () => {
       try {
         const db = getDb(paths.databaseFile);
-        const body = (req.body ?? {}) as { wildcard_reward?: unknown };
+        const body = (req.body ?? {}) as {
+          wildcard_reward?: unknown;
+          paid_loop_clip_duration_seconds?: unknown;
+        };
+        const hasDuration = 'paid_loop_clip_duration_seconds' in body;
+        if (hasDuration) {
+          validatePaidLoopClipDuration(body.paid_loop_clip_duration_seconds);
+        }
         const input = parseChannelPointsRewardField(
           body as Record<string, unknown>,
           'wildcard_reward',
@@ -245,6 +261,9 @@ export function chatCommandsRouter(): Router {
           }
           db.transaction(() => {
             saveWildcardChannelPointsReward(db, input);
+            if (hasDuration) {
+              updatePaidLoopClipDuration(db, body.paid_loop_clip_duration_seconds);
+            }
           })();
           if (input.action === 'save') {
             try {
@@ -253,6 +272,8 @@ export function chatCommandsRouter(): Router {
               /* Sync errors are stored in the settings summary. */
             }
           }
+        } else if (hasDuration) {
+          updatePaidLoopClipDuration(db, body.paid_loop_clip_duration_seconds);
         }
         res.json(getRewardsSettings(db));
       } catch (err) {
@@ -288,8 +309,50 @@ export function chatCommandsRouter(): Router {
       void (async () => {
         try {
           const db = getDb(paths.databaseFile);
+          await reconcileQueueRedemptionStatuses(db);
           const result = await reconcilePendingRedemptions(db);
+          enqueuePendingSpecificRedemptions(db);
           res.json({ added: result.added, redemptions: result.pending });
+        } catch (err) {
+          next(err);
+        }
+      })();
+    },
+  );
+
+  router.get('/activity', (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const db = getDb(paths.databaseFile);
+      const limitRaw = Number(req.query.limit ?? 30);
+      res.json({
+        activity: listChatActivity(
+          db,
+          Number.isFinite(limitRaw) && limitRaw > 0 ? limitRaw : 30,
+        ),
+      });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.get('/queue', (_req: Request, res: Response, next: NextFunction) => {
+    try {
+      const db = getDb(paths.databaseFile);
+      res.json(getQueueState(db));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.post(
+    '/queue/:id/cancel',
+    (req: Request, res: Response, next: NextFunction) => {
+      void (async () => {
+        try {
+          const id = parseCommandId(req.params.id);
+          const db = getDb(paths.databaseFile);
+          const item = await cancelPaidQueueItem(db, id);
+          res.json({ item });
         } catch (err) {
           next(err);
         }

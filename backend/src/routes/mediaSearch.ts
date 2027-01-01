@@ -54,7 +54,7 @@ import {
   resolveCachePreviewContentType,
   resolveCachedMediaSearchResult,
 } from '../services/mediaSearchCacheStore.js';
-import { playMediaSearchById } from '../services/mediaSearchPlayback.js';
+import { playMediaSearchUnpaid } from '../services/playbackCoordinator.js';
 import { resolveStoredMediaPath } from '../services/storedMediaPaths.js';
 import type { MediaSearchResult } from '../services/mediaSearchTypes.js';
 
@@ -458,7 +458,7 @@ export function mediaSearchRouter(): Router {
         const externalId = parseMediaSearchExternalId(provider, body.external_id);
         const requestedLayoutAreaId = parseOptionalLayoutAreaId(body.layout_area_id);
 
-        const result = await playMediaSearchById(
+        const result = await playMediaSearchUnpaid(
           paths,
           db,
           provider,

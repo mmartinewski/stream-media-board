@@ -9,8 +9,7 @@ import {
 import { getMediaSearchCacheEntry } from '../db/repositories/mediaSearchCache.js';
 import { logger } from '../lib/logger.js';
 import type { AlertKind } from './alertTemplates.js';
-import { playClipById } from './clipPlayback.js';
-import { playMediaSearchById } from './mediaSearchPlayback.js';
+import { playClipUnpaid, playMediaSearchUnpaid } from './playbackCoordinator.js';
 import {
   cacheEntryHasValidFiles,
   resolveCachedMediaSearchResult,
@@ -57,7 +56,7 @@ export function playAlertMediaTrigger(
           return;
         }
       }
-      playClipById(paths, db, trigger.clip_id);
+      playClipUnpaid(paths, db, trigger.clip_id);
       return;
     }
 
@@ -92,7 +91,7 @@ export function playAlertMediaTrigger(
       return;
     }
 
-    void playMediaSearchById(
+    void playMediaSearchUnpaid(
       paths,
       db,
       trigger.gif_provider,

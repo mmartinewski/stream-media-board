@@ -193,6 +193,28 @@ async function main() {
   assert(r.status === 401, 'POST /api/chat-commands/redemptions/reconcile requires auth', `got ${r.status}`);
   r = await request({ path: '/api/chat-commands/redemptions/1/cancel', method: 'POST' });
   assert(r.status === 401, 'POST /api/chat-commands/redemptions/:id/cancel requires auth', `got ${r.status}`);
+  r = await request({ path: '/api/chat-commands/queue' });
+  assert(r.status === 401, 'GET /api/chat-commands/queue requires auth', `got ${r.status}`);
+  r = await request({ path: '/api/chat-commands/activity' });
+  assert(r.status === 401, 'GET /api/chat-commands/activity requires auth', `got ${r.status}`);
+  r = await request({ path: '/api/chat-commands/queue/1/cancel', method: 'POST' });
+  assert(r.status === 401, 'POST /api/chat-commands/queue/:id/cancel requires auth', `got ${r.status}`);
+  r = await request({
+    path: `/api/browser-source/playback/${'a'.repeat(64)}/started`,
+    method: 'POST',
+    body: '{}',
+  });
+  assert(
+    r.status === 404 && r.json?.error === 'playback_token_not_found',
+    'public playback ack accepts token format but unknown token is 404',
+    `got ${r.status}`,
+  );
+  r = await request({
+    path: `/api/browser-source/playback/${'a'.repeat(64)}/other`,
+    method: 'POST',
+    body: '{}',
+  });
+  assert(r.status === 401, 'playback ack with invalid phase is not public', `got ${r.status}`);
 
   // Host / Origin
   r = await request({ path: '/api/health', headers: { Host: 'evil.example' } });
@@ -323,6 +345,16 @@ async function main() {
   assert(
     r.status === 403 && r.json?.error === 'invalid_csrf',
     'redemption cancel without CSRF rejected',
+    `got ${r.status}`,
+  );
+  r = await request({
+    path: '/api/chat-commands/queue/1/cancel',
+    method: 'POST',
+    headers: { Cookie: cookie },
+  });
+  assert(
+    r.status === 403 && r.json?.error === 'invalid_csrf',
+    'queue cancel without CSRF rejected',
     `got ${r.status}`,
   );
   r = await request({ path: '/api/settings', method: 'PUT', headers: { Cookie: cookie, 'X-CSRF-Token': csrf }, body: JSON.stringify({ playback_volume: 41 }) });

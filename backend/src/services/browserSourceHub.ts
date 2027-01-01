@@ -32,6 +32,11 @@ export interface BrowserSourcePlayEvent {
   videoCrop?: VideoCropRect;
   displayDurationSec?: number;
   minimumDisplaySec?: number;
+  /** Present only for paid queue playback; browser source acknowledges via token. */
+  playbackToken?: string;
+  queueItemId?: number;
+  /** Paid looping clip duration; browser source stops loop, fades and acknowledges. */
+  maxDisplayDurationSec?: number;
 }
 
 export interface BrowserSourceStopEvent {
@@ -89,7 +94,31 @@ interface SseClient {
 
 let nextClientId = 1;
 const clients = new Map<number, SseClient>();
+const presenceListeners = new Set<() => void>();
 type TodoDisplayMode = 'panel' | 'item-preview';
+
+export function onBrowserSourcePresenceChange(listener: () => void): () => void {
+  presenceListeners.add(listener);
+  return () => presenceListeners.delete(listener);
+}
+
+function notifyPresenceChange(): void {
+  for (const listener of presenceListeners) {
+    try {
+      listener();
+    } catch {
+      /* consumers handle their own errors */
+    }
+  }
+}
+
+function clientMatchesLane(client: SseClient, laneKey: string): boolean {
+  if (client.mode === 'cue') return false;
+  if (client.mode === 'stage') {
+    return (client.stageCategoryKey ?? DEFAULT_STAGE_CATEGORY_KEY) === laneKey;
+  }
+  return laneKey === DEFAULT_STAGE_CATEGORY_KEY;
+}
 
 let activeTodoListId: number | null = null;
 let activeTodoListSnapshot: TodoListOverlayDto | null = null;
@@ -197,6 +226,7 @@ export function subscribeBrowserSource(
     } satisfies BrowserSourceTodoShowEvent);
     res.write(`data: ${replay}\n\n`);
   }
+  notifyPresenceChange();
 
   const heartbeat = setInterval(() => {
     res.write(': heartbeat\n\n');
@@ -205,6 +235,7 @@ export function subscribeBrowserSource(
   res.on('close', () => {
     clearInterval(heartbeat);
     clients.delete(id);
+    notifyPresenceChange();
   });
 }
 
@@ -213,6 +244,22 @@ function writeToTodoClients(payload: string): void {
     if (!clientAcceptsTodo(client)) continue;
     client.res.write(`data: ${payload}\n\n`);
   }
+}
+
+export function publishBrowserSourceStopForLane(laneKey: string): void {
+  const payload = JSON.stringify({ type: 'stop' } satisfies BrowserSourceStopEvent);
+  for (const client of clients.values()) {
+    if (!clientMatchesLane(client, laneKey)) continue;
+    client.res.write(`data: ${payload}\n\n`);
+  }
+}
+
+export function browserSourceLaneClientCount(laneKey: string): number {
+  let count = 0;
+  for (const client of clients.values()) {
+    if (clientMatchesLane(client, laneKey)) count += 1;
+  }
+  return count;
 }
 
 export function publishBrowserSourceStopAll(): void {

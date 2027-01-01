@@ -109,6 +109,20 @@ A tela **Chat commands** gera um Markdown editável para colar no painel do chat
 
 Todas exigem sessão + CSRF; nenhuma rota pública foi adicionada.
 
+## Fila paga, trava e lifecycle (Fase 1C)
+
+- Tabela persistente `paid_playback_queue` com lane (`lane_key`), mídia, comando, redemption local/Twitch, viewer, custo/moeda, status (`queued|playing|completed|failed|canceled`), token, timestamps, duração máxima, watchdog e `credit_released`.
+- **Lanes por stage:** vídeo usa a stage category do clipe; áudio, GIFs e vídeos da categoria default usam a lane default. Ordem FIFO por `redeemed_at`/`id`; um item ativo por lane (índice único parcial); lanes diferentes podem tocar em paralelo.
+- **Trava:** enquanto uma lane tem item `queued` ou `playing`, playback não pago naquela lane é bloqueado com HTTP 409 `paid_queue_active` (“Paid queue active — clip not played.”). Passam pelo `playbackCoordinator`: clipes manuais, GIFs, comandos de chat, alertas e triggers de teste de alerta. O teste de mídia do browser source continua sendo uma rota de diagnóstico isolada.
+- **Fila e browser source:** o worker só inicia um item quando há browser source compatível conectado para o evento; caso contrário a lane fica pausada. Enquanto a fila está ativa, comandos de chat não pagos na lane bloqueada podem consumir um crédito wildcard FIFO do viewer e entrar na fila paga; sem crédito, o comando é bloqueado. O comando elegível em lane livre toca normalmente e não consome crédito.
+- **Playback/ack:** eventos `play` da fila carregam `playbackToken` (32 bytes aleatórios em hex), `queueItemId` e, para clipe em loop, `maxDisplayDurationSec`. O browser source envia `POST /api/browser-source/playback/:token/started|completed|failed` (rota pública somente com token válido do item; não é sessão admin, não permite mutações administrativas).
+- **Watchdog:** duração esperada (clipe natural, duração configurada de loop pago ou duração de GIF) + fade + 5 s de graça; sem browser source compatível/desconectado, item ativo falha e a lane pausa. `completed`/`failed`/timeout sempre avançam a fila.
+- **Fulfillment:** Channel Points específico/wildcard consumido fica `UNFULFILLED` até `completed`; então é `FULFILLED` via Twitch. Falha/timeout/Stop all antes de completar chama `CANCELED` (refund). Erro de API mantém a redemption pendente com erro e é reprocessado no reconcile. Crédito wildcard que falha antes do dispatch é devolvido à fila (`waiting_for_command`).
+- **Stop all:** com fila paga ativa, `POST /api/clips/stop` sem `confirm_paid_stop:true` retorna 409 `paid_queue_active`; a UI mostra `ConfirmDialog`. Confirmado, cancela itens ativos, tenta refundar Channel Points e avisa que Bits (Fase 2) não são reembolsáveis; qualquer falha de refund fica registrada para reconcile.
+- **Paid loop clip duration:** label exato na tela **Chat commands**, segundos inteiros 1–300, default 10, persistido em `app_settings` (`chat_commands.paid_loop_clip_duration_seconds`), validado no backend. Aplicado somente a clipes em loop em item pago; lido ao iniciar cada item e enviado como `maxDisplayDurationSec`. O browser source mantém o loop até o timer, faz fade-out e só então envia `completed`.
+- **Recent activity:** `chat_activity_log` (cap de 500 linhas) registra comandos (played/queued/blocked/failed), rewards recebidos e transições da fila; API `GET /api/chat-commands/activity` e seção **Recent activity** na tela.
+- **Queue API:** `GET /api/chat-commands/queue` e `POST /api/chat-commands/queue/:id/cancel` (sessão + CSRF).
+
 ## Validação
 
 ```powershell
@@ -119,6 +133,7 @@ npm run build:frontend
 node scripts/security-smoke.mjs
 node scripts/chat-commands-smoke.mjs
 node scripts/channel-points-smoke.mjs
+node scripts/paid-queue-smoke.mjs
 npx tsx scripts/chat-commands-helpers-smoke.ts
 ```
 

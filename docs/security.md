@@ -184,9 +184,10 @@ Estas rotas ficam **sem login** nesta fase, porque o OBS/Streamer.bot não têm 
 - Saúde local: `GET /api/health`.
 - Autenticação: `GET /api/auth/session`, `POST /api/auth/setup`, `POST /api/auth/login`, `POST /api/auth/logout`.
 - Webhooks externos existentes: `POST /api/webhooks/twitch/events` e `POST /api/webhooks/streamerbot/events` continuam respondendo sem login. Eles ficam fora da autenticação nesta fase; melhoria futura: segredo/token por integração. As rotas de debug/leitura de webhooks são administrativas.
+- Acknowledge de playback pago (Fase 1C): `POST /api/browser-source/playback/:token/started|completed|failed`. É público **somente** com token hexadecimal de 64 caracteres gerado por item da fila (`playbackToken`, 32 bytes aleatórios). Tokens desconhecidos retornam 404; fase inválida ou formato inválido não é allowlisted. A rota só altera o lifecycle do item correspondente (ack/falha e fulfillment/cancelamento da redemption vinculada), não expõe dados e não permite mutações administrativas. Tokens nunca são logados.
 - WebSocket AdvSS `/ws/advss` continua fora do login (clientes recebem mensagens; o envio `POST /api/advss/send` é administrativo). Restrinja-o pela LAN/firewall.
 - **Nunca** há mutação administrativa pública: qualquer `POST`/`PUT`/`PATCH`/`DELETE` fora das exceções acima exige sessão + CSRF.
-- As Fases 1A/1B de chat commands e Channel Points não adicionam nenhuma rota pública: `/api/chat-commands*` (incluindo status, media-options, rewards/settings, resync e redemptions) exige sessão e, em mutações, CSRF. A sincronização com a Twitch é feita por chamadas Helix de saída e EventSub WebSocket; não há webhook de rewards.
+- As Fases 1A/1B/1C de chat commands, Channel Points e fila paga não adicionam outras rotas públicas além do ack por token descrito acima: `/api/chat-commands*` (incluindo status, media-options, rewards/settings, resync, redemptions, queue e activity) exige sessão e, em mutações, CSRF. A sincronização com a Twitch é feita por chamadas Helix de saída e EventSub WebSocket; não há webhook de rewards.
 
 ## 6. OAuth Twitch e recuperação de senha
 
@@ -256,6 +257,7 @@ npm run build
 node scripts/security-smoke.mjs
 node scripts/chat-commands-smoke.mjs
 node scripts/channel-points-smoke.mjs
+node scripts/paid-queue-smoke.mjs
 ```
 
 Em execução local:

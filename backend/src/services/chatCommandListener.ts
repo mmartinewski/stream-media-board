@@ -1,24 +1,35 @@
 import type { Database as BetterDatabase } from 'better-sqlite3';
 import type { AppPaths } from '../config/paths.js';
 import { getDb } from '../db/connection.js';
-import { getEnabledChatCommandRowByCommand } from '../db/repositories/chatCommands.js';
+import {
+  getChatCommandDtoById,
+  getEnabledChatCommandRowByCommand,
+} from '../db/repositories/chatCommands.js';
+import { logChatActivity } from '../db/repositories/chatActivity.js';
 import { getTwitchAuthCredentials } from '../db/repositories/twitchSettings.js';
 import { getTwitchIntegrationPublic } from '../db/repositories/twitchSettings.js';
 import { logger } from '../lib/logger.js';
-import { playClipById } from './clipPlayback.js';
-import { playMediaSearchById } from './mediaSearchPlayback.js';
+
 import {
   TwitchEventSubConnection,
   type TwitchEventSubState,
 } from './twitchEventSubClient.js';
 import {
   handleRewardRedemptionEvent,
+  reconcilePendingRedemptions,
   syncAllRewardsWithTwitch,
 } from './twitchRewardService.js';
 import type { TwitchRewardRedemption } from './twitchHelix.js';
+import {
+  enqueuePendingSpecificRedemptions,
+  enqueueSpecificRedemption,
+  playChatCommand,
+  reconcileQueueRedemptionStatuses,
+} from './playbackCoordinator.js';
 
 export interface ChatMessageEventPayload {
   message_id?: string;
+  chatter_user_id?: string;
   chatter_user_login?: string;
   chatter_user_name?: string;
   message?: { text?: string };
@@ -29,7 +40,12 @@ export type ChatCommandPlaybackPort = {
   playGif(provider: string, externalId: string): Promise<void>;
 };
 
-export type ChatCommandProcessStatus = 'played' | 'ignored' | 'failed';
+export type ChatCommandProcessStatus =
+  | 'played'
+  | 'queued'
+  | 'blocked'
+  | 'ignored'
+  | 'failed';
 
 export type ChatCommandListenerState =
   | 'disconnected'
@@ -86,17 +102,6 @@ function rememberMessage(messageId: string | undefined): boolean {
   return true;
 }
 
-function defaultPlaybackPort(paths: AppPaths, db: BetterDatabase): ChatCommandPlaybackPort {
-  return {
-    playClip(clipId) {
-      playClipById(paths, db, clipId);
-    },
-    async playGif(provider, externalId) {
-      await playMediaSearchById(paths, db, provider, externalId);
-    },
-  };
-}
-
 export async function processChatCommandMessage(
   paths: AppPaths,
   db: BetterDatabase,
@@ -109,7 +114,35 @@ export async function processChatCommandMessage(
   if (!row) return 'ignored';
   if (!rememberMessage(event.message_id)) return 'ignored';
 
-  const port = playbackPort ?? defaultPlaybackPort(paths, db);
+  if (!playbackPort) {
+    const outcome = await playChatCommand(paths, db, {
+      commandId: row.id,
+      viewerId: event.chatter_user_id ?? null,
+      viewerLogin: event.chatter_user_login ?? null,
+      viewerName: event.chatter_user_name ?? null,
+    });
+    const commandDto = getChatCommandDtoById(db, row.id);
+    logChatActivity(db, {
+      category: 'command',
+      status: outcome.status,
+      commandText: row.command,
+      viewerName: event.chatter_user_name ?? event.chatter_user_login ?? null,
+      mediaTitle: commandDto?.media_title ?? null,
+      detail:
+        outcome.status === 'blocked'
+          ? outcome.reason
+          : outcome.status === 'failed'
+            ? outcome.error
+            : null,
+    });
+    if (outcome.status === 'played') return 'played';
+    if (outcome.status === 'queued') return 'queued';
+    if (outcome.status === 'blocked') return 'blocked';
+    logger.warn(`chat command ${row.command} failed: ${outcome.error}`);
+    return 'failed';
+  }
+
+  const port = playbackPort;
   try {
     if (row.clip_id != null) {
       port.playClip(row.clip_id);
@@ -207,8 +240,8 @@ export function refreshChatCommandListener(paths: AppPaths): ChatCommandListener
           currentDb,
           event as ChatMessageEventPayload,
         ).then((result) => {
-          if (result === 'played') {
-            logger.info('chat command processed');
+          if (result === 'played' || result === 'queued') {
+            logger.info(`chat command processed (${result})`);
           }
         });
         return;
@@ -221,8 +254,10 @@ export function refreshChatCommandListener(paths: AppPaths): ChatCommandListener
           },
         )
           .then((result) => {
-            if (result) {
-              logger.info('channel points redemption recorded');
+            if (!result) return;
+            logger.info('channel points redemption recorded');
+            if (result.kind === 'command' && result.local_status === 'queued') {
+              enqueueSpecificRedemption(currentDb, result);
             }
           })
           .catch((err) => {
@@ -233,9 +268,16 @@ export function refreshChatCommandListener(paths: AppPaths): ChatCommandListener
     onStateChange: (state, error) => {
       onConnectionState(state, error);
       if (state === 'listening') {
-        void syncAllRewardsWithTwitch(db).catch((err) => {
-          logger.warn('twitch reward sync failed', err);
-        });
+        void (async () => {
+          try {
+            await syncAllRewardsWithTwitch(db);
+            await reconcilePendingRedemptions(db);
+            enqueuePendingSpecificRedemptions(db);
+            await reconcileQueueRedemptionStatuses(db);
+          } catch (err) {
+            logger.warn('twitch reward sync failed', err);
+          }
+        })();
       }
     },
   });

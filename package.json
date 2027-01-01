@@ -26,6 +26,7 @@
     "test:chat-commands": "node scripts/chat-commands-smoke.mjs",
     "test:chat-commands:helpers": "tsx scripts/chat-commands-helpers-smoke.ts",
     "test:channel-points": "node scripts/channel-points-smoke.mjs",
+    "test:paid-queue": "node scripts/paid-queue-smoke.mjs",
     "start": "npm --workspace backend run start",
     "installer:win": "powershell -ExecutionPolicy Bypass -File scripts/build-installer.ps1",
     "publish:release": "node scripts/publish-release.mjs --skip-build",

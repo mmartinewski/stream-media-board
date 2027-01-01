@@ -14,8 +14,10 @@ import { getClipById } from '../db/repositories/clips.js';
 import { getMediaSearchCacheEntry } from '../db/repositories/mediaSearchCache.js';
 import { HttpError } from '../middleware/errorHandler.js';
 import { playAlertMediaTrigger } from '../services/alertMediaTriggerPlayback.js';
-import { playClipById } from '../services/clipPlayback.js';
-import { playMediaSearchById } from '../services/mediaSearchPlayback.js';
+import {
+  playClipUnpaid,
+  playMediaSearchUnpaid,
+} from '../services/playbackCoordinator.js';
 import {
   cacheEntryHasValidFiles,
   mediaSearchResultFromCacheRow,
@@ -193,7 +195,7 @@ export function alertTriggersRouter(): Router {
           if (trigger.clip_id == null) {
             throw new HttpError(404, 'Clip trigger is invalid.', 'alert_trigger_invalid');
           }
-          const result = playClipById(paths, db, trigger.clip_id);
+          const result = playClipUnpaid(paths, db, trigger.clip_id);
           res.json({ status: 'triggered', kind, playback: result });
           return;
         }
@@ -202,7 +204,7 @@ export function alertTriggersRouter(): Router {
           throw new HttpError(404, 'GIF trigger is invalid.', 'alert_trigger_invalid');
         }
 
-        const result = await playMediaSearchById(
+        const result = await playMediaSearchUnpaid(
           paths,
           db,
           trigger.gif_provider,

@@ -47,6 +47,9 @@ interface BrowserSourcePlayEvent {
   videoCrop?: { x: number; y: number; width: number; height: number };
   displayDurationSec?: number;
   minimumDisplaySec?: number;
+  playbackToken?: string;
+  queueItemId?: number;
+  maxDisplayDurationSec?: number;
 }
 
 interface BrowserSourceStopEvent {
@@ -81,12 +84,38 @@ type BrowserSourceSseEvent =
 type TodoPhase = 'hidden' | 'entering' | 'visible' | 'exiting';
 
 function waitForVideoMetadata(video: HTMLVideoElement): Promise<void> {
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     if (video.readyState >= HTMLMediaElement.HAVE_METADATA) {
       resolve();
       return;
     }
-    video.addEventListener('loadedmetadata', () => resolve(), { once: true });
+    const onLoaded = () => {
+      video.removeEventListener('error', onError);
+      resolve();
+    };
+    const onError = () => {
+      video.removeEventListener('loadedmetadata', onLoaded);
+      reject(new Error('video_load_failed'));
+    };
+    video.addEventListener('loadedmetadata', onLoaded, { once: true });
+    video.addEventListener('error', onError, { once: true });
+  });
+}
+
+function sendPlaybackAck(
+  token: string,
+  phase: 'started' | 'completed' | 'failed',
+): void {
+  void fetch(
+    `/api/browser-source/playback/${encodeURIComponent(token)}/${phase}`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{}',
+      keepalive: true,
+    },
+  ).catch(() => {
+    /* Acknowledgements are best-effort; the backend watchdog recovers. */
   });
 }
 
@@ -336,6 +365,81 @@ export default function BrowserSourcePage() {
   const detachEndWatchRef = useRef<(() => void) | null>(null);
   const mediaFadeTargetRef = useRef<HTMLDivElement | null>(null);
   const fadeInCancelRef = useRef<(() => void) | null>(null);
+  const trackedPlaybackRef = useRef<{
+    token: string;
+    generation: number;
+    started: boolean;
+    completed: boolean;
+    failed: boolean;
+  } | null>(null);
+
+  const failTrackedPlayback = useCallback(() => {
+    const active = trackedPlaybackRef.current;
+    if (!active || active.completed || active.failed) return;
+    active.failed = true;
+    sendPlaybackAck(active.token, 'failed');
+  }, []);
+
+  const beginTrackedPlayback = useCallback(
+    (event: BrowserSourcePlayEvent, generation: number) => {
+      const previous = trackedPlaybackRef.current;
+      if (
+        previous &&
+        previous.token !== event.playbackToken &&
+        !previous.completed &&
+        !previous.failed
+      ) {
+        previous.failed = true;
+        sendPlaybackAck(previous.token, 'failed');
+      }
+      trackedPlaybackRef.current = event.playbackToken
+        ? {
+            token: event.playbackToken,
+            generation,
+            started: false,
+            completed: false,
+            failed: false,
+          }
+        : null;
+    },
+    [],
+  );
+
+  const markTrackedStarted = useCallback((generation: number) => {
+    const active = trackedPlaybackRef.current;
+    if (
+      !active ||
+      active.generation !== generation ||
+      active.started ||
+      active.completed ||
+      active.failed
+    ) {
+      return;
+    }
+    active.started = true;
+    sendPlaybackAck(active.token, 'started');
+  }, []);
+
+  const markTrackedCompleted = useCallback(() => {
+    const active = trackedPlaybackRef.current;
+    if (!active || active.completed || active.failed) return;
+    active.completed = true;
+    sendPlaybackAck(active.token, 'completed');
+  }, []);
+
+  const markTrackedFailed = useCallback((generation: number) => {
+    const active = trackedPlaybackRef.current;
+    if (
+      !active ||
+      active.generation !== generation ||
+      active.completed ||
+      active.failed
+    ) {
+      return;
+    }
+    active.failed = true;
+    sendPlaybackAck(active.token, 'failed');
+  }, []);
 
   const cancelFadeIn = useCallback(() => {
     fadeInCancelRef.current?.();
@@ -433,6 +537,7 @@ export default function BrowserSourcePage() {
   }, []);
 
   const stopAllPlayback = useCallback(() => {
+    failTrackedPlayback();
     generationRef.current += 1;
     clearFadeOutFallback();
     clearImageEndTimer();
@@ -450,7 +555,7 @@ export default function BrowserSourcePage() {
     setVideoSlotLayout(null);
     setVideoCropStyles(null);
     setSlotMediaUrl(null);
-  }, [cancelFadeIn, clearAudio, clearFadeOutFallback, clearImage, clearImageEndTimer, clearVideo, detachEndWatch]);
+  }, [cancelFadeIn, clearAudio, clearFadeOutFallback, clearImage, clearImageEndTimer, clearVideo, detachEndWatch, failTrackedPlayback]);
 
   const addHighlightedItems = useCallback((highlights: TodoItemHighlight[]) => {
     if (highlights.length === 0) return;
@@ -575,6 +680,7 @@ export default function BrowserSourcePage() {
   }, []);
 
   const finishFadeOut = useCallback(() => {
+    markTrackedCompleted();
     clearFadeOutFallback();
     clearImageEndTimer();
     setSlotFrameReady(false);
@@ -586,7 +692,7 @@ export default function BrowserSourcePage() {
     const image = imageRef.current;
     if (video?.getAttribute('src')) clearVideo();
     if (image?.getAttribute('src')) clearImage();
-  }, [clearFadeOutFallback, clearImage, clearImageEndTimer, clearVideo]);
+  }, [clearFadeOutFallback, clearImage, clearImageEndTimer, clearVideo, markTrackedCompleted]);
 
   const startFadeOut = useCallback(() => {
     if (fadeOutStartedRef.current) return;
@@ -611,10 +717,29 @@ export default function BrowserSourcePage() {
   }, [cancelFadeIn, clearFadeOutFallback, detachEndWatch, finishFadeOut]);
 
   const attachFadeOutWatch = useCallback(
-    (video: HTMLVideoElement, minimumDisplaySec?: number, loop = false) => {
+    (
+      video: HTMLVideoElement,
+      minimumDisplaySec?: number,
+      loop = false,
+      maxDisplayDurationSec?: number,
+    ) => {
       detachEndWatch();
       clearImageEndTimer();
       fadeOutStartedRef.current = false;
+
+      // Paid looping clips keep looping until the configured duration, then
+      // fade out normally and acknowledge completion.
+      const maxSec = Number(maxDisplayDurationSec);
+      if (Number.isFinite(maxSec) && maxSec > 0) {
+        useMinDisplayTimerRef.current = true;
+        const outMs = fadeRef.current.outMs;
+        const fadeLeadSec = outMs > 0 ? outMs / 1000 + 0.1 : 0;
+        const fadeLeadMs = Math.max(0, (maxSec - fadeLeadSec) * 1000);
+        imageEndTimerRef.current = setTimeout(() => {
+          startFadeOut();
+        }, fadeLeadMs);
+        return;
+      }
 
       // Looping clips never fade out or end on their own; they only stop via
       // an explicit stop or when another play event replaces them.
@@ -687,6 +812,7 @@ export default function BrowserSourcePage() {
       commitFade(fade);
       setMirrored(event.mirror === true);
       const gen = ++generationRef.current;
+      beginTrackedPlayback(event, gen);
       clearAudio();
       clearImage();
       clearImageEndTimer();
@@ -733,7 +859,12 @@ export default function BrowserSourcePage() {
           setVideoCropStyles,
         );
 
-        attachFadeOutWatch(video, event.minimumDisplaySec, event.loop === true);
+        attachFadeOutWatch(
+          video,
+          event.minimumDisplaySec,
+          event.loop === true,
+          event.maxDisplayDurationSec,
+        );
         const shouldLoop =
           event.loop === true ||
           resolveMinimumDisplayLoop(video, event.minimumDisplaySec);
@@ -742,19 +873,26 @@ export default function BrowserSourcePage() {
         video.pause();
         video.currentTime = 0;
         beginMediaFadeIn(gen, fade.inMs, () => {
-          void video.play().catch(() => {
-            if (gen === generationRef.current) {
-              startFadeOut();
-            }
-          });
+          void video
+            .play()
+            .then(() => {
+              if (gen === generationRef.current) markTrackedStarted(gen);
+            })
+            .catch(() => {
+              if (gen === generationRef.current) {
+                markTrackedFailed(gen);
+                startFadeOut();
+              }
+            });
         });
       } catch {
         if (gen === generationRef.current) {
+          markTrackedFailed(gen);
           startFadeOut();
         }
       }
     },
-    [attachFadeOutWatch, beginMediaFadeIn, cancelFadeIn, clearAudio, clearFadeOutFallback, clearImage, clearImageEndTimer, commitFade, detachEndWatch, resolveFadeForEvent, startFadeOut, mode],
+    [attachFadeOutWatch, beginMediaFadeIn, beginTrackedPlayback, cancelFadeIn, clearAudio, clearFadeOutFallback, clearImage, clearImageEndTimer, commitFade, detachEndWatch, markTrackedFailed, markTrackedStarted, resolveFadeForEvent, startFadeOut, mode],
   );
 
   const playImageClip = useCallback(
@@ -766,6 +904,7 @@ export default function BrowserSourcePage() {
       commitFade(fade);
       setMirrored(false);
       const gen = ++generationRef.current;
+      beginTrackedPlayback(event, gen);
       clearAudio();
       clearVideo();
       clearImageEndTimer();
@@ -807,6 +946,7 @@ export default function BrowserSourcePage() {
         );
 
         beginMediaFadeIn(gen, fade.inMs);
+        markTrackedStarted(gen);
 
         const fadeLeadSec = fade.outMs > 0 ? fade.outMs / 1000 + 0.1 : 0;
         const fadeLeadMs = Math.max(0, (safeDurationSec - fadeLeadSec) * 1000);
@@ -816,13 +956,17 @@ export default function BrowserSourcePage() {
         }, fadeLeadMs);
       } catch {
         if (gen === generationRef.current) {
+          markTrackedFailed(gen);
           startFadeOut();
         }
       }
     },
     [
       beginMediaFadeIn,
+      beginTrackedPlayback,
       cancelFadeIn,
+      markTrackedFailed,
+      markTrackedStarted,
       clearAudio,
       clearFadeOutFallback,
       clearImageEndTimer,
@@ -841,6 +985,7 @@ export default function BrowserSourcePage() {
       if (!audio) return;
 
       const gen = ++generationRef.current;
+      beginTrackedPlayback(event, gen);
       clearVideo();
       clearImage();
       setShowingImage(false);
@@ -858,14 +1003,17 @@ export default function BrowserSourcePage() {
           audio.pause();
           audio.removeAttribute('src');
           audio.load();
+          return;
         }
+        markTrackedStarted(gen);
       } catch {
         if (gen === generationRef.current) {
+          markTrackedFailed(gen);
           clearAudio();
         }
       }
     },
-    [clearAudio, clearFadeOutFallback, clearVideo, detachEndWatch],
+    [beginTrackedPlayback, clearAudio, clearFadeOutFallback, clearVideo, detachEndWatch, markTrackedFailed, markTrackedStarted],
   );
 
   useEffect(() => {
@@ -961,6 +1109,7 @@ export default function BrowserSourcePage() {
   };
 
   const handleAudioEnded = () => {
+    markTrackedCompleted();
     clearAudio();
   };
 

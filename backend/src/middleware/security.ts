@@ -142,6 +142,11 @@ export function isPublicApiRequest(methodRaw: string, pathRaw: string): boolean 
     }
     if (path === '/webhooks/twitch/events') return true;
     if (path === '/webhooks/streamerbot/events') return true;
+    if (
+      /^\/browser-source\/playback\/[a-f0-9]{64}\/(started|completed|failed)$/.test(path)
+    ) {
+      return true;
+    }
   }
 
   return false;

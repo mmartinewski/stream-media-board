@@ -7,7 +7,8 @@ import {
   ListViewIcon,
   useDashboardView,
 } from '../contexts/DashboardViewContext';
-import { api, type CategorySummary } from '../lib/api';
+import { api, ApiError, type CategorySummary } from '../lib/api';
+import ConfirmDialog from './ui/ConfirmDialog';
 import { APP_SHELL_H_PADDING } from '../lib/appShellLayout';
 import { getBrowserOverlayUrl } from '../lib/overlay';
 import { IN_CATEGORY_SEARCH_PARAM, isInCategorySearch } from '../lib/browseSearchScope';
@@ -54,6 +55,7 @@ export default function MediaToolbar() {
   };
 
   const [stoppingAll, setStoppingAll] = useState(false);
+  const [confirmPaidStop, setConfirmPaidStop] = useState(false);
   const [controlsOpen, setControlsOpen] = useState(false);
   const [playbackVolume, setPlaybackVolume] = useState(75);
   const [globalVolumeSaving, setGlobalVolumeSaving] = useState(false);
@@ -195,12 +197,20 @@ export default function MediaToolbar() {
     }, 400);
   };
 
-  const handleStopAll = async () => {
+  const handleStopAll = async (confirmPaid = false) => {
     setStoppingAll(true);
     try {
-      await api.stop();
-      showToast('All overlays stopped.', 'success');
+      const result = await api.stop(
+        confirmPaid ? { confirm_paid_stop: true } : undefined,
+      );
+      setConfirmPaidStop(false);
+      const warnings = result.warnings?.length ? ` ${result.warnings.join(' ')}` : '';
+      showToast(`All overlays stopped.${warnings}`, 'success');
     } catch (err) {
+      if (err instanceof ApiError && err.code === 'paid_queue_active') {
+        setConfirmPaidStop(true);
+        return;
+      }
       showToast(err instanceof Error ? err.message : String(err), 'error');
     } finally {
       setStoppingAll(false);
@@ -229,6 +239,20 @@ export default function MediaToolbar() {
 
   return (
     <>
+      {confirmPaidStop ? (
+        <ConfirmDialog
+          title="Stop all while paid queue is active?"
+          description="Pending and playing paid items will be canceled. Channel Points redemptions are refunded via Twitch where possible; Bits Power-ups are not refundable."
+          confirmLabel="Stop all"
+          cancelLabel="Cancel"
+          busyLabel="Stopping…"
+          busy={stoppingAll}
+          onCancel={() => {
+            if (!stoppingAll) setConfirmPaidStop(false);
+          }}
+          onConfirm={() => void handleStopAll(true)}
+        />
+      ) : null}
       {toast
         ? createPortal(
             <div

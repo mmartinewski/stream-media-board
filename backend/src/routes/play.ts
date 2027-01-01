@@ -3,15 +3,29 @@ import type { AppPaths } from '../config/paths.js';
 import { getDb } from '../db/connection.js';
 import { parseOptionalLayoutAreaId } from '../db/repositories/layoutAreas.js';
 import { HttpError } from '../middleware/errorHandler.js';
-import { publishBrowserSourceStopAll } from '../services/browserSourceHub.js';
-import { playClipById } from '../services/clipPlayback.js';
+import {
+  playClipUnpaid,
+  stopAllPlaybackCoordinated,
+} from '../services/playbackCoordinator.js';
 
 export function playRouter(paths: AppPaths): Router {
   const router = Router();
 
-  router.post('/stop', (_req, res) => {
-    publishBrowserSourceStopAll();
-    res.json({ status: 'stopped', playback: 'browser_source' });
+  router.post('/stop', (req: Request, res: Response, next: NextFunction) => {
+    void (async () => {
+      try {
+        const db = getDb(paths.databaseFile);
+        const body = (req.body ?? {}) as { confirm_paid_stop?: unknown };
+        const result = await stopAllPlaybackCoordinated(
+          paths,
+          db,
+          body.confirm_paid_stop === true,
+        );
+        res.json({ playback: 'browser_source', ...result });
+      } catch (err) {
+        next(err);
+      }
+    })();
   });
 
   router.post('/:id/play', (req: Request, res: Response, next: NextFunction) => {
@@ -20,7 +34,7 @@ export function playRouter(paths: AppPaths): Router {
       const db = getDb(paths.databaseFile);
       const body = (req.body ?? {}) as { layout_area_id?: unknown };
       const requestedLayoutAreaId = parseOptionalLayoutAreaId(body.layout_area_id);
-      const result = playClipById(paths, db, id, requestedLayoutAreaId);
+      const result = playClipUnpaid(paths, db, id, requestedLayoutAreaId);
       res.json(result);
     } catch (err) {
       next(err);

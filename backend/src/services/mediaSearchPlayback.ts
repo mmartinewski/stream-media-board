@@ -41,6 +41,15 @@ export interface MediaSearchPlaybackResult {
   cached: boolean;
 }
 
+export interface PreparedMediaSearchPlayback {
+  playEvent: BrowserSourcePlayEvent;
+  provider: string;
+  externalId: string;
+  isAnimated: boolean;
+  cached: boolean;
+  expectedDurationMs: number | null;
+}
+
 function buildMediaSearchPlayEvent(
   gif: MediaSearchResult,
   cacheRow: MediaSearchCacheRow | null,
@@ -82,13 +91,13 @@ function buildMediaSearchPlayEvent(
   };
 }
 
-export async function playMediaSearchById(
+export async function prepareMediaSearchPlayback(
   paths: AppPaths,
   db: BetterDatabase,
   providerRaw: string,
   externalIdRaw: string,
   requestedLayoutAreaId?: number | null,
-): Promise<MediaSearchPlaybackResult> {
+): Promise<PreparedMediaSearchPlayback> {
   const provider = parseMediaSearchProvider(providerRaw);
   const externalId = parseMediaSearchExternalId(provider, externalIdRaw);
   const integration = getGiphyIntegrationSettings(db);
@@ -143,7 +152,37 @@ export async function playMediaSearchById(
     layoutArea,
     orientation,
   );
+  const displaySec =
+    playEvent.displayDurationSec ?? playEvent.minimumDisplaySec ?? null;
 
+  return {
+    playEvent,
+    provider,
+    externalId,
+    isAnimated: gif.isAnimated,
+    cached,
+    expectedDurationMs:
+      displaySec != null && Number.isFinite(Number(displaySec))
+        ? Math.round(Number(displaySec) * 1000)
+        : null,
+  };
+}
+
+export async function playMediaSearchById(
+  paths: AppPaths,
+  db: BetterDatabase,
+  providerRaw: string,
+  externalIdRaw: string,
+  requestedLayoutAreaId?: number | null,
+): Promise<MediaSearchPlaybackResult> {
+  const prepared = await prepareMediaSearchPlayback(
+    paths,
+    db,
+    providerRaw,
+    externalIdRaw,
+    requestedLayoutAreaId,
+  );
+  const { playEvent } = prepared;
   publishBrowserSourceStopForEvent(playEvent);
   publishBrowserSourceEvent(playEvent);
 
@@ -151,9 +190,9 @@ export async function playMediaSearchById(
     status: 'playing',
     playback: 'browser_source',
     connected_clients: browserSourceClientsForEvent(playEvent),
-    provider,
-    external_id: externalId,
-    is_animated: gif.isAnimated,
-    cached,
+    provider: prepared.provider,
+    external_id: prepared.externalId,
+    is_animated: prepared.isAnimated,
+    cached: prepared.cached,
   };
 }

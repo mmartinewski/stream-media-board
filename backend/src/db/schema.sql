@@ -258,3 +258,63 @@ CREATE INDEX IF NOT EXISTS idx_reward_redemptions_pending
     ON chat_reward_redemptions(twitch_status, redeemed_at);
 CREATE INDEX IF NOT EXISTS idx_reward_redemptions_reward
     ON chat_reward_redemptions(reward_config_id, twitch_status);
+
+CREATE TABLE IF NOT EXISTS paid_playback_queue (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    lane_key TEXT NOT NULL,
+    stage_category_id INTEGER,
+    redemption_local_id INTEGER,
+    redemption_id TEXT,
+    command_id INTEGER,
+    media_source TEXT NOT NULL CHECK (media_source IN ('clip', 'gif')),
+    clip_id INTEGER,
+    gif_provider TEXT,
+    gif_external_id TEXT,
+    media_title TEXT,
+    viewer_id TEXT,
+    viewer_login TEXT,
+    viewer_name TEXT,
+    cost INTEGER NOT NULL DEFAULT 0,
+    currency TEXT NOT NULL DEFAULT 'channel_points'
+        CHECK (currency IN ('channel_points', 'bits')),
+    status TEXT NOT NULL DEFAULT 'queued'
+        CHECK (status IN ('queued', 'playing', 'completed', 'failed', 'canceled')),
+    playback_token TEXT UNIQUE,
+    redeemed_at TEXT NOT NULL,
+    enqueued_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    started_at TEXT,
+    completed_at TEXT,
+    canceled_at TEXT,
+    max_display_duration_sec INTEGER,
+    expected_duration_ms INTEGER,
+    watchdog_at INTEGER,
+    error TEXT,
+    credit_released INTEGER NOT NULL DEFAULT 0 CHECK (credit_released IN (0, 1)),
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (redemption_local_id)
+        REFERENCES chat_reward_redemptions(id) ON DELETE SET NULL,
+    FOREIGN KEY (command_id) REFERENCES chat_commands(id) ON DELETE SET NULL
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_paid_queue_redemption
+    ON paid_playback_queue(redemption_local_id)
+    WHERE redemption_local_id IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_paid_queue_playing_lane
+    ON paid_playback_queue(lane_key)
+    WHERE status = 'playing';
+CREATE INDEX IF NOT EXISTS idx_paid_queue_lane_status
+    ON paid_playback_queue(lane_key, status, redeemed_at, id);
+
+CREATE TABLE IF NOT EXISTS chat_activity_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    category TEXT NOT NULL CHECK (category IN ('command', 'reward', 'queue')),
+    status TEXT NOT NULL,
+    command_text TEXT,
+    viewer_name TEXT,
+    media_title TEXT,
+    detail TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_chat_activity_created
+    ON chat_activity_log(id DESC);

@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import type { Database as BetterDatabase } from 'better-sqlite3';
 import type { AppPaths } from '../config/paths.js';
-import { getClipById } from '../db/repositories/clips.js';
+import { getClipById, type ClipRow } from '../db/repositories/clips.js';
 import { getPlaybackVolume } from '../db/repositories/settings.js';
 import { resolveStageCategoryForClip } from '../db/repositories/stageCategories.js';
 import { assertBinaries } from '../lib/binaries.js';
@@ -27,12 +27,26 @@ export interface ClipPlaybackResult {
   stage_category_name?: string;
 }
 
-export function playClipById(
+export interface PreparedClipPlayback {
+  playEvent: BrowserSourcePlayEvent;
+  row: ClipRow;
+  stageCategory: ReturnType<typeof resolveStageCategoryForClip> | null;
+  durationMs: number | null;
+}
+
+function clipDurationMs(row: ClipRow): number | null {
+  const start = Number(row.start_time.split(':').reduce((acc, part) => acc * 60 + Number(part), 0));
+  const end = Number(row.end_time.split(':').reduce((acc, part) => acc * 60 + Number(part), 0));
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) return null;
+  return Math.round((end - start) * 1000);
+}
+
+export function prepareClipPlayback(
   paths: AppPaths,
   db: BetterDatabase,
   clipId: number,
   requestedLayoutAreaId?: number | null,
-): ClipPlaybackResult {
+): PreparedClipPlayback {
   assertBinaries(paths);
   const row = getClipById(db, clipId);
   if (!row) {
@@ -86,6 +100,18 @@ export function playClipById(
       playbackVolume,
     };
   }
+
+  return { playEvent, row, stageCategory, durationMs: clipDurationMs(row) };
+}
+
+export function playClipById(
+  paths: AppPaths,
+  db: BetterDatabase,
+  clipId: number,
+  requestedLayoutAreaId?: number | null,
+): ClipPlaybackResult {
+  const prepared = prepareClipPlayback(paths, db, clipId, requestedLayoutAreaId);
+  const { playEvent, row, stageCategory } = prepared;
 
   // Categories are independent surfaces: replacing a clip stops only its category.
   publishBrowserSourceStopForEvent(playEvent);

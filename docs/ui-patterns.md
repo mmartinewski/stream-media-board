@@ -235,6 +235,13 @@ Referência: `frontend/src/components/chatCommands/ChannelPointsRewardFields.tsx
 - **Pending redemptions** lista somente Channel Points `UNFULFILLED`, com estados de carregando/vazio/erro, horário e duração formatados com `Intl`, status local e ação única **Cancel & refund**. A ação usa `ConfirmDialog`; em erro o modal e a linha permanecem, com toast. O botão **Refresh** reconcilia com a Twitch sem cancelar automaticamente nada.
 - Datas/horas e durações usam `Intl.DateTimeFormat`/`Intl.NumberFormat` no idioma ativo; nenhum texto novo é hardcoded.
 
+## Fila paga, duração de loop e Stop all
+
+- A tela **Chat commands** inclui o campo **Paid loop clip duration** (label exato) com unidade em segundos, ajuda de range 1–300 e botão de salvar próprio; validação e mensagem de erro ficam inline, e o valor só muda com a resposta do servidor.
+- **Recent activity** aparece como seção na mesma tela, com carregando/vazio/erro, Refresh e horário em `Intl.DateTimeFormat`.
+- O botão **Stop all** do MediaToolbar trata `paid_queue_active` (409) abrindo `ConfirmDialog`; confirmar reenvia com `confirm_paid_stop` e o toast final inclui avisos de itens não reembolsáveis (Bits).
+- O browser source não tem UI administrativa: ele apenas envia os acks de playback com o token recebido e, em loop pago, aplica `maxDisplayDurationSec` com fade antes do `completed`.
+
 ## Checklist overlay timers
 
 - `max_display_seconds` controls the checklist panel when shown manually or already visible; `0`/empty means it stays until manual Hide.

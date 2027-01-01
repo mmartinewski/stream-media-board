@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import type {
+  ChatActivityDto,
   ChatCommandDto,
   ChatCommandMediaOption,
   ChatRewardRedemptionDto,
@@ -176,6 +177,9 @@ export default function ChatCommandsPage() {
   );
   const [wildcardError, setWildcardError] = useState<string | null>(null);
   const [wildcardSaving, setWildcardSaving] = useState(false);
+  const [loopDurationDraft, setLoopDurationDraft] = useState('10');
+  const [loopDurationError, setLoopDurationError] = useState<string | null>(null);
+  const [loopDurationSaving, setLoopDurationSaving] = useState(false);
   const [resyncing, setResyncing] = useState(false);
 
   const [pending, setPending] = useState<ChatRewardRedemptionDto[]>([]);
@@ -186,6 +190,11 @@ export default function ChatCommandsPage() {
   const [canceling, setCanceling] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const pendingSeq = useRef(0);
+
+  const [activity, setActivity] = useState<ChatActivityDto[]>([]);
+  const [activityLoading, setActivityLoading] = useState(true);
+  const [activityError, setActivityError] = useState<string | null>(null);
+  const [activityRefreshing, setActivityRefreshing] = useState(false);
 
   const loadCommands = useCallback(async (nextQuery: string) => {
     const seq = ++commandSeq.current;
@@ -234,6 +243,8 @@ export default function ChatCommandsPage() {
         ),
       );
       setWildcardError(null);
+      setLoopDurationDraft(String(res.paid_loop_clip_duration_seconds));
+      setLoopDurationError(null);
     },
     [t],
   );
@@ -279,10 +290,26 @@ export default function ChatCommandsPage() {
     void loadStatus();
   }, [loadStatus]);
 
+  const loadActivity = useCallback(async (refreshing = false) => {
+    if (refreshing) setActivityRefreshing(true);
+    else setActivityLoading(true);
+    setActivityError(null);
+    try {
+      const res = await api.getChatActivity(30);
+      setActivity(res.activity);
+    } catch (err) {
+      setActivityError(err instanceof Error ? err.message : String(err));
+    } finally {
+      if (refreshing) setActivityRefreshing(false);
+      else setActivityLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
     void loadRewards();
     void loadPending();
-  }, [loadRewards, loadPending]);
+    void loadActivity();
+  }, [loadRewards, loadPending, loadActivity]);
 
   useEffect(() => {
     if (status?.listener.state !== 'connecting') return;
@@ -483,6 +510,30 @@ export default function ChatCommandsPage() {
     }
   };
 
+  const handleSaveLoopDuration = async () => {
+    if (loopDurationSaving) return;
+    const value = Number(loopDurationDraft);
+    if (!Number.isInteger(value) || value < 1 || value > 300) {
+      setLoopDurationError(t('rewards.loopDurationError'));
+      return;
+    }
+    setLoopDurationSaving(true);
+    setLoopDurationError(null);
+    try {
+      const res = await api.updateRewardSettings({
+        paid_loop_clip_duration_seconds: value,
+      });
+      applyRewardsSettings(res);
+      showToast(t('rewards.durationSaved'), 'success');
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      setLoopDurationError(message);
+      showToast(message, 'error');
+    } finally {
+      setLoopDurationSaving(false);
+    }
+  };
+
   const handleResyncRewards = async () => {
     if (resyncing) return;
     setResyncing(true);
@@ -508,6 +559,7 @@ export default function ChatCommandsPage() {
       const res = await api.reconcileRedemptions();
       setPending(res.redemptions);
       showToast(t('pending.refreshed'), 'success');
+      void loadActivity(true);
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       showToast(t('pending.refreshError', { message }), 'error');
@@ -525,6 +577,7 @@ export default function ChatCommandsPage() {
       setPending((current) => current.filter((row) => row.id !== cancelTarget.id));
       setCancelTarget(null);
       showToast(t('pending.canceled'), 'success');
+      void loadActivity(true);
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       showToast(message, 'error');
@@ -930,6 +983,52 @@ export default function ChatCommandsPage() {
                     </button>
                   </div>
                 </div>
+
+                <div className="border-t border-surface/40 pt-3">
+                  <label
+                    htmlFor="paid-loop-clip-duration"
+                    className="block text-sm font-medium text-text"
+                  >
+                    {t('rewards.loopDurationLabel')}
+                  </label>
+                  <div className="mt-0.5 flex flex-wrap items-end gap-2">
+                    <div className="w-36">
+                      <input
+                        id="paid-loop-clip-duration"
+                        type="number"
+                        min={1}
+                        max={300}
+                        step={1}
+                        value={loopDurationDraft}
+                        disabled={loopDurationSaving}
+                        onChange={(event) => {
+                          setLoopDurationDraft(event.target.value);
+                          if (loopDurationError) setLoopDurationError(null);
+                        }}
+                        aria-invalid={loopDurationError ? true : undefined}
+                        className="w-full rounded-lg border border-surface/70 bg-bg px-3 py-2 text-sm text-text outline-none focus:border-accent disabled:opacity-50"
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void handleSaveLoopDuration()}
+                      disabled={loopDurationSaving}
+                      className={buttonClassName({ variant: 'secondary', size: 'sm' })}
+                    >
+                      {loopDurationSaving
+                        ? t('rewards.durationSaving')
+                        : t('rewards.saveDuration')}
+                    </button>
+                  </div>
+                  <p className="mt-1 text-xs text-text-muted">
+                    {t('rewards.loopDurationHelp')}
+                  </p>
+                  {loopDurationError ? (
+                    <p role="alert" className="mt-1 text-xs text-red-300">
+                      {loopDurationError}
+                    </p>
+                  ) : null}
+                </div>
               </div>
             ) : null}
           </section>
@@ -1044,6 +1143,77 @@ export default function ChatCommandsPage() {
                     </li>
                   );
                 })}
+              </ul>
+            )}
+          </section>
+
+          <section className="mb-5 rounded-xl border border-surface/60 bg-bg-soft/60 p-4">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h2 className="text-sm font-semibold text-text">{t('activity.title')}</h2>
+                <p className="mt-1 text-xs text-text-muted">{t('activity.description')}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => void loadActivity(true)}
+                disabled={activityRefreshing}
+                className={buttonClassName({ variant: 'secondary', size: 'sm' })}
+              >
+                {activityRefreshing ? t('activity.refreshing') : t('activity.refresh')}
+              </button>
+            </div>
+            {activityLoading ? (
+              <p role="status" className="mt-3 text-sm text-text-muted">
+                {t('activity.loading')}
+              </p>
+            ) : activityError ? (
+              <div className="mt-3 flex flex-wrap items-center gap-3">
+                <p className="text-sm text-red-300">
+                  {t('activity.loadError', { message: activityError })}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => void loadActivity()}
+                  className={buttonClassName({ variant: 'secondary', size: 'sm' })}
+                >
+                  {t('page.retry')}
+                </button>
+              </div>
+            ) : activity.length === 0 ? (
+              <p className="mt-3 text-sm text-text-muted">
+                <span className="font-medium text-text">{t('activity.emptyTitle')}.</span>{' '}
+                {t('activity.emptyDescription')}
+              </p>
+            ) : (
+              <ul className="mt-3 space-y-2">
+                {activity.map((entry) => (
+                  <li
+                    key={entry.id}
+                    className="flex flex-wrap items-start justify-between gap-2 rounded-lg border border-surface/40 bg-bg/30 px-3 py-2 text-xs"
+                  >
+                    <div className="min-w-0">
+                      <span className="mr-2 rounded bg-surface/40 px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-text-muted">
+                        {t(`activity.${entry.category}`)}
+                      </span>
+                      <span className="font-medium text-text">{entry.status}</span>
+                      {entry.command_text ? (
+                        <span className="ml-2 font-mono text-text-muted">{entry.command_text}</span>
+                      ) : null}
+                      {entry.media_title ? (
+                        <span className="ml-2 text-text-muted">· {entry.media_title}</span>
+                      ) : null}
+                      {entry.viewer_name ? (
+                        <span className="ml-2 text-text-muted">· {entry.viewer_name}</span>
+                      ) : null}
+                      {entry.detail ? (
+                        <p className="mt-0.5 break-words text-text-muted">{entry.detail}</p>
+                      ) : null}
+                    </div>
+                    <time dateTime={entry.created_at} className="shrink-0 text-text-muted/80">
+                      {formatDateTime(entry.created_at, locale)}
+                    </time>
+                  </li>
+                ))}
               </ul>
             )}
           </section>

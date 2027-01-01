@@ -135,6 +135,17 @@ export interface ChatRewardRedemptionDto {
   updated_at: string;
 }
 
+export interface ChatActivityDto {
+  id: number;
+  created_at: string;
+  category: 'command' | 'reward' | 'queue';
+  status: string;
+  command_text: string | null;
+  viewer_name: string | null;
+  media_title: string | null;
+  detail: string | null;
+}
+
 export interface RewardsSyncSummary {
   last_sync_at: string | null;
   last_sync_error: string | null;
@@ -150,6 +161,7 @@ export interface RewardsSyncSummary {
 
 export interface RewardsSettingsResponse {
   wildcard_reward: TwitchRewardConfigDto | null;
+  paid_loop_clip_duration_seconds: number;
   sync: RewardsSyncSummary;
 }
 
@@ -890,8 +902,21 @@ export const api = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ playback_volume }),
     }),
-  stop: () =>
-    request<{ status: string; playback?: string }>('/api/clips/stop', { method: 'POST' }),
+  stop: (body?: { confirm_paid_stop?: boolean }) =>
+    request<{
+      status: string;
+      playback?: string;
+      canceled_paid_items?: number;
+      warnings?: string[];
+    }>('/api/clips/stop', {
+      method: 'POST',
+      ...(body
+        ? {
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body),
+          }
+        : {}),
+    }),
   prefetchYoutube: (youtube_url: string) =>
     request<PrefetchResponse>('/api/clips/prefetch/', {
       method: 'POST',
@@ -1309,7 +1334,10 @@ export const api = {
     ),
   getRewardSettings: () =>
     request<RewardsSettingsResponse>('/api/chat-commands/rewards/settings'),
-  updateRewardSettings: (body: { wildcard_reward: ChannelPointsRewardMutation }) =>
+  updateRewardSettings: (body: {
+    wildcard_reward?: ChannelPointsRewardMutation;
+    paid_loop_clip_duration_seconds?: number;
+  }) =>
     request<RewardsSettingsResponse>('/api/chat-commands/rewards/settings', {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
@@ -1332,6 +1360,10 @@ export const api = {
     request<{ redemption: ChatRewardRedemptionDto }>(
       `/api/chat-commands/redemptions/${id}/cancel`,
       { method: 'POST' },
+    ),
+  getChatActivity: (limit = 30) =>
+    request<{ activity: ChatActivityDto[] }>(
+      `/api/chat-commands/activity?limit=${limit}`,
     ),
   getTwitchStatus: () =>
     request<TwitchIntegrationStatus>('/api/integrations/twitch/status'),
