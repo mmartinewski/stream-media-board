@@ -179,15 +179,18 @@ function channelPointsRewardSharedFields(draft: ChannelPointsRewardDraft) {
   const backgroundColor = draft.backgroundColor.trim();
   return {
     description: draft.description.trim(),
-    backgroundColor: backgroundColor || null,
-    isUserInputRequired: draft.isUserInputRequired,
-    shouldRedemptionsSkipRequestQueue: draft.shouldRedemptionsSkipRequestQueue,
-    isGlobalCooldownEnabled: draft.isGlobalCooldownEnabled,
-    globalCooldownSeconds: cooldownMinutes ? Number(cooldownMinutes) * 60 : null,
-    isMaxPerStreamEnabled: draft.isMaxPerStreamEnabled,
-    maxPerStream: maxPerStream ? Number(maxPerStream) : null,
-    isMaxPerUserPerStreamEnabled: draft.isMaxPerUserPerStreamEnabled,
-    maxPerUserPerStream: maxPerUserPerStream ? Number(maxPerUserPerStream) : null,
+    background_color: backgroundColor || null,
+    is_user_input_required: draft.isUserInputRequired,
+    should_redemptions_skip_request_queue:
+      draft.shouldRedemptionsSkipRequestQueue,
+    is_global_cooldown_enabled: draft.isGlobalCooldownEnabled,
+    global_cooldown_seconds: cooldownMinutes ? Number(cooldownMinutes) * 60 : null,
+    is_max_per_stream_enabled: draft.isMaxPerStreamEnabled,
+    max_per_stream: maxPerStream ? Number(maxPerStream) : null,
+    is_max_per_user_per_stream_enabled: draft.isMaxPerUserPerStreamEnabled,
+    max_per_user_per_stream: maxPerUserPerStream
+      ? Number(maxPerUserPerStream)
+      : null,
   };
 }
 

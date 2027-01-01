@@ -403,6 +403,25 @@ async function main() {
         enabled: true,
         title: 'Wildcard smoke',
         cost: 250,
+        backgroundColor: '#123456',
+      },
+    }),
+  });
+  assert(
+    r.status === 200 && r.json?.wildcard_reward?.background_color === '#123456',
+    'camelCase reward field aliases remain accepted for cached clients',
+    `${r.status} ${r.text}`,
+  );
+  r = await request({
+    method: 'PUT',
+    path: '/api/chat-commands/rewards/settings',
+    headers: authHeaders,
+    body: JSON.stringify({
+      wildcard_reward: {
+        action: 'save',
+        enabled: true,
+        title: 'Wildcard smoke',
+        cost: 250,
         is_global_cooldown_enabled: true,
       },
     }),

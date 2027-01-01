@@ -136,10 +136,10 @@ assert(
     enabledReward.title === 'Reward title' &&
     enabledReward.cost === 250 &&
     enabledReward.description === '' &&
-    enabledReward.backgroundColor === null &&
-    enabledReward.globalCooldownSeconds === null &&
-    enabledReward.maxPerStream === null &&
-    enabledReward.maxPerUserPerStream === null,
+    enabledReward.background_color === null &&
+    enabledReward.global_cooldown_seconds === null &&
+    enabledReward.max_per_stream === null &&
+    enabledReward.max_per_user_per_stream === null,
   'enabled reward serializes title, numeric cost and empty extra fields',
 );
 const detailedReward = buildChannelPointsRewardMutation(
@@ -164,15 +164,15 @@ const detailedReward = buildChannelPointsRewardMutation(
 );
 assert(
   detailedReward?.description === 'Prompt text' &&
-    detailedReward.backgroundColor === '#ffcc00' &&
-    detailedReward.isUserInputRequired === true &&
-    detailedReward.shouldRedemptionsSkipRequestQueue === true &&
-    detailedReward.isGlobalCooldownEnabled === true &&
-    detailedReward.globalCooldownSeconds === 5400 &&
-    detailedReward.isMaxPerStreamEnabled === true &&
-    detailedReward.maxPerStream === 3 &&
-    detailedReward.isMaxPerUserPerStreamEnabled === true &&
-    detailedReward.maxPerUserPerStream === 1,
+    detailedReward.background_color === '#ffcc00' &&
+    detailedReward.is_user_input_required === true &&
+    detailedReward.should_redemptions_skip_request_queue === true &&
+    detailedReward.is_global_cooldown_enabled === true &&
+    detailedReward.global_cooldown_seconds === 5400 &&
+    detailedReward.is_max_per_stream_enabled === true &&
+    detailedReward.max_per_stream === 3 &&
+    detailedReward.is_max_per_user_per_stream_enabled === true &&
+    detailedReward.max_per_user_per_stream === 1,
   'detailed reward serializes description, color, queue and cooldown/limit fields',
   JSON.stringify(detailedReward),
 );

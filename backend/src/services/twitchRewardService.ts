@@ -396,6 +396,14 @@ function rewardConfigChanged(
   );
 }
 
+function rewardBodyField(
+  body: Record<string, unknown>,
+  snakeKey: string,
+  camelKey: string,
+): unknown {
+  return body[snakeKey] !== undefined ? body[snakeKey] : body[camelKey];
+}
+
 export function parseChannelPointsRewardInput(
   raw: unknown,
 ): ChannelPointsRewardInput | undefined {
@@ -429,43 +437,57 @@ export function parseChannelPointsRewardInput(
     title: validateRewardTitle(body.title),
     cost: validateRewardCost(body.cost),
     description: validateRewardDescription(body.description),
-    backgroundColor: validateRewardBackgroundColor(body.background_color),
+    backgroundColor: validateRewardBackgroundColor(
+      rewardBodyField(body, 'background_color', 'backgroundColor'),
+    ),
     isUserInputRequired: parseOptionalRewardBoolean(
-      body.is_user_input_required,
+      rewardBodyField(body, 'is_user_input_required', 'isUserInputRequired'),
       'viewer input',
     ),
     shouldRedemptionsSkipRequestQueue: parseOptionalRewardBoolean(
-      body.should_redemptions_skip_request_queue,
+      rewardBodyField(
+        body,
+        'should_redemptions_skip_request_queue',
+        'shouldRedemptionsSkipRequestQueue',
+      ),
       'skip queue',
     ),
     isGlobalCooldownEnabled: parseOptionalRewardBoolean(
-      body.is_global_cooldown_enabled,
+      rewardBodyField(
+        body,
+        'is_global_cooldown_enabled',
+        'isGlobalCooldownEnabled',
+      ),
       'global cooldown',
     ),
     globalCooldownSeconds: validateOptionalRewardInteger(
-      body.global_cooldown_seconds,
+      rewardBodyField(body, 'global_cooldown_seconds', 'globalCooldownSeconds'),
       MIN_GLOBAL_COOLDOWN_SECONDS,
       MAX_GLOBAL_COOLDOWN_SECONDS,
       'invalid_reward_cooldown',
       `Cooldown must be between ${MIN_GLOBAL_COOLDOWN_SECONDS} and ${MAX_GLOBAL_COOLDOWN_SECONDS} seconds.`,
     ),
     isMaxPerStreamEnabled: parseOptionalRewardBoolean(
-      body.is_max_per_stream_enabled,
+      rewardBodyField(body, 'is_max_per_stream_enabled', 'isMaxPerStreamEnabled'),
       'max per stream',
     ),
     maxPerStream: validateOptionalRewardInteger(
-      body.max_per_stream,
+      rewardBodyField(body, 'max_per_stream', 'maxPerStream'),
       MIN_STREAM_LIMIT,
       MAX_STREAM_LIMIT,
       'invalid_reward_limit',
       `Max redemptions per stream must be between ${MIN_STREAM_LIMIT} and ${MAX_STREAM_LIMIT}.`,
     ),
     isMaxPerUserPerStreamEnabled: parseOptionalRewardBoolean(
-      body.is_max_per_user_per_stream_enabled,
+      rewardBodyField(
+        body,
+        'is_max_per_user_per_stream_enabled',
+        'isMaxPerUserPerStreamEnabled',
+      ),
       'max per user per stream',
     ),
     maxPerUserPerStream: validateOptionalRewardInteger(
-      body.max_per_user_per_stream,
+      rewardBodyField(body, 'max_per_user_per_stream', 'maxPerUserPerStream'),
       MIN_STREAM_LIMIT,
       MAX_STREAM_LIMIT,
       'invalid_reward_limit',

@@ -110,15 +110,15 @@ export interface ChannelPointsRewardMutation {
   title?: string;
   cost?: number;
   description?: string;
-  backgroundColor?: string | null;
-  isUserInputRequired?: boolean;
-  shouldRedemptionsSkipRequestQueue?: boolean;
-  isGlobalCooldownEnabled?: boolean;
-  globalCooldownSeconds?: number | null;
-  isMaxPerStreamEnabled?: boolean;
-  maxPerStream?: number | null;
-  isMaxPerUserPerStreamEnabled?: boolean;
-  maxPerUserPerStream?: number | null;
+  background_color?: string | null;
+  is_user_input_required?: boolean;
+  should_redemptions_skip_request_queue?: boolean;
+  is_global_cooldown_enabled?: boolean;
+  global_cooldown_seconds?: number | null;
+  is_max_per_stream_enabled?: boolean;
+  max_per_stream?: number | null;
+  is_max_per_user_per_stream_enabled?: boolean;
+  max_per_user_per_stream?: number | null;
 }
 
 export interface BitsPowerUpMutation {
