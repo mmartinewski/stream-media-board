@@ -90,19 +90,23 @@ export default function ShortFormDialog({
         aria-modal="true"
         aria-labelledby={titleId}
         aria-describedby={description ? descriptionId : undefined}
-        className="relative max-h-[90vh] w-full max-w-md overflow-y-auto rounded-xl border border-surface/70 bg-bg-soft p-5 shadow-2xl"
+        className="relative flex max-h-[90vh] w-full max-w-md flex-col overflow-hidden rounded-xl border border-surface/70 bg-bg-soft shadow-2xl"
       >
-        <h2 id={titleId} className="text-lg font-semibold tracking-tight text-text">
-          {title}
-        </h2>
-        {description ? (
-          <p id={descriptionId} className="mt-1 text-sm leading-6 text-text-muted">
-            {description}
-          </p>
-        ) : null}
-        <form onSubmit={handleSubmit}>
-          <div className="mt-4 space-y-3">{children}</div>
-          <div className="mt-5 flex justify-end gap-2">
+        <div className="shrink-0 px-5 pt-5">
+          <h2 id={titleId} className="text-lg font-semibold tracking-tight text-text">
+            {title}
+          </h2>
+          {description ? (
+            <p id={descriptionId} className="mt-1 text-sm leading-6 text-text-muted">
+              {description}
+            </p>
+          ) : null}
+        </div>
+        <form className="flex min-h-0 flex-1 flex-col" onSubmit={handleSubmit}>
+          <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-5 py-4">
+            {children}
+          </div>
+          <div className="flex shrink-0 justify-end gap-2 border-t border-surface/40 px-5 py-4">
             <button
               type="button"
               onClick={onCancel}

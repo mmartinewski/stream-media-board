@@ -57,7 +57,7 @@ Telas revisadas **não usam `window.confirm`, `window.alert` ou `window.prompt`*
 - Renderizar via `createPortal(..., document.body)`.
 - Overlay `fixed inset-0 z-[80] flex items-center justify-center p-4`, com backdrop `bg-black/70`.
 - O backdrop é um botão `aria-hidden="true"`, `tabIndex={-1}`, desabilitado durante operações assíncronas. `Escape`, clique no backdrop e o botão Cancelar fecham o modal quando não há operação em andamento.
-- Painel: `w-full max-w-md max-h-[90vh] overflow-y-auto rounded-xl border border-surface/70 bg-bg-soft p-5 shadow-2xl` (conteúdo longo rola dentro do modal).
+- Painel: `flex max-h-[90vh] w-full max-w-md flex-col overflow-hidden rounded-xl border border-surface/70 bg-bg-soft shadow-2xl`. O título/descrição ficam fixos no topo (`shrink-0`), apenas a área de conteúdo central rola (`min-h-0 flex-1 overflow-y-auto`) e o rodapé de ações fica fixo embaixo (`shrink-0`, borda superior).
 - Modal de formulário: `role="dialog"`, `aria-modal="true"`, `aria-labelledby`.
 - Modal de confirmação destrutiva: `role="alertdialog"`, `aria-modal="true"`, `aria-labelledby` e `aria-describedby`.
 - Prender o foco dentro do modal (Tab e Shift+Tab circulam pelos controles habilitados).
