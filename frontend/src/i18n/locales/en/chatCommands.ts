@@ -92,7 +92,7 @@ const chatCommands = {
     invalidFile: 'Choose a PNG, JPG, WebP, or GIF image (max 15 MB).',
     cropAlt: 'Image to crop',
     cropZoom: 'Zoom',
-    cropHelp: 'Drag the square to choose the area and use the slider to adjust its size.',
+    cropHelp: 'Drag the square to choose the area and use the slider to adjust its size. Drop a new image anywhere in this window to replace it.',
     savingNote: 'Saved icons stay linked to this command; reopen Reward icon to drag them later.',
   },
   powerUp: {

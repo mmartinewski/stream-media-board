@@ -252,7 +252,7 @@ Referência: `frontend/src/components/chatCommands/ChannelPointsRewardFields.tsx
 ## Reward icon generator / drag para Twitch
 
 - A ação **Reward icon** no cartão de comando abre `RewardIconGenerator`, um diálogo amplo com foco preso, `Escape`/backdrop/Cancelar fechando (exceto durante salvamento).
-- O cropper quadrado é o componente compartilhado `SquareImageCropper` (arraste do quadrado + zoom; também usado no thumbnail de clipe). Sem ícones vinculados, a thumbnail do clipe (ou preview do GIF) é a imagem inicial; a origem pode ser trocada por dropzone clicável/teclado, drag and drop ou seletor de arquivo.
+- O cropper quadrado é o componente compartilhado `SquareImageCropper` (arraste do quadrado + zoom; também usado no thumbnail de clipe). Sem ícones vinculados, a thumbnail do clipe (ou preview do GIF) é a imagem inicial; a origem pode ser trocada por dropzone clicável/teclado, seletor de arquivo ou arrastando um novo arquivo para qualquer ponto do diálogo (com overlay de drop), inclusive quando já existe imagem/crop aberto. Arrastar os ícones gerados para fora não ativa o drop interno.
 - Os três tamanhos (28×28, 56×56, 112×112) são gerados no canvas do cliente, exibidos centralizados em molduras quadradas iguais com o tamanho real e podem ser arrastados diretamente para a Twitch: no `dragstart` um `File` PNG é adicionado ao `DataTransfer`; se o navegador não aceitar, usa-se URL como fallback; há link de download.
 - Depois de salvar no comando, o cartão mostra o ícone 28×28 e a ação **Reward icon** reabre os ícones vinculados prontos para arrastar; mensagens de erro de arquivo/dimensão/salvamento ficam inline e o diálogo permanece aberto em erro.
 

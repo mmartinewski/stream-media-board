@@ -114,6 +114,8 @@ export default function RewardIconGenerator({ command, onClose, onSaved }: Props
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const generatedRef = useRef<IconAsset[]>([]);
   const linkedRef = useRef<IconAsset[]>([]);
+  const dragDepthRef = useRef(0);
+  const internalDragRef = useRef(false);
 
   const initialDefaultSourceRef = useRef(
     command.icons ? null : defaultRewardIconSourceUrl(command),
@@ -311,9 +313,39 @@ export default function RewardIconGenerator({ command, onClose, onSaved }: Props
     [applySourceFile],
   );
 
-  const handleDrop = (event: DragEvent<HTMLDivElement>) => {
+  const hasFileDrag = (event: DragEvent<HTMLElement>) =>
+    Array.from(event.dataTransfer.types).includes('Files');
+
+  const handleModalDragEnter = (event: DragEvent<HTMLDivElement>) => {
+    if (saving || internalDragRef.current || !hasFileDrag(event)) return;
     event.preventDefault();
+    dragDepthRef.current += 1;
+    setDragActive(true);
+  };
+
+  const handleModalDragOver = (event: DragEvent<HTMLDivElement>) => {
+    if (saving || internalDragRef.current || !hasFileDrag(event)) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'copy';
+    setDragActive(true);
+  };
+
+  const handleModalDragLeave = () => {
+    if (internalDragRef.current) return;
+    dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
+    if (dragDepthRef.current === 0) setDragActive(false);
+  };
+
+  const handleModalDrop = (event: DragEvent<HTMLDivElement>) => {
+    if (internalDragRef.current) {
+      event.preventDefault();
+      return;
+    }
+    if (!hasFileDrag(event)) return;
+    event.preventDefault();
+    dragDepthRef.current = 0;
     setDragActive(false);
+    if (saving) return;
     handleFiles(event.dataTransfer.files);
   };
 
@@ -325,6 +357,7 @@ export default function RewardIconGenerator({ command, onClose, onSaved }: Props
   };
 
   const handleDragStart = (event: DragEvent<HTMLImageElement>, asset: IconAsset) => {
+    internalDragRef.current = true;
     event.dataTransfer.effectAllowed = 'copy';
     let addedFile = false;
     try {
@@ -337,6 +370,12 @@ export default function RewardIconGenerator({ command, onClose, onSaved }: Props
       event.dataTransfer.setData('text/uri-list', asset.url);
       event.dataTransfer.setData('text/plain', asset.url);
     }
+  };
+
+  const handleDragEnd = () => {
+    internalDragRef.current = false;
+    dragDepthRef.current = 0;
+    setDragActive(false);
   };
 
   const handleSave = async () => {
@@ -382,6 +421,7 @@ export default function RewardIconGenerator({ command, onClose, onSaved }: Props
                 alt={t('iconGenerator.sizeLabel', { size: String(size) })}
                 draggable
                 onDragStart={(event) => handleDragStart(event, asset)}
+                onDragEnd={handleDragEnd}
                 className="block max-h-full max-w-full shrink-0 cursor-grab select-none object-contain active:cursor-grabbing"
                 style={{ width: size, height: size }}
                 aria-label={t('iconGenerator.dragLabel', { size: String(size) })}
@@ -421,7 +461,18 @@ export default function RewardIconGenerator({ command, onClose, onSaved }: Props
         aria-labelledby={titleId}
         aria-describedby={descriptionId}
         className="relative max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-xl border border-surface/70 bg-bg-soft p-5 shadow-2xl"
+        onDragEnter={handleModalDragEnter}
+        onDragOver={handleModalDragOver}
+        onDragLeave={handleModalDragLeave}
+        onDrop={handleModalDrop}
       >
+        {dragActive ? (
+          <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center rounded-xl border-2 border-dashed border-accent bg-bg/90 p-6 text-center">
+            <p className="text-sm font-medium text-text">
+              {t('iconGenerator.dropActive')}
+            </p>
+          </div>
+        ) : null}
         <div className="flex items-start justify-between gap-4">
           <div>
             <h2 id={titleId} className="text-lg font-semibold tracking-tight text-text">
@@ -489,12 +540,6 @@ export default function RewardIconGenerator({ command, onClose, onSaved }: Props
               tabIndex={0}
               onClick={() => fileInputRef.current?.click()}
               onKeyDown={handleDropzoneKeyDown}
-              onDragOver={(event) => {
-                event.preventDefault();
-                setDragActive(true);
-              }}
-              onDragLeave={() => setDragActive(false)}
-              onDrop={handleDrop}
               className={
                 'flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed px-4 py-8 text-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/70 ' +
                 (dragActive
