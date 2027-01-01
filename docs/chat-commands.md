@@ -64,6 +64,51 @@ A tela **Chat commands** gera um Markdown editável para colar no painel do chat
 - Sem backticks ou code inline.
 - O modal reutiliza `ShortFormDialog` (foco preso, `Escape`/Cancelar fecham) e o helper de clipboard existente.
 
+## Channel Points (Fase 1B)
+
+### Escopos e EventSub
+
+- Escopos adicionais obrigatórios: `channel:read:redemptions` e `channel:manage:redemptions`.
+- A mesma conexão EventSub WebSocket também assina `channel.channel_points_custom_reward_redemption.add`.
+- Conexões sem os novos escopos aparecem como `missing_scopes` e precisam reconectar via device auth.
+- No startup/reconexão e no botão **Re-sync with Twitch**, o SMB:
+  - lista os Custom Rewards do canal com `only_manageable_rewards=false`;
+  - cria/atualiza rewards gerenciados (`should_redemptions_skip_request_queue=false`, sem user input);
+  - desabilita o reward remoto com `is_enabled=false` quando o reward ou o comando está desabilitado (não usamos `is_paused`);
+  - conta o total real de rewards do canal para o contador `X/50` e lista rewards não gerenciados/desconhecidos;
+  - sincroniza resgates `UNFULFILLED` sem cancelar nada automaticamente.
+- Erros de limite/duplicidade/permissão ficam em `sync_state` (`error`, `unmanaged`, `missing`) e em `last_error`, sem apagar a configuração local. Um reward que sumiu do canal só é recriado quando está habilitado; rewards não gerenciáveis não são apagados/recriados silenciosamente.
+
+### Configuração de rewards
+
+- **Por comando/mídia:** bloco **Channel Points reward** (Enable, Title, Cost) nos mesmos formulários de mídia e nos diálogos de comando. Título padrão = título da mídia (truncado em 45), custo padrão 100. O reward só pode ser habilitado quando o comando existe; remover o comando remove o reward junto.
+- **Wildcard:** reward genérico configurado na tela **Chat commands**. Sem user input; cada resgate cria um crédito pendente do usuário.
+- Validação local/backend: título 1–45 caracteres, custo inteiro 1–1.000.000.000.
+- Antes de remover comando, mídia ou reward, o SMB cancela todos os resgates `UNFULFILLED` via Twitch (`CANCELED`, com refund) e só então remove o reward remoto. Se a chamada Twitch falhar, a exclusão local é abortada e o erro é exibido.
+
+### Créditos, fila e pendências
+
+- `chat_reward_redemptions` guarda o espelho local dos resgates Channel Points (`UNFULFILLED`/`FULFILLED`/`CANCELED`) e snapshots de viewer, reward, comando e mídia.
+- Um resgate de reward específico nasce `UNFULFILLED` com status local `Queued`; um resgate wildcard nasce `Waiting for command` e funciona como crédito FIFO por viewer.
+- Serviços de crédito já implementados e testados:
+  - comando elegível toca normalmente e **não** consome crédito;
+  - bloqueio `not_eligible`/`rate_limited` consome o crédito mais antigo do viewer via `reserveWildcardCreditForBlockedCommand`, mantendo `UNFULFILLED`;
+  - falha antes de iniciar devolve o crédito à fila via `releaseWildcardCreditReservation`;
+  - créditos não expiram nem são cancelados automaticamente.
+- A criação real da fila paga, o disparo/ack de playback e o `FULFILLED` somente após `completed` pertencem à Fase 1C. Na 1B os resgates ficam registrados e pendentes para a fila/lifecycle entrarem sem perda de dados.
+- A seção **Pending redemptions** mostra somente Channel Points `UNFULFILLED`, com viewer, reward, tipo, comando/mídia, custo, horário e duração em `Intl`, status local e **Cancel & refund** com `ConfirmDialog`. Cancelar chama a Twitch e só atualiza a linha após sucesso; erro mantém a linha e o modal abertos.
+
+### API
+
+- `GET/PUT /api/chat-commands/rewards/settings`
+- `POST /api/chat-commands/rewards/resync`
+- `GET /api/chat-commands/redemptions/pending`
+- `POST /api/chat-commands/redemptions/reconcile`
+- `POST /api/chat-commands/redemptions/:id/cancel`
+- Mutações de mídia e de comando aceitam `channel_points_reward` como `{action:'save', enabled, title, cost}` ou `{action:'remove'}`.
+
+Todas exigem sessão + CSRF; nenhuma rota pública foi adicionada.
+
 ## Validação
 
 ```powershell
@@ -73,6 +118,7 @@ npm run build:backend
 npm run build:frontend
 node scripts/security-smoke.mjs
 node scripts/chat-commands-smoke.mjs
+node scripts/channel-points-smoke.mjs
 npx tsx scripts/chat-commands-helpers-smoke.ts
 ```
 

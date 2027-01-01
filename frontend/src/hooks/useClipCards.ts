@@ -14,12 +14,17 @@ import {
   type ClipDto,
   type LayoutAreaDto,
   type StageCategoryDto,
+  type TwitchRewardConfigDto,
 } from '../lib/api';
 import {
+  buildChannelPointsRewardMutation,
   buildChatCommandMutation,
+  createChannelPointsRewardDraft,
   createChatCommandDraft,
   createEmptyChatCommandDraft,
   isChatCommandErrorMessage,
+  isRewardErrorMessage,
+  type ChannelPointsRewardDraft,
   type ChatCommandDraft,
 } from '../lib/chatCommands';
 import { computeGridPopoverStyle } from '../lib/clipCardPopover';
@@ -69,6 +74,12 @@ export function useClipCards({ reloadClips, updateClipVolume }: UseClipCardsOpti
     createEmptyChatCommandDraft,
   );
   const [metadataChatCommandError, setMetadataChatCommandError] = useState<string | null>(null);
+  const [metadataRewardExisting, setMetadataRewardExisting] =
+    useState<TwitchRewardConfigDto | null>(null);
+  const [metadataRewardDraft, setMetadataRewardDraft] = useState<ChannelPointsRewardDraft>(() =>
+    createChannelPointsRewardDraft(null, ''),
+  );
+  const [metadataRewardError, setMetadataRewardError] = useState<string | null>(null);
   const metadataTitleRef = useRef<HTMLInputElement>(null);
   const [volumeSavingId, setVolumeSavingId] = useState<number | null>(null);
   const clipVolumeTimersRef = useRef<Map<number, ReturnType<typeof setTimeout>>>(new Map());
@@ -365,6 +376,10 @@ export function useClipCards({ reloadClips, updateClipVolume }: UseClipCardsOpti
       setMetadataChatCommandExisting(clip.chat_command ?? null);
       setMetadataChatCommandDraft(createChatCommandDraft(clip.chat_command ?? null));
       setMetadataChatCommandError(null);
+      const existingReward = clip.chat_command?.channel_points_reward ?? null;
+      setMetadataRewardExisting(existingReward);
+      setMetadataRewardDraft(createChannelPointsRewardDraft(existingReward, clip.title));
+      setMetadataRewardError(null);
     },
     [closeClipCardMenus, stageCategories],
   );
@@ -380,6 +395,9 @@ export function useClipCards({ reloadClips, updateClipVolume }: UseClipCardsOpti
     setMetadataChatCommandExisting(null);
     setMetadataChatCommandDraft(createEmptyChatCommandDraft());
     setMetadataChatCommandError(null);
+    setMetadataRewardExisting(null);
+    setMetadataRewardDraft(createChannelPointsRewardDraft(null, ''));
+    setMetadataRewardError(null);
   }, [metadataSaving]);
 
   const saveMetadata = useCallback(async () => {
@@ -392,12 +410,18 @@ export function useClipCards({ reloadClips, updateClipVolume }: UseClipCardsOpti
 
     setMetadataError(null);
     setMetadataChatCommandError(null);
+    setMetadataRewardError(null);
     setMetadataSaving(true);
     setCardErrors((prev) => ({ ...prev, [clipToEditMetadata.id]: '' }));
     try {
       const chatCommand = buildChatCommandMutation(
         metadataChatCommandDraft,
         metadataChatCommandExisting,
+      );
+      const reward = buildChannelPointsRewardMutation(
+        metadataRewardDraft,
+        metadataRewardExisting,
+        metadataChatCommandDraft.create && !metadataChatCommandDraft.remove,
       );
       await api.updateClipMetadata(clipToEditMetadata.id, {
         title,
@@ -414,6 +438,7 @@ export function useClipCards({ reloadClips, updateClipVolume }: UseClipCardsOpti
             }
           : {}),
         ...(chatCommand ? { chat_command: chatCommand } : {}),
+        ...(reward ? { channel_points_reward: reward } : {}),
       });
       setClipToEditMetadata(null);
       setMetadataTagInput('');
@@ -422,6 +447,8 @@ export function useClipCards({ reloadClips, updateClipVolume }: UseClipCardsOpti
       const message = err instanceof Error ? err.message : String(err);
       if (isChatCommandErrorMessage(err)) {
         setMetadataChatCommandError(message);
+      } else if (isRewardErrorMessage(err)) {
+        setMetadataRewardError(message);
       } else {
         setMetadataError(message);
       }
@@ -438,6 +465,8 @@ export function useClipCards({ reloadClips, updateClipVolume }: UseClipCardsOpti
     metadataLoop,
     metadataChatCommandDraft,
     metadataChatCommandExisting,
+    metadataRewardDraft,
+    metadataRewardExisting,
     metadataSaving,
     reloadClips,
   ]);
@@ -599,6 +628,11 @@ export function useClipCards({ reloadClips, updateClipVolume }: UseClipCardsOpti
     setMetadataChatCommandDraft,
     metadataChatCommandError,
     setMetadataChatCommandError,
+    metadataRewardExisting,
+    metadataRewardDraft,
+    setMetadataRewardDraft,
+    metadataRewardError,
+    setMetadataRewardError,
     metadataTitleRef,
     addMetadataCategory,
     removeMetadataCategory,

@@ -1,7 +1,10 @@
 import {
+  buildChannelPointsRewardMutation,
   buildChatCommandMutation,
   buildChatCommandsMarkdown,
+  createChannelPointsRewardDraft,
   createEmptyChatCommandDraft,
+  defaultRewardTitle,
   suggestCommandForMedia,
   suggestGifCommand,
 } from '../frontend/src/lib/chatCommands';
@@ -84,6 +87,40 @@ assert(
 assert(
   buildChatCommandMutation(createEmptyChatCommandDraft(), null) === undefined,
   'no command draft produces no mutation',
+);
+
+assert(
+  defaultRewardTitle('x'.repeat(80)).length === 45,
+  'default reward title is truncated to 45 characters',
+);
+const emptyReward = createChannelPointsRewardDraft(null, 'My clip');
+assert(
+  emptyReward.enabled === false &&
+    emptyReward.title === 'My clip' &&
+    emptyReward.cost === '100' &&
+    emptyReward.titleTouched === false,
+  'new reward draft starts disabled with media title and default cost',
+);
+assert(
+  buildChannelPointsRewardMutation(emptyReward, null, true) === undefined,
+  'disabled new reward produces no mutation',
+);
+const enabledReward = buildChannelPointsRewardMutation(
+  { ...emptyReward, enabled: true, title: 'Reward title', cost: '250' },
+  null,
+  true,
+);
+assert(
+  enabledReward?.action === 'save' &&
+    enabledReward.enabled === true &&
+    enabledReward.title === 'Reward title' &&
+    enabledReward.cost === 250,
+  'enabled reward serializes title and numeric cost',
+);
+assert(
+  buildChannelPointsRewardMutation(emptyReward, dto({ id: 9 } as never), false)?.action ===
+    'remove',
+  'removing the command requests reward removal',
 );
 
 if (failures > 0) {

@@ -1,6 +1,7 @@
 import type { LayoutAreaDto } from '../../lib/api';
 import type { useClipCards } from '../../hooks/useClipCards';
 import ChatCommandFields from '../chatCommands/ChatCommandFields';
+import ChannelPointsRewardFields from '../chatCommands/ChannelPointsRewardFields';
 
 type ClipCardsApi = ReturnType<typeof useClipCards>;
 
@@ -47,6 +48,11 @@ export default function ClipCardsModals({
     setMetadataChatCommandDraft,
     metadataChatCommandError,
     setMetadataChatCommandError,
+    metadataRewardExisting,
+    metadataRewardDraft,
+    setMetadataRewardDraft,
+    metadataRewardError,
+    setMetadataRewardError,
     metadataTitleRef,
     addMetadataCategory,
     removeMetadataCategory,
@@ -74,7 +80,7 @@ export default function ClipCardsModals({
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
         >
           <div
-            className="w-full max-w-md rounded-lg border border-surface bg-bg p-5 shadow-2xl"
+            className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-lg border border-surface bg-bg p-5 shadow-2xl"
             onClick={(e) => e.stopPropagation()}
             onKeyDown={(e) => {
               if (isModalSubmitShortcut(e.nativeEvent)) {
@@ -116,6 +122,20 @@ export default function ClipCardsModals({
                 }}
                 disabled={metadataSaving}
                 error={metadataChatCommandError}
+              />
+              <ChannelPointsRewardFields
+                defaultTitle={metadataTitle}
+                existing={metadataRewardExisting}
+                draft={metadataRewardDraft}
+                onChange={(next) => {
+                  setMetadataRewardDraft(next);
+                  if (metadataRewardError) setMetadataRewardError(null);
+                }}
+                commandAvailable={
+                  metadataChatCommandDraft.create && !metadataChatCommandDraft.remove
+                }
+                disabled={metadataSaving}
+                error={metadataRewardError}
               />
               <div>
                 <label htmlFor="metadata-categories" className="block text-sm font-medium">

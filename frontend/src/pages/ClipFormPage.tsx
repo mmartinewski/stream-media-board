@@ -6,6 +6,7 @@ import {
   type LayoutAreaDto,
   type PrefetchResponse,
   type StageCategoryDto,
+  type TwitchRewardConfigDto,
 } from '../lib/api';
 import {
   layoutAreasForStageCategory,
@@ -24,11 +25,16 @@ import { normalizeVideoCrop, type VideoCropRect } from '../lib/videoCrop';
 import AudioClipEditor from '../components/AudioClipEditor';
 import VideoClipEditor, { type VideoClipEditorHandle } from '../components/VideoClipEditor';
 import ChatCommandFields from '../components/chatCommands/ChatCommandFields';
+import ChannelPointsRewardFields from '../components/chatCommands/ChannelPointsRewardFields';
 import {
+  buildChannelPointsRewardMutation,
   buildChatCommandMutation,
+  createChannelPointsRewardDraft,
   createChatCommandDraft,
   createEmptyChatCommandDraft,
   isChatCommandErrorMessage,
+  isRewardErrorMessage,
+  type ChannelPointsRewardDraft,
   type ChatCommandDraft,
 } from '../lib/chatCommands';
 import { isValidYoutubeUrl } from '../lib/youtube';
@@ -554,6 +560,12 @@ export default function ClipFormPage({ mode }: Props) {
     createEmptyChatCommandDraft,
   );
   const [chatCommandError, setChatCommandError] = useState<string | null>(null);
+  const [rewardExisting, setRewardExisting] = useState<TwitchRewardConfigDto | null>(null);
+  const [rewardDraft, setRewardDraft] = useState<ChannelPointsRewardDraft>(() =>
+    createChannelPointsRewardDraft(null, ''),
+  );
+  const [rewardError, setRewardError] = useState<string | null>(null);
+  const rewardCommandAvailable = chatCommandDraft.create && !chatCommandDraft.remove;
 
   const [thumbFile, setThumbFile] = useState<File | null>(null);
   const [thumbPreviewSrc, setThumbPreviewSrc] = useState('');
@@ -715,6 +727,10 @@ export default function ClipFormPage({ mode }: Props) {
         setChatCommandExisting(c.chat_command ?? null);
         setChatCommandDraft(createChatCommandDraft(c.chat_command ?? null));
         setChatCommandError(null);
+        const existingReward = c.chat_command?.channel_points_reward ?? null;
+        setRewardExisting(existingReward);
+        setRewardDraft(createChannelPointsRewardDraft(existingReward, c.title));
+        setRewardError(null);
         setCategories(
           c.categories?.length
             ? c.categories.map((category) => category.name)
@@ -1239,6 +1255,14 @@ export default function ClipFormPage({ mode }: Props) {
     if (chatCommand) {
       fd.append('chat_command', JSON.stringify(chatCommand));
     }
+    const reward = buildChannelPointsRewardMutation(
+      rewardDraft,
+      rewardExisting,
+      rewardCommandAvailable,
+    );
+    if (reward) {
+      fd.append('channel_points_reward', JSON.stringify(reward));
+    }
     return fd;
   };
 
@@ -1275,6 +1299,7 @@ export default function ClipFormPage({ mode }: Props) {
     setSaving(true);
     setError(null);
     setChatCommandError(null);
+    setRewardError(null);
     try {
       const fd = buildFormData();
       if (mode === 'create') {
@@ -1287,6 +1312,7 @@ export default function ClipFormPage({ mode }: Props) {
       const message = e instanceof Error ? e.message : String(e);
       setError(message);
       if (isChatCommandErrorMessage(e)) setChatCommandError(message);
+      if (isRewardErrorMessage(e)) setRewardError(message);
     } finally {
       setSaving(false);
     }
@@ -1966,6 +1992,18 @@ export default function ClipFormPage({ mode }: Props) {
             }}
             disabled={saving || deleting}
             error={chatCommandError}
+          />
+          <ChannelPointsRewardFields
+            defaultTitle={title}
+            existing={rewardExisting}
+            draft={rewardDraft}
+            onChange={(next) => {
+              setRewardDraft(next);
+              if (rewardError) setRewardError(null);
+            }}
+            commandAvailable={rewardCommandAvailable}
+            disabled={saving || deleting}
+            error={rewardError}
           />
           <div>
             <label htmlFor="categories" className="block text-sm font-medium">

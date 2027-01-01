@@ -4,19 +4,26 @@ import NewGifModal from '../components/NewGifModal';
 import { useTopCenterToast } from '../components/TopCenterToast';
 import {
   api,
+  type ChannelPointsRewardMutation,
   type ChatCommandDto,
   type ChatCommandMutation,
   type GiphyContentRating,
   type GiphyIntegrationSettings,
   type MediaSearchResult,
+  type TwitchRewardConfigDto,
 } from '../lib/api';
 import { preloadMediaSearchResult } from '../lib/mediaPreload';
 import ChatCommandFields from '../components/chatCommands/ChatCommandFields';
+import ChannelPointsRewardFields from '../components/chatCommands/ChannelPointsRewardFields';
 import {
+  buildChannelPointsRewardMutation,
   buildChatCommandMutation,
+  createChannelPointsRewardDraft,
   createChatCommandDraft,
   createEmptyChatCommandDraft,
   isChatCommandErrorMessage,
+  isRewardErrorMessage,
+  type ChannelPointsRewardDraft,
   type ChatCommandDraft,
 } from '../lib/chatCommands';
 
@@ -65,10 +72,17 @@ export default function GifsPage() {
     createEmptyChatCommandDraft,
   );
   const [metadataChatCommandError, setMetadataChatCommandError] = useState<string | null>(null);
+  const [metadataRewardExisting, setMetadataRewardExisting] =
+    useState<TwitchRewardConfigDto | null>(null);
+  const [metadataRewardDraft, setMetadataRewardDraft] = useState<ChannelPointsRewardDraft>(() =>
+    createChannelPointsRewardDraft(null, ''),
+  );
+  const [metadataRewardError, setMetadataRewardError] = useState<string | null>(null);
   const [deletingKey, setDeletingKey] = useState<string | null>(null);
   const [newGifOpen, setNewGifOpen] = useState(false);
   const [newGifSaving, setNewGifSaving] = useState(false);
   const [newGifChatCommandError, setNewGifChatCommandError] = useState<string | null>(null);
+  const [newGifRewardError, setNewGifRewardError] = useState<string | null>(null);
 
   const playActionRef = useRef(false);
   const { showToast, toastPortal } = useTopCenterToast();
@@ -214,14 +228,22 @@ export default function GifsPage() {
     setMetadataChatCommandExisting(null);
     setMetadataChatCommandDraft(createEmptyChatCommandDraft());
     setMetadataChatCommandError(null);
+    setMetadataRewardExisting(null);
+    setMetadataRewardDraft(createChannelPointsRewardDraft(null, gif.title));
+    setMetadataRewardError(null);
     setMetadataLoading(true);
     try {
       const metadata = await api.getMediaSearchCache(gif.provider, gif.externalId);
-      setMetadataTitle(metadata.title ?? gif.title);
+      const resolvedTitle = metadata.title ?? gif.title;
+      setMetadataTitle(resolvedTitle);
       setMetadataProviderTags(metadata.provider_tags);
       setMetadataUserTags(metadata.user_tags);
-      setMetadataChatCommandExisting(metadata.chat_command ?? null);
-      setMetadataChatCommandDraft(createChatCommandDraft(metadata.chat_command ?? null));
+      const existingCommand = metadata.chat_command ?? null;
+      const existingReward = existingCommand?.channel_points_reward ?? null;
+      setMetadataChatCommandExisting(existingCommand);
+      setMetadataChatCommandDraft(createChatCommandDraft(existingCommand));
+      setMetadataRewardExisting(existingReward);
+      setMetadataRewardDraft(createChannelPointsRewardDraft(existingReward, resolvedTitle));
       if (metadata.cached) markGifSaved(gif);
     } catch (err: unknown) {
       showError(err);
@@ -240,10 +262,16 @@ export default function GifsPage() {
     }
     setMetadataSaving(true);
     setMetadataChatCommandError(null);
+    setMetadataRewardError(null);
     try {
       const chatCommand = buildChatCommandMutation(
         metadataChatCommandDraft,
         metadataChatCommandExisting,
+      );
+      const reward = buildChannelPointsRewardMutation(
+        metadataRewardDraft,
+        metadataRewardExisting,
+        metadataChatCommandDraft.create && !metadataChatCommandDraft.remove,
       );
       const saved = await api.updateMediaSearchCacheMetadata(
         metadataModalGif.provider,
@@ -252,6 +280,7 @@ export default function GifsPage() {
           title,
           tags: metadataUserTags,
           ...(chatCommand ? { chat_command: chatCommand } : {}),
+          ...(reward ? { channel_points_reward: reward } : {}),
         },
       );
       const key = gifKey(metadataModalGif);
@@ -265,6 +294,8 @@ export default function GifsPage() {
       const message = err instanceof Error ? err.message : String(err);
       if (isChatCommandErrorMessage(err)) {
         setMetadataChatCommandError(message);
+      } else if (isRewardErrorMessage(err)) {
+        setMetadataRewardError(message);
       } else {
         showError(err);
       }
@@ -306,15 +337,20 @@ export default function GifsPage() {
     file?: File;
     sourceUrl?: string;
     chatCommand?: ChatCommandMutation;
+    channelPointsReward?: ChannelPointsRewardMutation;
   }) => {
     setNewGifSaving(true);
     setNewGifChatCommandError(null);
+    setNewGifRewardError(null);
     try {
       const form = new FormData();
       form.append('title', payload.title);
       form.append('tags', JSON.stringify(payload.tags));
       if (payload.chatCommand) {
         form.append('chat_command', JSON.stringify(payload.chatCommand));
+      }
+      if (payload.channelPointsReward) {
+        form.append('channel_points_reward', JSON.stringify(payload.channelPointsReward));
       }
       if (payload.file) {
         form.append('file', payload.file);
@@ -334,6 +370,9 @@ export default function GifsPage() {
       const message = err instanceof Error ? err.message : String(err);
       if (isChatCommandErrorMessage(err)) {
         setNewGifChatCommandError(message);
+      }
+      if (isRewardErrorMessage(err)) {
+        setNewGifRewardError(message);
       }
       showError(err);
     } finally {
@@ -474,6 +513,7 @@ export default function GifsPage() {
               type="button"
               onClick={() => {
                 setNewGifChatCommandError(null);
+                setNewGifRewardError(null);
                 setNewGifOpen(true);
               }}
               className="rounded-md bg-accent px-3 py-1.5 text-sm font-medium text-bg"
@@ -611,8 +651,12 @@ export default function GifsPage() {
         <NewGifModal
           saving={newGifSaving}
           chatCommandError={newGifChatCommandError}
+          rewardError={newGifRewardError}
           onChatCommandChange={() => {
             if (newGifChatCommandError) setNewGifChatCommandError(null);
+          }}
+          onRewardChange={() => {
+            if (newGifRewardError) setNewGifRewardError(null);
           }}
           onClose={() => {
             if (!newGifSaving) setNewGifOpen(false);
@@ -633,9 +677,16 @@ export default function GifsPage() {
           chatCommandExisting={metadataChatCommandExisting}
           chatCommandDraft={metadataChatCommandDraft}
           chatCommandError={metadataChatCommandError}
+          rewardExisting={metadataRewardExisting}
+          rewardDraft={metadataRewardDraft}
+          rewardError={metadataRewardError}
           onChatCommandChange={(draft) => {
             setMetadataChatCommandDraft(draft);
             if (metadataChatCommandError) setMetadataChatCommandError(null);
+          }}
+          onRewardChange={(draft) => {
+            setMetadataRewardDraft(draft);
+            if (metadataRewardError) setMetadataRewardError(null);
           }}
           onTitleChange={setMetadataTitle}
           onTagInputChange={setMetadataTagInput}
@@ -1116,7 +1167,11 @@ function GifMetadataModal({
   chatCommandExisting,
   chatCommandDraft,
   chatCommandError,
+  rewardExisting,
+  rewardDraft,
+  rewardError,
   onChatCommandChange,
+  onRewardChange,
   onTitleChange,
   onTagInputChange,
   onAddTag,
@@ -1134,7 +1189,11 @@ function GifMetadataModal({
   chatCommandExisting: ChatCommandDto | null;
   chatCommandDraft: ChatCommandDraft;
   chatCommandError: string | null;
+  rewardExisting: TwitchRewardConfigDto | null;
+  rewardDraft: ChannelPointsRewardDraft;
+  rewardError: string | null;
   onChatCommandChange: (draft: ChatCommandDraft) => void;
+  onRewardChange: (draft: ChannelPointsRewardDraft) => void;
   onTitleChange: (value: string) => void;
   onTagInputChange: (value: string) => void;
   onAddTag: (raw: string) => void;
@@ -1153,7 +1212,7 @@ function GifMetadataModal({
       }}
     >
       <div
-        className="w-full max-w-md rounded-lg border border-surface bg-bg p-4 shadow-xl"
+        className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-lg border border-surface bg-bg p-4 shadow-xl"
         role="dialog"
         aria-labelledby="gif-metadata-modal-title"
       >
@@ -1199,6 +1258,17 @@ function GifMetadataModal({
             onChange={onChatCommandChange}
             disabled={disabled}
             error={chatCommandError}
+          />
+        </div>
+        <div className="mt-4">
+          <ChannelPointsRewardFields
+            defaultTitle={title}
+            existing={rewardExisting}
+            draft={rewardDraft}
+            onChange={onRewardChange}
+            commandAvailable={chatCommandDraft.create && !chatCommandDraft.remove}
+            disabled={disabled}
+            error={rewardError}
           />
         </div>
         <div className="mt-4">

@@ -224,6 +224,17 @@ Referência: `frontend/src/components/chatCommands/ChatCommandFields.tsx` e `fro
 - **Copy Markdown** abre um `ShortFormDialog` com `textarea` editável e botão de copiar; o modal mantém foco preso, fecha com `Escape`/Cancelar e usa o helper de clipboard existente com toast de sucesso/erro.
 - O status do listener Twitch fica no topo da tela, com aviso de reconexão quando faltam escopos; o device auth é compartilhado com Twitch presets via `useTwitchDeviceAuth` e `TwitchDeviceAuthPanel`.
 
+## Channel Points rewards e pendências
+
+Referência: `frontend/src/components/chatCommands/ChannelPointsRewardFields.tsx` e a tela `ChatCommandsPage`.
+
+- O bloco **Channel Points reward** usa o mesmo componente nos formulários de mídia, nos diálogos de comando e no reward wildcard global. Campos: Enable, Title (max 45, default = título da mídia enquanto não editado) e Cost (inteiro 1–1.000.000.000, default 100).
+- Sem comando disponível, o bloco explica que é necessário criar um comando e não permite habilitar. Se o comando for marcado para remoção, avisa que o reward será removido ao salvar.
+- O estado de sincronização do reward existente aparece inline (`Synced`, `Pending sync`, erro, não gerenciável ou ausente). Erros de validação/sync usam `last_error` da API e mantêm o formulário/modal aberto.
+- A seção global **Channel Points rewards** mostra contador `X/50` (ou `—/50` antes do primeiro sync), último sync com `Intl.DateTimeFormat`, erro de sync, aviso de rewards não gerenciados/desconhecidos e botão **Re-sync with Twitch**. O botão assíncrono mostra progresso e só atualiza o estado com a resposta do servidor.
+- **Pending redemptions** lista somente Channel Points `UNFULFILLED`, com estados de carregando/vazio/erro, horário e duração formatados com `Intl`, status local e ação única **Cancel & refund**. A ação usa `ConfirmDialog`; em erro o modal e a linha permanecem, com toast. O botão **Refresh** reconcilia com a Twitch sem cancelar automaticamente nada.
+- Datas/horas e durações usam `Intl.DateTimeFormat`/`Intl.NumberFormat` no idioma ativo; nenhum texto novo é hardcoded.
+
 ## Checklist overlay timers
 
 - `max_display_seconds` controls the checklist panel when shown manually or already visible; `0`/empty means it stays until manual Hide.

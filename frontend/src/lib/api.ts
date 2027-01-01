@@ -78,6 +78,81 @@ export interface MediaSearchPlayResponse {
   cached?: boolean;
 }
 
+export interface TwitchRewardConfigDto {
+  id: number;
+  kind: 'command' | 'wildcard';
+  currency: 'channel_points' | 'bits';
+  command_id: number | null;
+  external_id: string | null;
+  title: string;
+  cost: number;
+  bits: number | null;
+  enabled: boolean;
+  sync_state: 'pending' | 'synced' | 'error' | 'unmanaged' | 'missing';
+  last_error: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ChannelPointsRewardMutation {
+  action: 'save' | 'remove';
+  enabled?: boolean;
+  title?: string;
+  cost?: number;
+}
+
+export interface ChatRewardRedemptionDto {
+  id: number;
+  redemption_id: string;
+  reward_config_id: number | null;
+  reward_id: string;
+  reward_title: string;
+  kind: 'command' | 'wildcard';
+  command_id: number | null;
+  command_text: string | null;
+  media_title: string | null;
+  viewer_id: string;
+  viewer_login: string;
+  viewer_name: string;
+  cost: number;
+  user_input: string | null;
+  twitch_status: 'UNFULFILLED' | 'FULFILLED' | 'CANCELED';
+  local_status:
+    | 'queued'
+    | 'playing'
+    | 'waiting_for_command'
+    | 'completed'
+    | 'failed'
+    | 'canceled'
+    | 'stale';
+  consumed_at: string | null;
+  consumed_reason: string | null;
+  fulfilled_at: string | null;
+  canceled_at: string | null;
+  redeemed_at: string;
+  error: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface RewardsSyncSummary {
+  last_sync_at: string | null;
+  last_sync_error: string | null;
+  remote_total: number | null;
+  unknown_rewards: Array<{
+    id: string;
+    title: string;
+    cost: number;
+    is_enabled: boolean;
+    is_paused: boolean;
+  }>;
+}
+
+export interface RewardsSettingsResponse {
+  wildcard_reward: TwitchRewardConfigDto | null;
+  sync: RewardsSyncSummary;
+}
+
 export interface ChatCommandDto {
   id: number;
   command: string;
@@ -88,6 +163,7 @@ export interface ChatCommandDto {
   gif_external_id: string | null;
   media_title: string;
   clip_type: ClipType | null;
+  channel_points_reward?: TwitchRewardConfigDto | null;
   created_at: string;
   updated_at: string;
 }
@@ -781,6 +857,7 @@ export const api = {
       title: string;
       tags: string[];
       chat_command?: ChatCommandMutation;
+      channel_points_reward?: ChannelPointsRewardMutation;
     },
   ) =>
     request<{
@@ -1002,6 +1079,7 @@ export const api = {
       stage_category_id?: number;
       loop?: boolean;
       chat_command?: ChatCommandMutation;
+      channel_points_reward?: ChannelPointsRewardMutation;
     },
   ) =>
     request<{ id: number; message: string; chat_command?: ChatCommandDto | null }>(
@@ -1194,13 +1272,21 @@ export const api = {
     command?: string;
     enabled?: boolean;
     auto_generate?: boolean;
+    channel_points_reward?: ChannelPointsRewardMutation;
   }) =>
     request<{ command: ChatCommandDto }>('/api/chat-commands', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
     }),
-  updateChatCommand: (id: number, body: { command?: string; enabled?: boolean }) =>
+  updateChatCommand: (
+    id: number,
+    body: {
+      command?: string;
+      enabled?: boolean;
+      channel_points_reward?: ChannelPointsRewardMutation;
+    },
+  ) =>
     request<{ command: ChatCommandDto }>(`/api/chat-commands/${id}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
@@ -1220,6 +1306,32 @@ export const api = {
   getChatCommandsStatus: () =>
     request<{ twitch: TwitchIntegrationStatus; listener: ChatCommandListenerStatus }>(
       '/api/chat-commands/status',
+    ),
+  getRewardSettings: () =>
+    request<RewardsSettingsResponse>('/api/chat-commands/rewards/settings'),
+  updateRewardSettings: (body: { wildcard_reward: ChannelPointsRewardMutation }) =>
+    request<RewardsSettingsResponse>('/api/chat-commands/rewards/settings', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    }),
+  resyncRewards: () =>
+    request<RewardsSettingsResponse>('/api/chat-commands/rewards/resync', {
+      method: 'POST',
+    }),
+  getPendingRedemptions: () =>
+    request<{ redemptions: ChatRewardRedemptionDto[] }>(
+      '/api/chat-commands/redemptions/pending',
+    ),
+  reconcileRedemptions: () =>
+    request<{ added: number; redemptions: ChatRewardRedemptionDto[] }>(
+      '/api/chat-commands/redemptions/reconcile',
+      { method: 'POST' },
+    ),
+  cancelRedemption: (id: number) =>
+    request<{ redemption: ChatRewardRedemptionDto }>(
+      `/api/chat-commands/redemptions/${id}/cancel`,
+      { method: 'POST' },
     ),
   getTwitchStatus: () =>
     request<TwitchIntegrationStatus>('/api/integrations/twitch/status'),

@@ -1,12 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import ChatCommandFields from './chatCommands/ChatCommandFields';
+import ChannelPointsRewardFields from './chatCommands/ChannelPointsRewardFields';
 import {
+  buildChannelPointsRewardMutation,
   buildChatCommandMutation,
+  createChannelPointsRewardDraft,
   createEmptyChatCommandDraft,
+  type ChannelPointsRewardDraft,
   type ChatCommandDraft,
 } from '../lib/chatCommands';
-import type { ChatCommandMutation } from '../lib/api';
+import type { ChannelPointsRewardMutation, ChatCommandMutation } from '../lib/api';
 
 const MAX_IMPORT_BYTES = 50 * 1024 * 1024;
 const ACCEPT = 'image/gif,image/jpeg,image/png,image/webp,video/mp4,.gif,.jpg,.jpeg,.png,.webp,.mp4';
@@ -25,7 +29,9 @@ function revokePreviewUrl(url: string | null) {
 interface NewGifModalProps {
   saving: boolean;
   chatCommandError?: string | null;
+  rewardError?: string | null;
   onChatCommandChange?: () => void;
+  onRewardChange?: () => void;
   onClose: () => void;
   onSave: (payload: {
     title: string;
@@ -33,13 +39,16 @@ interface NewGifModalProps {
     file?: File;
     sourceUrl?: string;
     chatCommand?: ChatCommandMutation;
+    channelPointsReward?: ChannelPointsRewardMutation;
   }) => void;
 }
 
 export default function NewGifModal({
   saving,
   chatCommandError,
+  rewardError,
   onChatCommandChange,
+  onRewardChange,
   onClose,
   onSave,
 }: NewGifModalProps) {
@@ -54,6 +63,9 @@ export default function NewGifModal({
   const [captureHint, setCaptureHint] = useState<string | null>(null);
   const [chatCommandDraft, setChatCommandDraft] = useState<ChatCommandDraft>(
     createEmptyChatCommandDraft,
+  );
+  const [rewardDraft, setRewardDraft] = useState<ChannelPointsRewardDraft>(() =>
+    createChannelPointsRewardDraft(null, ''),
   );
 
   const clearImport = useCallback(() => {
@@ -215,7 +227,7 @@ export default function NewGifModal({
       }}
     >
       <div
-        className="w-full max-w-lg rounded-lg border border-surface bg-bg p-4 shadow-xl"
+        className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-lg border border-surface bg-bg p-4 shadow-xl"
         role="dialog"
         aria-labelledby="new-gif-modal-title"
       >
@@ -311,6 +323,21 @@ export default function NewGifModal({
         </div>
 
         <div className="mt-4">
+          <ChannelPointsRewardFields
+            defaultTitle={title}
+            existing={null}
+            draft={rewardDraft}
+            onChange={(next) => {
+              setRewardDraft(next);
+              onRewardChange?.();
+            }}
+            commandAvailable={chatCommandDraft.create && !chatCommandDraft.remove}
+            disabled={saving}
+            error={rewardError}
+          />
+        </div>
+
+        <div className="mt-4">
           <label htmlFor="new-gif-tags-input" className="block text-sm font-medium">
             Tags
           </label>
@@ -383,6 +410,11 @@ export default function NewGifModal({
                 file: importFile ?? undefined,
                 sourceUrl: importSourceUrl ?? undefined,
                 chatCommand: buildChatCommandMutation(chatCommandDraft, null),
+                channelPointsReward: buildChannelPointsRewardMutation(
+                  rewardDraft,
+                  null,
+                  chatCommandDraft.create && !chatCommandDraft.remove,
+                ),
               })
             }
             className="rounded-md bg-accent px-3 py-1.5 text-sm font-medium text-bg disabled:opacity-50"

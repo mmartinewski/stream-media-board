@@ -1,10 +1,22 @@
 import type {
+  ChannelPointsRewardMutation,
   ChatCommandDto,
   ChatCommandMutation,
   ChatCommandListenerStatus,
   ChatCommandMediaOption,
   TwitchIntegrationStatus,
+  TwitchRewardConfigDto,
 } from './api';
+
+export interface ChannelPointsRewardDraft {
+  enabled: boolean;
+  title: string;
+  cost: string;
+  titleTouched: boolean;
+}
+
+export const MAX_REWARD_TITLE_LENGTH = 45;
+export const DEFAULT_REWARD_COST = '100';
 
 export interface ChatCommandDraft {
   create: boolean;
@@ -20,6 +32,55 @@ export interface ChatCommandsStatus {
 }
 
 export type { ChatCommandMediaOption };
+
+export function defaultRewardTitle(mediaTitle: string): string {
+  return mediaTitle.trim().slice(0, MAX_REWARD_TITLE_LENGTH);
+}
+
+export function createChannelPointsRewardDraft(
+  reward: TwitchRewardConfigDto | null | undefined,
+  mediaTitle: string,
+): ChannelPointsRewardDraft {
+  if (reward) {
+    return {
+      enabled: reward.enabled,
+      title: reward.title,
+      cost: String(reward.cost),
+      titleTouched: true,
+    };
+  }
+  return {
+    enabled: false,
+    title: defaultRewardTitle(mediaTitle),
+    cost: DEFAULT_REWARD_COST,
+    titleTouched: false,
+  };
+}
+
+export function buildChannelPointsRewardMutation(
+  draft: ChannelPointsRewardDraft,
+  existing: TwitchRewardConfigDto | null | undefined,
+  commandAvailable: boolean,
+): ChannelPointsRewardMutation | undefined {
+  if (!commandAvailable) {
+    return existing ? { action: 'remove' } : undefined;
+  }
+  if (!draft.enabled) {
+    if (!existing) return undefined;
+    return {
+      action: 'save',
+      enabled: false,
+      title: draft.title.trim(),
+      cost: Number(draft.cost),
+    };
+  }
+  return {
+    action: 'save',
+    enabled: true,
+    title: draft.title.trim(),
+    cost: Number(draft.cost),
+  };
+}
 
 export function createEmptyChatCommandDraft(): ChatCommandDraft {
   return {
@@ -126,5 +187,17 @@ export function isChatCommandErrorMessage(error: unknown): boolean {
   return (
     typeof code === 'string' &&
     (code.startsWith('chat_command') || code === 'invalid_chat_command')
+  );
+}
+
+export function isRewardErrorMessage(error: unknown): boolean {
+  if (!(error instanceof Error) || !('code' in error)) return false;
+  const code = (error as { code?: unknown }).code;
+  return (
+    typeof code === 'string' &&
+    (code.startsWith('reward_') ||
+      code === 'invalid_reward' ||
+      code === 'twitch_redemptions_scope_missing' ||
+      code === 'twitch_not_connected')
   );
 }

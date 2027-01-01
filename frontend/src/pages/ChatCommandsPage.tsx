@@ -2,15 +2,25 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
-import type { ChatCommandDto, ChatCommandMediaOption } from '../lib/api';
+import type {
+  ChatCommandDto,
+  ChatCommandMediaOption,
+  ChatRewardRedemptionDto,
+  RewardsSettingsResponse,
+  TwitchRewardConfigDto,
+} from '../lib/api';
 import { api, ApiError } from '../lib/api';
 import {
+  buildChannelPointsRewardMutation,
   buildChatCommandMutation,
   buildChatCommandsMarkdown,
+  createChannelPointsRewardDraft,
   createChatCommandDraft,
   createEmptyChatCommandDraft,
+  isRewardErrorMessage,
   mediaOptionSubtitle,
   suggestCommandForMedia,
+  type ChannelPointsRewardDraft,
   type ChatCommandDraft,
   type ChatCommandsStatus,
 } from '../lib/chatCommands';
@@ -24,6 +34,7 @@ import ShortFormDialog from '../components/ui/ShortFormDialog';
 import { buttonClassName } from '../components/ui/buttonStyles';
 import { useTopCenterToast } from '../components/TopCenterToast';
 import ChatCommandFields from '../components/chatCommands/ChatCommandFields';
+import ChannelPointsRewardFields from '../components/chatCommands/ChannelPointsRewardFields';
 import TwitchDeviceAuthPanel from '../components/twitch/TwitchDeviceAuthPanel';
 import { useTwitchDeviceAuth } from '../hooks/useTwitchDeviceAuth';
 import { ChatCommandsIcon } from '../components/navigation/navIcons';
@@ -45,6 +56,62 @@ function optionSubtitle(
   if (key === 'audioClip') return t('list.audioClip');
   if (key === 'gif') return t('list.gif');
   return '';
+}
+
+function formatDateTime(iso: string, locale: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return iso;
+  return new Intl.DateTimeFormat(locale, {
+    dateStyle: 'short',
+    timeStyle: 'medium',
+  }).format(date);
+}
+
+function formatPendingDuration(iso: string, now: number, locale: string): string {
+  const start = new Date(iso).getTime();
+  if (Number.isNaN(start)) return iso;
+  const seconds = Math.max(0, Math.floor((now - start) / 1000));
+  let unit: 'second' | 'minute' | 'hour' | 'day' = 'second';
+  let value = seconds;
+  if (seconds >= 86400) {
+    unit = 'day';
+    value = Math.floor(seconds / 86400);
+  } else if (seconds >= 3600) {
+    unit = 'hour';
+    value = Math.floor(seconds / 3600);
+  } else if (seconds >= 60) {
+    unit = 'minute';
+    value = Math.floor(seconds / 60);
+  }
+  return new Intl.NumberFormat(locale, {
+    style: 'unit',
+    unit,
+    unitDisplay: 'long',
+    maximumFractionDigits: 0,
+  }).format(value);
+}
+
+function pendingStatusLabel(
+  status: ChatRewardRedemptionDto['local_status'],
+  t: TFunction<'chatCommands'>,
+): string {
+  switch (status) {
+    case 'queued':
+      return t('pending.status.queued');
+    case 'playing':
+      return t('pending.status.playing');
+    case 'waiting_for_command':
+      return t('pending.status.waiting_for_command');
+    case 'completed':
+      return t('pending.status.completed');
+    case 'failed':
+      return t('pending.status.failed');
+    case 'canceled':
+      return t('pending.status.canceled');
+    case 'stale':
+    default:
+      return t('pending.status.stale');
+  }
 }
 
 export default function ChatCommandsPage() {
@@ -69,6 +136,12 @@ export default function ChatCommandsPage() {
   const [editTarget, setEditTarget] = useState<ChatCommandDto | null>(null);
   const [editDraft, setEditDraft] = useState<ChatCommandDraft>(createEmptyChatCommandDraft);
   const [editError, setEditError] = useState<string | null>(null);
+  const [editRewardExisting, setEditRewardExisting] =
+    useState<TwitchRewardConfigDto | null>(null);
+  const [editRewardDraft, setEditRewardDraft] = useState<ChannelPointsRewardDraft>(() =>
+    createChannelPointsRewardDraft(null, ''),
+  );
+  const [editRewardError, setEditRewardError] = useState<string | null>(null);
   const [editSaving, setEditSaving] = useState(false);
 
   const [markdownOpen, setMarkdownOpen] = useState(false);
@@ -85,8 +158,34 @@ export default function ChatCommandsPage() {
   const [selectedMedia, setSelectedMedia] = useState<ChatCommandMediaOption | null>(null);
   const [newDraft, setNewDraft] = useState<ChatCommandDraft>(createEmptyChatCommandDraft);
   const [newError, setNewError] = useState<string | null>(null);
+  const [newRewardExisting] = useState<TwitchRewardConfigDto | null>(null);
+  const [newRewardDraft, setNewRewardDraft] = useState<ChannelPointsRewardDraft>(() =>
+    createChannelPointsRewardDraft(null, ''),
+  );
+  const [newRewardError, setNewRewardError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const optionSeq = useRef(0);
+
+  const [rewardsSettings, setRewardsSettings] = useState<RewardsSettingsResponse | null>(null);
+  const [rewardsLoading, setRewardsLoading] = useState(true);
+  const [rewardsError, setRewardsError] = useState<string | null>(null);
+  const [wildcardExisting, setWildcardExisting] =
+    useState<TwitchRewardConfigDto | null>(null);
+  const [wildcardDraft, setWildcardDraft] = useState<ChannelPointsRewardDraft>(() =>
+    createChannelPointsRewardDraft(null, ''),
+  );
+  const [wildcardError, setWildcardError] = useState<string | null>(null);
+  const [wildcardSaving, setWildcardSaving] = useState(false);
+  const [resyncing, setResyncing] = useState(false);
+
+  const [pending, setPending] = useState<ChatRewardRedemptionDto[]>([]);
+  const [pendingLoading, setPendingLoading] = useState(true);
+  const [pendingError, setPendingError] = useState<string | null>(null);
+  const [pendingRefreshing, setPendingRefreshing] = useState(false);
+  const [cancelTarget, setCancelTarget] = useState<ChatRewardRedemptionDto | null>(null);
+  const [canceling, setCanceling] = useState(false);
+  const [now, setNow] = useState(() => Date.now());
+  const pendingSeq = useRef(0);
 
   const loadCommands = useCallback(async (nextQuery: string) => {
     const seq = ++commandSeq.current;
@@ -123,6 +222,50 @@ export default function ChatCommandsPage() {
     }
   }, []);
 
+  const applyRewardsSettings = useCallback(
+    (res: RewardsSettingsResponse) => {
+      setRewardsSettings(res);
+      setRewardsError(null);
+      setWildcardExisting(res.wildcard_reward);
+      setWildcardDraft(
+        createChannelPointsRewardDraft(
+          res.wildcard_reward,
+          t('rewards.defaultWildcardTitle'),
+        ),
+      );
+      setWildcardError(null);
+    },
+    [t],
+  );
+
+  const loadRewards = useCallback(async () => {
+    setRewardsLoading(true);
+    setRewardsError(null);
+    try {
+      applyRewardsSettings(await api.getRewardSettings());
+    } catch (err) {
+      setRewardsError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setRewardsLoading(false);
+    }
+  }, [applyRewardsSettings]);
+
+  const loadPending = useCallback(async () => {
+    const seq = ++pendingSeq.current;
+    setPendingLoading(true);
+    setPendingError(null);
+    try {
+      const res = await api.getPendingRedemptions();
+      if (seq !== pendingSeq.current) return;
+      setPending(res.redemptions);
+    } catch (err) {
+      if (seq !== pendingSeq.current) return;
+      setPendingError(err instanceof Error ? err.message : String(err));
+    } finally {
+      if (seq === pendingSeq.current) setPendingLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
     const timer = window.setTimeout(() => setQuery(search), 250);
     return () => window.clearTimeout(timer);
@@ -137,15 +280,31 @@ export default function ChatCommandsPage() {
   }, [loadStatus]);
 
   useEffect(() => {
+    void loadRewards();
+    void loadPending();
+  }, [loadRewards, loadPending]);
+
+  useEffect(() => {
     if (status?.listener.state !== 'connecting') return;
     const timer = window.setInterval(() => void loadStatus(true), 2000);
     return () => window.clearInterval(timer);
   }, [status?.listener.state, loadStatus]);
 
+  useEffect(() => {
+    if (pending.length === 0) return;
+    const timer = window.setInterval(() => setNow(Date.now()), 30000);
+    return () => window.clearInterval(timer);
+  }, [pending.length]);
+
   const reloadAfterTwitchConnect = useCallback(async () => {
     showToast(t('status.connectedToast'), 'success');
-    await Promise.all([loadStatus(), loadCommands(query)]);
-  }, [loadCommands, loadStatus, query, showToast, t]);
+    await Promise.all([
+      loadStatus(),
+      loadCommands(query),
+      loadRewards(),
+      loadPending(),
+    ]);
+  }, [loadCommands, loadStatus, loadPending, loadRewards, query, showToast, t]);
 
   const {
     deviceAuth,
@@ -165,12 +324,25 @@ export default function ChatCommandsPage() {
       setCommands((current) =>
         current.map((item) => (item.id === command.id ? res.command : item)),
       );
-      showToast(
-        res.command.enabled
-          ? t('feedback.enabled', { command: res.command.command })
-          : t('feedback.disabled', { command: res.command.command }),
-        'success',
-      );
+      const reward = res.command.channel_points_reward;
+      const rewardFailed =
+        reward &&
+        reward.sync_state !== 'synced' &&
+        reward.sync_state !== 'pending';
+      if (rewardFailed) {
+        showToast(
+          t('reward.syncError', { message: reward.last_error ?? 'Unknown error' }),
+          'error',
+        );
+      } else {
+        showToast(
+          res.command.enabled
+            ? t('feedback.enabled', { command: res.command.command })
+            : t('feedback.disabled', { command: res.command.command }),
+          'success',
+        );
+      }
+      void loadRewards();
     } catch (err) {
       showToast(err instanceof Error ? err.message : String(err), 'error');
     } finally {
@@ -186,6 +358,7 @@ export default function ChatCommandsPage() {
       setCommands((current) => current.filter((item) => item.id !== removeTarget.id));
       showToast(t('feedback.removed'), 'success');
       setRemoveTarget(null);
+      void loadRewards();
     } catch (err) {
       showToast(err instanceof Error ? err.message : String(err), 'error');
     } finally {
@@ -197,6 +370,12 @@ export default function ChatCommandsPage() {
     setEditTarget(command);
     setEditDraft(createChatCommandDraft(command));
     setEditError(null);
+    const existingReward = command.channel_points_reward ?? null;
+    setEditRewardExisting(existingReward);
+    setEditRewardDraft(
+      createChannelPointsRewardDraft(existingReward, command.media_title),
+    );
+    setEditRewardError(null);
   };
 
   const handleEditSave = async () => {
@@ -209,19 +388,44 @@ export default function ChatCommandsPage() {
     }
     setEditSaving(true);
     setEditError(null);
+    setEditRewardError(null);
     try {
+      const reward = buildChannelPointsRewardMutation(
+        editRewardDraft,
+        editRewardExisting,
+        editDraft.create && !editDraft.remove,
+      );
       const res = await api.updateChatCommand(editTarget.id, {
         command: mutation.command,
         enabled: mutation.enabled,
+        ...(reward ? { channel_points_reward: reward } : {}),
       });
       setCommands((current) =>
         current.map((item) => (item.id === editTarget.id ? res.command : item)),
       );
       setEditTarget(null);
-      showToast(t('feedback.updated'), 'success');
+      const savedReward = res.command.channel_points_reward;
+      if (
+        savedReward &&
+        savedReward.sync_state !== 'synced' &&
+        savedReward.sync_state !== 'pending'
+      ) {
+        showToast(
+          t('reward.syncError', { message: savedReward.last_error ?? 'Unknown error' }),
+          'error',
+        );
+      } else {
+        showToast(t('feedback.updated'), 'success');
+      }
+      void loadRewards();
     } catch (err) {
-      setEditError(err instanceof Error ? err.message : String(err));
-      showToast(err instanceof Error ? err.message : String(err), 'error');
+      const message = err instanceof Error ? err.message : String(err);
+      if (isRewardErrorMessage(err)) {
+        setEditRewardError(message);
+      } else {
+        setEditError(message);
+      }
+      showToast(message, 'error');
     } finally {
       setEditSaving(false);
     }
@@ -252,6 +456,83 @@ export default function ChatCommandsPage() {
     showToast(copied ? t('markdown.copied') : t('markdown.copyError'), copied ? 'success' : 'error');
   };
 
+  const handleSaveWildcard = async () => {
+    if (wildcardSaving) return;
+    const mutation = buildChannelPointsRewardMutation(
+      wildcardDraft,
+      wildcardExisting,
+      true,
+    );
+    if (!mutation) {
+      setWildcardError(t('reward.titleError'));
+      return;
+    }
+    setWildcardSaving(true);
+    setWildcardError(null);
+    try {
+      const res = await api.updateRewardSettings({ wildcard_reward: mutation });
+      applyRewardsSettings(res);
+      showToast(t('rewards.saved'), 'success');
+      await loadCommands(query);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      if (isRewardErrorMessage(err)) setWildcardError(message);
+      showToast(message, 'error');
+    } finally {
+      setWildcardSaving(false);
+    }
+  };
+
+  const handleResyncRewards = async () => {
+    if (resyncing) return;
+    setResyncing(true);
+    try {
+      const res = await api.resyncRewards();
+      applyRewardsSettings(res);
+      showToast(t('rewards.resynced'), 'success');
+      await loadCommands(query);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      showToast(t('rewards.syncFailed', { message }), 'error');
+      await loadRewards();
+    } finally {
+      setResyncing(false);
+    }
+  };
+
+  const handleRefreshPending = async () => {
+    if (pendingRefreshing) return;
+    setPendingRefreshing(true);
+    setPendingError(null);
+    try {
+      const res = await api.reconcileRedemptions();
+      setPending(res.redemptions);
+      showToast(t('pending.refreshed'), 'success');
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      showToast(t('pending.refreshError', { message }), 'error');
+      await loadPending();
+    } finally {
+      setPendingRefreshing(false);
+    }
+  };
+
+  const handleCancelRedemption = async () => {
+    if (!cancelTarget || canceling) return;
+    setCanceling(true);
+    try {
+      await api.cancelRedemption(cancelTarget.id);
+      setPending((current) => current.filter((row) => row.id !== cancelTarget.id));
+      setCancelTarget(null);
+      showToast(t('pending.canceled'), 'success');
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      showToast(message, 'error');
+    } finally {
+      setCanceling(false);
+    }
+  };
+
   const openNewDialog = () => {
     setNewOpen(true);
     setNewKind('clip');
@@ -261,6 +542,8 @@ export default function ChatCommandsPage() {
     setSelectedMedia(null);
     setNewDraft(createEmptyChatCommandDraft());
     setNewError(null);
+    setNewRewardDraft(createChannelPointsRewardDraft(null, ''));
+    setNewRewardError(null);
   };
 
   useEffect(() => {
@@ -289,6 +572,8 @@ export default function ChatCommandsPage() {
   const selectMedia = (option: ChatCommandMediaOption) => {
     setSelectedMedia(option);
     setNewError(null);
+    setNewRewardError(null);
+    setNewRewardDraft(createChannelPointsRewardDraft(null, option.title));
     setNewDraft({
       create: true,
       remove: false,
@@ -316,6 +601,7 @@ export default function ChatCommandsPage() {
     }
     setCreating(true);
     setNewError(null);
+    setNewRewardError(null);
     try {
       const media =
         selectedMedia.media_type === 'clip'
@@ -325,17 +611,43 @@ export default function ChatCommandsPage() {
               gif_provider: selectedMedia.gif_provider!,
               gif_external_id: selectedMedia.gif_external_id!,
             } as const);
-      await api.createChatCommand({
+      const reward = buildChannelPointsRewardMutation(
+        newRewardDraft,
+        newRewardExisting,
+        newDraft.create && !newDraft.remove,
+      );
+      const created = await api.createChatCommand({
         media,
         ...(mutation.command ? { command: mutation.command } : {}),
         enabled: mutation.enabled,
         ...(mutation.auto_generate ? { auto_generate: true } : {}),
+        ...(reward ? { channel_points_reward: reward } : {}),
       });
       setNewOpen(false);
-      showToast(t('feedback.created'), 'success');
+      const createdReward = created.command.channel_points_reward;
+      if (
+        createdReward &&
+        createdReward.sync_state !== 'synced' &&
+        createdReward.sync_state !== 'pending'
+      ) {
+        showToast(
+          t('reward.syncError', {
+            message: createdReward.last_error ?? 'Unknown error',
+          }),
+          'error',
+        );
+      } else {
+        showToast(t('feedback.created'), 'success');
+      }
       await loadCommands(query);
+      void loadRewards();
     } catch (err) {
-      setNewError(err instanceof Error ? err.message : String(err));
+      const message = err instanceof Error ? err.message : String(err);
+      if (isRewardErrorMessage(err)) {
+        setNewRewardError(message);
+      } else {
+        setNewError(message);
+      }
       if (err instanceof ApiError) {
         showToast(err.message, 'error');
       }
@@ -344,6 +656,7 @@ export default function ChatCommandsPage() {
     }
   };
 
+  const locale = i18n.resolvedLanguage || i18n.language;
   const showConnectButton =
     status != null &&
     status.twitch.client_id_configured &&
@@ -512,6 +825,229 @@ export default function ChatCommandsPage() {
             ) : null}
           </section>
 
+          <section className="mb-5 rounded-xl border border-surface/60 bg-bg-soft/60 p-4">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h2 className="text-sm font-semibold text-text">{t('rewards.title')}</h2>
+                <p className="mt-1 text-xs text-text-muted">
+                  {rewardsSettings
+                    ? rewardsSettings.sync.remote_total !== null
+                      ? t('rewards.counter', {
+                          current: String(rewardsSettings.sync.remote_total),
+                        })
+                      : t('rewards.counterUnknown')
+                    : t('rewards.counterUnknown')}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => void handleResyncRewards()}
+                disabled={resyncing || rewardsLoading}
+                className={buttonClassName({ variant: 'secondary', size: 'sm' })}
+              >
+                {resyncing ? t('rewards.resyncing') : t('rewards.resync')}
+              </button>
+            </div>
+
+            {rewardsLoading ? (
+              <p role="status" className="mt-3 text-sm text-text-muted">
+                {t('page.loading')}
+              </p>
+            ) : rewardsError ? (
+              <div className="mt-3 flex flex-wrap items-center gap-3">
+                <p className="text-sm text-red-300">
+                  {t('rewards.syncFailed', { message: rewardsError })}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => void loadRewards()}
+                  className={buttonClassName({ variant: 'secondary', size: 'sm' })}
+                >
+                  {t('page.retry')}
+                </button>
+              </div>
+            ) : rewardsSettings ? (
+              <div className="mt-3 space-y-3">
+                <p className="text-xs text-text-muted">
+                  {rewardsSettings.sync.last_sync_at
+                    ? t('rewards.syncLast', {
+                        time: formatDateTime(rewardsSettings.sync.last_sync_at, locale),
+                      })
+                    : t('rewards.neverSynced')}
+                </p>
+                {rewardsSettings.sync.last_sync_error ? (
+                  <p className="text-xs text-red-300">
+                    {t('rewards.syncError', {
+                      message: rewardsSettings.sync.last_sync_error,
+                    })}
+                  </p>
+                ) : null}
+                {rewardsSettings.sync.unknown_rewards.length > 0 ? (
+                  <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-100">
+                    <p>
+                      {t('rewards.unknownWarning', {
+                        count: rewardsSettings.sync.unknown_rewards.length,
+                      })}
+                    </p>
+                    <p className="mt-1 text-amber-200/80">
+                      {t('rewards.unknownNames', {
+                        names: rewardsSettings.sync.unknown_rewards
+                          .slice(0, 4)
+                          .map((reward) => reward.title)
+                          .join(', '),
+                      })}
+                    </p>
+                  </div>
+                ) : null}
+
+                <div className="border-t border-surface/40 pt-3">
+                  <p className="text-xs text-text-muted">
+                    {t('rewards.wildcardDescription')}
+                  </p>
+                  <div className="mt-2">
+                    <ChannelPointsRewardFields
+                      heading={t('rewards.wildcardTitle')}
+                      defaultTitle={t('rewards.defaultWildcardTitle')}
+                      existing={wildcardExisting}
+                      draft={wildcardDraft}
+                      onChange={(next) => {
+                        setWildcardDraft(next);
+                        if (wildcardError) setWildcardError(null);
+                      }}
+                      commandAvailable
+                      disabled={wildcardSaving}
+                      error={wildcardError}
+                    />
+                  </div>
+                  <div className="mt-2 flex justify-end">
+                    <button
+                      type="button"
+                      onClick={() => void handleSaveWildcard()}
+                      disabled={wildcardSaving || (!wildcardDraft.enabled && !wildcardExisting)}
+                      className={buttonClassName({ variant: 'primary', size: 'sm' })}
+                    >
+                      {wildcardSaving ? t('rewards.saving') : t('rewards.save')}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ) : null}
+          </section>
+
+          <section className="mb-5 rounded-xl border border-surface/60 bg-bg-soft/60 p-4">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h2 className="text-sm font-semibold text-text">{t('pending.title')}</h2>
+                <p className="mt-1 text-xs text-text-muted">{t('pending.description')}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => void handleRefreshPending()}
+                disabled={pendingRefreshing}
+                className={buttonClassName({ variant: 'secondary', size: 'sm' })}
+              >
+                {pendingRefreshing ? t('pending.refreshing') : t('pending.refresh')}
+              </button>
+            </div>
+
+            {pendingLoading ? (
+              <p role="status" className="mt-3 text-sm text-text-muted">
+                {t('pending.loading')}
+              </p>
+            ) : pendingError ? (
+              <div className="mt-3 flex flex-wrap items-center gap-3">
+                <p className="text-sm text-red-300">
+                  {t('pending.loadError', { message: pendingError })}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => void loadPending()}
+                  className={buttonClassName({ variant: 'secondary', size: 'sm' })}
+                >
+                  {t('page.retry')}
+                </button>
+              </div>
+            ) : pending.length === 0 ? (
+              <p className="mt-3 text-sm text-text-muted">
+                <span className="font-medium text-text">{t('pending.emptyTitle')}.</span>{' '}
+                {t('pending.emptyDescription')}
+              </p>
+            ) : (
+              <ul className="mt-3 space-y-3">
+                {pending.map((row) => {
+                  const statusLabel = pendingStatusLabel(row.local_status, t);
+                  const commandLabel =
+                    row.kind === 'wildcard'
+                      ? t('pending.wildcardCommand')
+                      : row.command_text
+                        ? `${row.command_text}${row.media_title ? ` · ${row.media_title}` : ''}`
+                        : t('pending.noCommand');
+                  return (
+                    <li
+                      key={row.id}
+                      className="rounded-lg border border-surface/50 bg-bg/40 p-3"
+                    >
+                      <div className="flex flex-wrap items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <p className="text-sm font-medium text-text">
+                            {row.viewer_name || row.viewer_login}
+                          </p>
+                          <p className="mt-0.5 text-xs text-text-muted">
+                            {t('pending.reward')}: {row.reward_title} ·{' '}
+                            {row.kind === 'wildcard'
+                              ? t('pending.wildcard')
+                              : t('pending.specific')}
+                          </p>
+                          <p className="mt-0.5 break-words text-xs text-text-muted">
+                            {commandLabel}
+                          </p>
+                          <p className="mt-1 text-xs text-text-muted">
+                            {t('pending.cost', { cost: String(row.cost) })} ·{' '}
+                            {t('pending.redeemedAt', {
+                              time: formatDateTime(row.redeemed_at, locale),
+                            })}{' '}
+                            ·{' '}
+                            {t('pending.pendingFor', {
+                              duration: formatPendingDuration(row.redeemed_at, now, locale),
+                            })}
+                          </p>
+                          <p
+                            className={
+                              'mt-1 text-xs ' +
+                              (row.local_status === 'stale' || row.local_status === 'failed'
+                                ? 'text-red-300'
+                                : row.local_status === 'waiting_for_command' ||
+                                    row.local_status === 'queued'
+                                  ? 'text-amber-200'
+                                  : 'text-text-muted')
+                            }
+                          >
+                            {row.local_status === 'stale' && row.error
+                              ? t('pending.staleError', {
+                                  status: statusLabel,
+                                  message: row.error,
+                                })
+                              : statusLabel}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setCancelTarget(row)}
+                          aria-label={t('pending.cancelLabel', {
+                            viewer: row.viewer_name || row.viewer_login,
+                          })}
+                          className={buttonClassName({ variant: 'danger', size: 'sm' })}
+                        >
+                          {t('pending.cancel')}
+                        </button>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </section>
+
           <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <SearchField
               value={search}
@@ -662,6 +1198,18 @@ export default function ChatCommandsPage() {
             forceCreate
             allowRemove={false}
           />
+          <ChannelPointsRewardFields
+            defaultTitle={editTarget.media_title}
+            existing={editRewardExisting}
+            draft={editRewardDraft}
+            onChange={(next) => {
+              setEditRewardDraft(next);
+              if (editRewardError) setEditRewardError(null);
+            }}
+            commandAvailable={editDraft.create && !editDraft.remove}
+            disabled={editSaving}
+            error={editRewardError}
+          />
         </ShortFormDialog>
       ) : null}
 
@@ -705,6 +1253,26 @@ export default function ChatCommandsPage() {
             <p className="text-xs text-amber-200">{t('markdown.empty')}</p>
           ) : null}
         </ShortFormDialog>
+      ) : null}
+
+      {cancelTarget ? (
+        <ConfirmDialog
+          title={t('pending.cancelTitle', {
+            viewer: cancelTarget.viewer_name || cancelTarget.viewer_login,
+          })}
+          description={t('pending.cancelDescription', {
+            reward: cancelTarget.reward_title,
+            cost: String(cancelTarget.cost),
+          })}
+          confirmLabel={t('pending.cancelConfirm')}
+          cancelLabel={t('pending.cancelCancel')}
+          busyLabel={t('pending.cancelBusy')}
+          busy={canceling}
+          onCancel={() => {
+            if (!canceling) setCancelTarget(null);
+          }}
+          onConfirm={() => void handleCancelRedemption()}
+        />
       ) : null}
 
       {newOpen ? (
@@ -817,6 +1385,8 @@ export default function ChatCommandsPage() {
                     setSelectedMedia(null);
                     setNewDraft(createEmptyChatCommandDraft());
                     setNewError(null);
+                    setNewRewardDraft(createChannelPointsRewardDraft(null, ''));
+                    setNewRewardError(null);
                   }}
                   className={buttonClassName({ variant: 'secondary', size: 'sm' })}
                 >
@@ -838,6 +1408,18 @@ export default function ChatCommandsPage() {
                 error={newError}
                 forceCreate
                 allowRemove={false}
+              />
+              <ChannelPointsRewardFields
+                defaultTitle={selectedMedia.title}
+                existing={newRewardExisting}
+                draft={newRewardDraft}
+                onChange={(next) => {
+                  setNewRewardDraft(next);
+                  if (newRewardError) setNewRewardError(null);
+                }}
+                commandAvailable={newDraft.create && !newDraft.remove}
+                disabled={creating}
+                error={newRewardError}
               />
             </>
           )}
