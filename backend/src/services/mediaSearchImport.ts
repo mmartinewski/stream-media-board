@@ -8,9 +8,10 @@ import { getChatCommandRowByCommand } from '../db/repositories/chatCommands.js';
 import { HttpError } from '../middleware/errorHandler.js';
 import {
   gifMediaRef,
-  saveChatCommandForMedia,
+  saveChatAndRewardForMedia,
   type ChatCommandInput,
 } from './chatCommandService.js';
+import type { ChannelPointsRewardInput } from './twitchRewardService.js';
 import {
   normalizeChatCommand,
   suggestGifChatCommand,
@@ -46,6 +47,7 @@ export interface ImportMediaGifInput {
   mimeType: string;
   originalName?: string;
   chatCommand?: ChatCommandInput;
+  channelPointsReward?: ChannelPointsRewardInput;
 }
 
 function prevalidateImportChatCommand(
@@ -260,6 +262,13 @@ export async function importMediaGifToCache(
   }
 
   prevalidateImportChatCommand(db, input.title, input.chatCommand);
+  if (input.channelPointsReward?.action === 'save' && input.chatCommand?.action !== 'save') {
+    throw new HttpError(
+      400,
+      'Create a chat command before enabling a Channel Points reward.',
+      'reward_requires_command',
+    );
+  }
 
   const externalId = randomUUID();
   const base = buildCacheFileBasename('imported', externalId);
@@ -310,11 +319,12 @@ export async function importMediaGifToCache(
         sourcePlayUrl: playUrl,
         sourcePreviewUrl: playUrl,
       });
-      if (input.chatCommand) {
-        saveChatCommandForMedia(
+      if (input.chatCommand || input.channelPointsReward) {
+        saveChatAndRewardForMedia(
           db,
           gifMediaRef('imported', externalId),
           input.chatCommand,
+          input.channelPointsReward,
         );
       }
       return saved;

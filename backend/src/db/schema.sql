@@ -187,3 +187,74 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_chat_commands_clip
     ON chat_commands(clip_id) WHERE clip_id IS NOT NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS idx_chat_commands_gif
     ON chat_commands(gif_provider, gif_external_id) WHERE gif_provider IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS twitch_reward_configs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    kind TEXT NOT NULL CHECK (kind IN ('command', 'wildcard')),
+    currency TEXT NOT NULL DEFAULT 'channel_points'
+        CHECK (currency IN ('channel_points', 'bits')),
+    command_id INTEGER,
+    external_id TEXT,
+    title TEXT NOT NULL,
+    cost INTEGER NOT NULL DEFAULT 1 CHECK (cost >= 1 AND cost <= 1000000000),
+    bits INTEGER,
+    enabled INTEGER NOT NULL DEFAULT 0 CHECK (enabled IN (0, 1)),
+    sync_state TEXT NOT NULL DEFAULT 'pending'
+        CHECK (sync_state IN ('pending', 'synced', 'error', 'unmanaged', 'missing')),
+    last_error TEXT,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CHECK (
+        (kind = 'wildcard' AND command_id IS NULL)
+        OR (kind = 'command' AND command_id IS NOT NULL)
+    ),
+    FOREIGN KEY (command_id) REFERENCES chat_commands(id) ON DELETE CASCADE
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_reward_configs_command_currency
+    ON twitch_reward_configs(command_id, currency)
+    WHERE kind = 'command' AND command_id IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_reward_configs_wildcard_currency
+    ON twitch_reward_configs(currency)
+    WHERE kind = 'wildcard';
+CREATE INDEX IF NOT EXISTS idx_reward_configs_external_id
+    ON twitch_reward_configs(external_id);
+
+CREATE TABLE IF NOT EXISTS chat_reward_redemptions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    redemption_id TEXT NOT NULL UNIQUE,
+    reward_config_id INTEGER,
+    reward_id TEXT NOT NULL,
+    reward_title TEXT NOT NULL DEFAULT '',
+    kind TEXT NOT NULL CHECK (kind IN ('command', 'wildcard')),
+    command_id INTEGER,
+    command_text TEXT,
+    media_title TEXT,
+    viewer_id TEXT NOT NULL,
+    viewer_login TEXT NOT NULL,
+    viewer_name TEXT NOT NULL,
+    cost INTEGER NOT NULL DEFAULT 0,
+    user_input TEXT,
+    twitch_status TEXT NOT NULL DEFAULT 'UNFULFILLED'
+        CHECK (twitch_status IN ('UNFULFILLED', 'FULFILLED', 'CANCELED')),
+    local_status TEXT NOT NULL DEFAULT 'queued'
+        CHECK (local_status IN (
+            'queued', 'playing', 'waiting_for_command', 'completed', 'failed', 'canceled', 'stale'
+        )),
+    consumed_at TEXT,
+    consumed_reason TEXT,
+    fulfilled_at TEXT,
+    canceled_at TEXT,
+    redeemed_at TEXT NOT NULL,
+    error TEXT,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (reward_config_id)
+        REFERENCES twitch_reward_configs(id) ON DELETE SET NULL,
+    FOREIGN KEY (command_id) REFERENCES chat_commands(id) ON DELETE SET NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_reward_redemptions_pending
+    ON chat_reward_redemptions(twitch_status, redeemed_at);
+CREATE INDEX IF NOT EXISTS idx_reward_redemptions_reward
+    ON chat_reward_redemptions(reward_config_id, twitch_status);

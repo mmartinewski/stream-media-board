@@ -395,3 +395,175 @@ export async function deleteTwitchEventSubSubscription(
     method: 'DELETE',
   });
 }
+
+export interface TwitchCustomReward {
+  id: string;
+  title: string;
+  cost: number;
+  is_enabled: boolean;
+  is_paused: boolean;
+  is_user_input_required: boolean;
+  should_redemptions_skip_request_queue: boolean;
+  is_in_stock?: boolean;
+}
+
+export interface TwitchCustomRewardInput {
+  title: string;
+  cost: number;
+  enabled: boolean;
+}
+
+export interface TwitchRewardRedemption {
+  id: string;
+  reward_id?: string;
+  user_id: string;
+  user_login: string;
+  user_name: string;
+  user_input: string;
+  status: 'UNFULFILLED' | 'FULFILLED' | 'CANCELED';
+  redeemed_at: string;
+  reward?: { id: string; title: string; cost: number };
+}
+
+export async function listTwitchCustomRewards(
+  db: BetterDatabase,
+): Promise<TwitchCustomReward[]> {
+  const { broadcasterId } = await getAccessToken(db);
+  const all: TwitchCustomReward[] = [];
+  let after = '';
+  for (let page = 0; page < 10; page += 1) {
+    const cursor = after ? `&after=${encodeURIComponent(after)}` : '';
+    const data = await helixRequest<{
+      data: TwitchCustomReward[];
+      pagination?: { cursor?: string };
+    }>(
+      db,
+      `/channel_points/custom_rewards?broadcaster_id=${encodeURIComponent(
+        broadcasterId,
+      )}&only_manageable_rewards=false&first=50${cursor}`,
+    );
+    all.push(...(data.data ?? []));
+    after = data.pagination?.cursor ?? '';
+    if (!after) break;
+  }
+  return all;
+}
+
+export async function createTwitchCustomReward(
+  db: BetterDatabase,
+  input: TwitchCustomRewardInput,
+): Promise<TwitchCustomReward> {
+  const { broadcasterId } = await getAccessToken(db);
+  const data = await helixRequest<{ data: TwitchCustomReward[] }>(
+    db,
+    `/channel_points/custom_rewards?broadcaster_id=${encodeURIComponent(broadcasterId)}`,
+    {
+      method: 'POST',
+      body: {
+        title: input.title,
+        cost: input.cost,
+        is_enabled: input.enabled,
+        is_user_input_required: false,
+        is_max_per_stream_enabled: false,
+        is_max_per_user_per_stream_enabled: false,
+        is_global_cooldown_enabled: false,
+        should_redemptions_skip_request_queue: false,
+      },
+    },
+  );
+  const reward = data.data?.[0];
+  if (!reward) {
+    throw new HttpError(502, 'Twitch did not return the created reward.', 'twitch_reward_create_failed');
+  }
+  return reward;
+}
+
+export async function updateTwitchCustomReward(
+  db: BetterDatabase,
+  rewardId: string,
+  input: TwitchCustomRewardInput,
+): Promise<TwitchCustomReward> {
+  const { broadcasterId } = await getAccessToken(db);
+  const data = await helixRequest<{ data: TwitchCustomReward[] }>(
+    db,
+    `/channel_points/custom_rewards?broadcaster_id=${encodeURIComponent(
+      broadcasterId,
+    )}&id=${encodeURIComponent(rewardId)}`,
+    {
+      method: 'PATCH',
+      body: {
+        title: input.title,
+        cost: input.cost,
+        is_enabled: input.enabled,
+        is_user_input_required: false,
+        is_max_per_stream_enabled: false,
+        is_max_per_user_per_stream_enabled: false,
+        is_global_cooldown_enabled: false,
+        should_redemptions_skip_request_queue: false,
+      },
+    },
+  );
+  const reward = data.data?.[0];
+  if (!reward) {
+    throw new HttpError(502, 'Twitch did not return the updated reward.', 'twitch_reward_update_failed');
+  }
+  return reward;
+}
+
+export async function deleteTwitchCustomReward(
+  db: BetterDatabase,
+  rewardId: string,
+): Promise<void> {
+  const { broadcasterId } = await getAccessToken(db);
+  await helixRequest<void>(
+    db,
+    `/channel_points/custom_rewards?broadcaster_id=${encodeURIComponent(
+      broadcasterId,
+    )}&id=${encodeURIComponent(rewardId)}`,
+    { method: 'DELETE' },
+  );
+}
+
+export async function listTwitchRewardRedemptions(
+  db: BetterDatabase,
+  rewardId: string,
+  status: 'UNFULFILLED' | 'FULFILLED' | 'CANCELED' = 'UNFULFILLED',
+): Promise<TwitchRewardRedemption[]> {
+  const { broadcasterId } = await getAccessToken(db);
+  const all: TwitchRewardRedemption[] = [];
+  let after = '';
+  for (let page = 0; page < 10; page += 1) {
+    const cursor = after ? `&after=${encodeURIComponent(after)}` : '';
+    const data = await helixRequest<{
+      data: TwitchRewardRedemption[];
+      pagination?: { cursor?: string };
+    }>(
+      db,
+      `/channel_points/custom_rewards/redemptions?broadcaster_id=${encodeURIComponent(
+        broadcasterId,
+      )}&reward_id=${encodeURIComponent(
+        rewardId,
+      )}&status=${status}&first=50${cursor}`,
+    );
+    all.push(...(data.data ?? []));
+    after = data.pagination?.cursor ?? '';
+    if (!after) break;
+  }
+  return all;
+}
+
+export async function updateTwitchRedemptionStatus(
+  db: BetterDatabase,
+  rewardId: string,
+  redemptionId: string,
+  status: 'FULFILLED' | 'CANCELED',
+): Promise<void> {
+  const { broadcasterId } = await getAccessToken(db);
+  await helixRequest<{ data: unknown[] }>(
+    db,
+    `/channel_points/custom_rewards/redemptions?broadcaster_id=${encodeURIComponent(
+      broadcasterId,
+    )}&reward_id=${encodeURIComponent(rewardId)}&id=${encodeURIComponent(redemptionId)}`,
+    { method: 'PATCH', body: { status } },
+  );
+}

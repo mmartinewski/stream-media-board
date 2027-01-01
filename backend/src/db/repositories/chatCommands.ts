@@ -1,5 +1,9 @@
 import type { Database as BetterDatabase } from 'better-sqlite3';
 import type { MediaSearchProviderId } from '../../services/mediaSearchTypes.js';
+import {
+  getChannelPointsRewardDtoForCommand,
+  type TwitchRewardConfigDto,
+} from './twitchRewards.js';
 
 export interface ChatCommandRow {
   id: number;
@@ -31,6 +35,7 @@ export interface ChatCommandDto {
   gif_external_id: string | null;
   media_title: string;
   clip_type: 'audio' | 'video' | null;
+  channel_points_reward: TwitchRewardConfigDto | null;
   created_at: string;
   updated_at: string;
 }
@@ -86,8 +91,16 @@ function rowToDto(row: ChatCommandListRow): ChatCommandDto {
     media_title: row.media_title ?? '',
     clip_type:
       row.clip_type === 'video' ? 'video' : row.clip_type === 'audio' ? 'audio' : null,
+    channel_points_reward: null,
     created_at: row.created_at,
     updated_at: row.updated_at,
+  };
+}
+
+function withReward(db: BetterDatabase, dto: ChatCommandDto): ChatCommandDto {
+  return {
+    ...dto,
+    channel_points_reward: getChannelPointsRewardDtoForCommand(db, dto.id),
   };
 }
 
@@ -97,7 +110,7 @@ export function listChatCommands(db: BetterDatabase, search?: string): ChatComma
     const rows = db
       .prepare(`${CHAT_COMMAND_SELECT} ORDER BY cc.command COLLATE NOCASE ASC`)
       .all() as ChatCommandListRow[];
-    return rows.map(rowToDto);
+    return rows.map((row) => withReward(db, rowToDto(row)));
   }
   const like = `%${filter}%`;
   const rows = db
@@ -108,7 +121,7 @@ export function listChatCommands(db: BetterDatabase, search?: string): ChatComma
        ORDER BY cc.command COLLATE NOCASE ASC`,
     )
     .all(like, like) as ChatCommandListRow[];
-  return rows.map(rowToDto);
+  return rows.map((row) => withReward(db, rowToDto(row)));
 }
 
 export function getChatCommandById(
@@ -125,7 +138,7 @@ export function getChatCommandDtoById(
   id: number,
 ): ChatCommandDto | undefined {
   const row = getChatCommandById(db, id);
-  return row ? rowToDto(row) : undefined;
+  return row ? withReward(db, rowToDto(row)) : undefined;
 }
 
 export function getChatCommandRowByMedia(
@@ -158,7 +171,7 @@ export function getChatCommandDtoByMedia(
             `${CHAT_COMMAND_SELECT} WHERE cc.gif_provider = ? AND cc.gif_external_id = ?`,
           )
           .get(media.provider, media.externalId) as ChatCommandListRow | undefined);
-  return row ? rowToDto(row) : undefined;
+  return row ? withReward(db, rowToDto(row)) : undefined;
 }
 
 export function getChatCommandRowByCommand(
@@ -192,7 +205,7 @@ export function getChatCommandsByClipIds(
     .prepare(`${CHAT_COMMAND_SELECT} WHERE cc.clip_id IN (${placeholders})`)
     .all(...clipIds) as ChatCommandListRow[];
   for (const row of rows) {
-    const dto = rowToDto(row);
+    const dto = withReward(db, rowToDto(row));
     if (dto.clip_id != null) map.set(dto.clip_id, dto);
   }
   return map;

@@ -11,11 +11,13 @@ import { getDefaultStageCategory } from '../db/repositories/stageCategories.js';
 import { HttpError } from '../middleware/errorHandler.js';
 import {
   clipMediaRef,
+  prevalidateChannelPointsRewardForMedia,
   prevalidateChatCommandForMedia,
   removeChatCommandForMedia,
-  saveChatCommandForMedia,
+  saveChatAndRewardForMedia,
   type ChatCommandInput,
 } from './chatCommandService.js';
+import type { ChannelPointsRewardInput } from './twitchRewardService.js';
 import { cutToMp3, cutToMp4 } from './ffmpeg.js';
 import {
   probeVideoClipMetadata,
@@ -68,6 +70,7 @@ export interface NewClipInput {
   /** Display-area crop for video clips. Null/undefined means full frame. */
   videoCrop?: VideoCropRect | null;
   chatCommand?: ChatCommandInput;
+  channelPointsReward?: ChannelPointsRewardInput;
 }
 
 function assertPathUnderDir(dir: string, filePath: string): void {
@@ -226,8 +229,13 @@ export async function createClipFromUpload(
       const finalCrop = join(paths.mediaThumbnails, `${id}_1x1.jpg`);
       const finalMp3 = join(paths.mediaAudio, `${id}.mp3`);
       createdFinalFiles = [finalOrig, finalCrop, finalMp3];
-      if (input.chatCommand) {
-        saveChatCommandForMedia(db, clipMediaRef(id), input.chatCommand);
+      if (input.chatCommand || input.channelPointsReward) {
+        saveChatAndRewardForMedia(
+          db,
+          clipMediaRef(id),
+          input.chatCommand,
+          input.channelPointsReward,
+        );
       }
       renameSync(tmpOrig, finalOrig);
       renameSync(tmpCrop, finalCrop);
@@ -348,8 +356,13 @@ async function createVideoClipFromUpload(
       const finalCrop = join(paths.mediaThumbnails, `${id}_1x1.jpg`);
       const finalMp4 = join(paths.mediaVideo, `${id}.mp4`);
       createdFinalFiles = [finalOrig, finalCrop, finalMp4];
-      if (input.chatCommand) {
-        saveChatCommandForMedia(db, clipMediaRef(id), input.chatCommand);
+      if (input.chatCommand || input.channelPointsReward) {
+        saveChatAndRewardForMedia(
+          db,
+          clipMediaRef(id),
+          input.chatCommand,
+          input.channelPointsReward,
+        );
       }
       renameSync(tmpOrig, finalOrig);
       renameSync(tmpCrop, finalCrop);
@@ -416,6 +429,7 @@ export interface UpdateClipMetadataInput {
   stageCategoryId?: number;
   loop?: number;
   chatCommand?: ChatCommandInput;
+  channelPointsReward?: ChannelPointsRewardInput;
 }
 
 export function updateClipMetadata(
@@ -463,8 +477,13 @@ export function updateClipMetadata(
         clipId,
       );
     }
-    if (input.chatCommand) {
-      saveChatCommandForMedia(db, clipMediaRef(clipId), input.chatCommand);
+    if (input.chatCommand || input.channelPointsReward) {
+      saveChatAndRewardForMedia(
+        db,
+        clipMediaRef(clipId),
+        input.chatCommand,
+        input.channelPointsReward,
+      );
     }
   })();
 }
@@ -499,6 +518,7 @@ export interface UpdateClipInput {
   cutStartTime?: string;
   cutEndTime?: string;
   chatCommand?: ChatCommandInput;
+  channelPointsReward?: ChannelPointsRewardInput;
 }
 
 export async function updateClipFromUpload(
@@ -535,6 +555,12 @@ export async function updateClipFromUpload(
       input.title.trim(),
     );
   }
+  prevalidateChannelPointsRewardForMedia(
+    db,
+    clipMediaRef(clipId),
+    input.chatCommand,
+    input.channelPointsReward,
+  );
 
   const existingOrig = resolveStoredMediaPath(paths, row.thumbnail_original_path);
   const existingCrop = resolveStoredMediaPath(paths, row.thumbnail_cropped_path);
@@ -694,8 +720,13 @@ export async function updateClipFromUpload(
       clipId,
       categories.map((category) => category.id),
     );
-    if (input.chatCommand) {
-      saveChatCommandForMedia(db, clipMediaRef(clipId), input.chatCommand);
+    if (input.chatCommand || input.channelPointsReward) {
+      saveChatAndRewardForMedia(
+        db,
+        clipMediaRef(clipId),
+        input.chatCommand,
+        input.channelPointsReward,
+      );
     }
   })();
 
@@ -874,8 +905,13 @@ async function updateVideoClipFromUpload(
       categories.map((category) => category.id),
     );
     updateClipVideoMetadata(db, clipId, metadata);
-    if (input.chatCommand) {
-      saveChatCommandForMedia(db, clipMediaRef(clipId), input.chatCommand);
+    if (input.chatCommand || input.channelPointsReward) {
+      saveChatAndRewardForMedia(
+        db,
+        clipMediaRef(clipId),
+        input.chatCommand,
+        input.channelPointsReward,
+      );
     }
   })();
 

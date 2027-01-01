@@ -7,11 +7,15 @@ import { getTwitchIntegrationPublic } from '../db/repositories/twitchSettings.js
 import { logger } from '../lib/logger.js';
 import { playClipById } from './clipPlayback.js';
 import { playMediaSearchById } from './mediaSearchPlayback.js';
-import { TWITCH_CHAT_SCOPE } from './twitchTypes.js';
 import {
   TwitchEventSubConnection,
   type TwitchEventSubState,
 } from './twitchEventSubClient.js';
+import {
+  handleRewardRedemptionEvent,
+  syncAllRewardsWithTwitch,
+} from './twitchRewardService.js';
+import type { TwitchRewardRedemption } from './twitchHelix.js';
 
 export interface ChatMessageEventPayload {
   message_id?: string;
@@ -166,8 +170,8 @@ export function refreshChatCommandListener(paths: AppPaths): ChatCommandListener
     setState('disconnected', null);
     return getChatCommandListenerStatus();
   }
-  if (twitch.missing_required_scopes.includes(TWITCH_CHAT_SCOPE)) {
-    setState('missing_scopes', 'Twitch permission to read chat is missing.');
+  if (twitch.missing_required_scopes.length > 0) {
+    setState('missing_scopes', 'Twitch permissions are missing. Reconnect the account.');
     return getChatCommandListenerStatus();
   }
   const broadcasterId = getTwitchAuthCredentials(db).broadcasterId;
@@ -188,22 +192,52 @@ export function refreshChatCommandListener(paths: AppPaths): ChatCommandListener
           user_id: broadcasterId,
         },
       },
+      {
+        type: 'channel.channel_points_custom_reward_redemption.add',
+        version: '1',
+        condition: { broadcaster_user_id: broadcasterId },
+      },
     ],
     onNotification: (type, event) => {
-      if (type !== 'channel.chat.message') return;
       if (listenerPaths !== paths) return;
       const currentDb = getDb(paths.databaseFile);
-      void processChatCommandMessage(
-        paths,
-        currentDb,
-        event as ChatMessageEventPayload,
-      ).then((result) => {
-        if (result === 'played') {
-          logger.info('chat command processed');
-        }
-      });
+      if (type === 'channel.chat.message') {
+        void processChatCommandMessage(
+          paths,
+          currentDb,
+          event as ChatMessageEventPayload,
+        ).then((result) => {
+          if (result === 'played') {
+            logger.info('chat command processed');
+          }
+        });
+        return;
+      }
+      if (type === 'channel.channel_points_custom_reward_redemption.add') {
+        void handleRewardRedemptionEvent(
+          currentDb,
+          event as unknown as TwitchRewardRedemption & {
+            reward?: { id: string; title: string; cost: number };
+          },
+        )
+          .then((result) => {
+            if (result) {
+              logger.info('channel points redemption recorded');
+            }
+          })
+          .catch((err) => {
+            logger.warn('channel points redemption handler failed', err);
+          });
+      }
     },
-    onStateChange: onConnectionState,
+    onStateChange: (state, error) => {
+      onConnectionState(state, error);
+      if (state === 'listening') {
+        void syncAllRewardsWithTwitch(db).catch((err) => {
+          logger.warn('twitch reward sync failed', err);
+        });
+      }
+    },
   });
   connection.start();
   return getChatCommandListenerStatus();

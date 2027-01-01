@@ -4,6 +4,7 @@ import {
   deleteChatCommandRow,
   deleteChatCommandRowByMedia,
   getChatCommandDtoById,
+  getChatCommandDtoByMedia,
   getChatCommandRowByCommand,
   getChatCommandRowByMedia,
   insertChatCommandRow,
@@ -15,6 +16,10 @@ import {
 import { getMediaSearchCacheEntry } from '../db/repositories/mediaSearchCache.js';
 import { HttpError } from '../middleware/errorHandler.js';
 import type { MediaSearchProviderId } from './mediaSearchTypes.js';
+import {
+  saveChannelPointsRewardForCommand,
+  type ChannelPointsRewardInput,
+} from './twitchRewardService.js';
 import {
   normalizeChatCommand,
   suggestClipChatCommand,
@@ -185,6 +190,33 @@ export function prevalidateChatCommandForMedia(
   assertCommandAvailable(db, command, existing?.id);
 }
 
+export function prevalidateChannelPointsRewardForMedia(
+  db: BetterDatabase,
+  media: ChatCommandMediaRef,
+  chatInput: ChatCommandInput | undefined,
+  rewardInput: ChannelPointsRewardInput | undefined,
+): void {
+  if (!rewardInput || rewardInput.action !== 'save') return;
+  if (chatInput?.action === 'remove') {
+    throw new HttpError(
+      400,
+      'A Channel Points reward requires a chat command.',
+      'reward_requires_command',
+    );
+  }
+  const command =
+    chatInput?.action === 'save'
+      ? true
+      : Boolean(getChatCommandDtoByMedia(db, media));
+  if (!command) {
+    throw new HttpError(
+      400,
+      'Create a chat command before enabling a Channel Points reward.',
+      'reward_requires_command',
+    );
+  }
+}
+
 /**
  * Saves/removes a command inside the caller's transaction. Media mutations
  * and command writes must always commit or roll back together.
@@ -215,6 +247,44 @@ export function saveChatCommandForMedia(
   }
   const inserted = insertChatCommandRow(db, media, command, enabled);
   return getChatCommandDtoById(db, inserted.id);
+}
+
+/**
+ * Applies the chat command and optional Channel Points reward mutations for a
+ * media item inside the caller's transaction. A reward can only exist while
+ * its command exists.
+ */
+export function saveChatAndRewardForMedia(
+  db: BetterDatabase,
+  media: ChatCommandMediaRef,
+  chatInput: ChatCommandInput | undefined,
+  rewardInput: ChannelPointsRewardInput | undefined,
+): ChatCommandDto | null {
+  if (rewardInput?.action === 'save' && chatInput?.action === 'remove') {
+    throw new HttpError(
+      400,
+      'A Channel Points reward requires a chat command.',
+      'reward_requires_command',
+    );
+  }
+  if (chatInput) {
+    saveChatCommandForMedia(db, media, chatInput);
+  }
+  const command = getChatCommandDtoByMedia(db, media) ?? null;
+  if (rewardInput) {
+    if (!command) {
+      if (rewardInput.action === 'save') {
+        throw new HttpError(
+          400,
+          'Create a chat command before enabling a Channel Points reward.',
+          'reward_requires_command',
+        );
+      }
+      return null;
+    }
+    saveChannelPointsRewardForCommand(db, command.id, rewardInput);
+  }
+  return getChatCommandDtoByMedia(db, media) ?? null;
 }
 
 export function createChatCommandForMedia(

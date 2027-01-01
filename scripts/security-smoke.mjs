@@ -181,6 +181,18 @@ async function main() {
   assert(r.status === 401, 'PATCH /api/chat-commands requires auth', `got ${r.status}`);
   r = await request({ path: '/api/chat-commands/1', method: 'DELETE' });
   assert(r.status === 401, 'DELETE /api/chat-commands requires auth', `got ${r.status}`);
+  r = await request({ path: '/api/chat-commands/rewards/settings' });
+  assert(r.status === 401, 'GET /api/chat-commands/rewards/settings requires auth', `got ${r.status}`);
+  r = await request({ path: '/api/chat-commands/rewards/settings', method: 'PUT', body: JSON.stringify({}) });
+  assert(r.status === 401, 'PUT /api/chat-commands/rewards/settings requires auth', `got ${r.status}`);
+  r = await request({ path: '/api/chat-commands/rewards/resync', method: 'POST' });
+  assert(r.status === 401, 'POST /api/chat-commands/rewards/resync requires auth', `got ${r.status}`);
+  r = await request({ path: '/api/chat-commands/redemptions/pending' });
+  assert(r.status === 401, 'GET /api/chat-commands/redemptions/pending requires auth', `got ${r.status}`);
+  r = await request({ path: '/api/chat-commands/redemptions/reconcile', method: 'POST' });
+  assert(r.status === 401, 'POST /api/chat-commands/redemptions/reconcile requires auth', `got ${r.status}`);
+  r = await request({ path: '/api/chat-commands/redemptions/1/cancel', method: 'POST' });
+  assert(r.status === 401, 'POST /api/chat-commands/redemptions/:id/cancel requires auth', `got ${r.status}`);
 
   // Host / Origin
   r = await request({ path: '/api/health', headers: { Host: 'evil.example' } });
@@ -233,6 +245,18 @@ async function main() {
     'GET /api/chat-commands/status with session returns no secrets',
     `got ${r.status}`,
   );
+  r = await request({ path: '/api/chat-commands/rewards/settings', headers: { Cookie: cookie } });
+  assert(
+    r.status === 200 && r.json?.wildcard_reward === null && r.json?.sync,
+    'GET /api/chat-commands/rewards/settings with session',
+    `got ${r.status}`,
+  );
+  r = await request({ path: '/api/chat-commands/redemptions/pending', headers: { Cookie: cookie } });
+  assert(
+    r.status === 200 && Array.isArray(r.json?.redemptions),
+    'GET pending redemptions with session',
+    `got ${r.status}`,
+  );
   r = await request({ path: '/api/lan/status', headers: { Cookie: cookie } });
   assert(
     r.status === 200 &&
@@ -268,6 +292,37 @@ async function main() {
   assert(
     r.status === 403 && r.json?.error === 'invalid_csrf',
     'chat command PATCH with wrong CSRF rejected',
+    `got ${r.status}`,
+  );
+  r = await request({
+    path: '/api/chat-commands/rewards/settings',
+    method: 'PUT',
+    headers: { Cookie: cookie },
+    body: JSON.stringify({}),
+  });
+  assert(
+    r.status === 403 && r.json?.error === 'invalid_csrf',
+    'rewards settings PUT without CSRF rejected',
+    `got ${r.status}`,
+  );
+  r = await request({
+    path: '/api/chat-commands/redemptions/reconcile',
+    method: 'POST',
+    headers: { Cookie: cookie },
+  });
+  assert(
+    r.status === 403 && r.json?.error === 'invalid_csrf',
+    'redemption reconcile without CSRF rejected',
+    `got ${r.status}`,
+  );
+  r = await request({
+    path: '/api/chat-commands/redemptions/1/cancel',
+    method: 'POST',
+    headers: { Cookie: cookie },
+  });
+  assert(
+    r.status === 403 && r.json?.error === 'invalid_csrf',
+    'redemption cancel without CSRF rejected',
     `got ${r.status}`,
   );
   r = await request({ path: '/api/settings', method: 'PUT', headers: { Cookie: cookie, 'X-CSRF-Token': csrf }, body: JSON.stringify({ playback_volume: 41 }) });

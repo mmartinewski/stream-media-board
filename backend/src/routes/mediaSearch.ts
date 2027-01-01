@@ -13,8 +13,14 @@ import { HttpError } from '../middleware/errorHandler.js';
 import {
   gifMediaRef,
   parseChatCommandField,
-  saveChatCommandForMedia,
+  saveChatAndRewardForMedia,
 } from '../services/chatCommandService.js';
+import {
+  parseChannelPointsRewardField,
+  prepareRewardCleanupForCommandMutation,
+  removeRewardConfigsRemoteForCommand,
+  syncCommandRewardsWithTwitch,
+} from '../services/twitchRewardService.js';
 import { mediaGifImportMultipart } from '../middleware/multipart.js';
 import {
   fetchGiphyGifById,
@@ -178,60 +184,74 @@ export function mediaSearchRouter(): Router {
   router.put(
     '/cache/:provider/:external_id/metadata',
     (req: Request, res: Response, next: NextFunction) => {
-      try {
-        const db = getDb(paths.databaseFile);
-        const provider = parseMediaSearchProvider(req.params.provider);
-        const externalId = parseMediaSearchExternalId(provider, req.params.external_id);
-        const body = (req.body ?? {}) as {
-          title?: unknown;
-          tags?: unknown;
-          chat_command?: unknown;
-        };
-        const title = parseImportMediaTitle(body.title);
-        const userTags = parseMediaSearchUserTags(body.tags);
-        const chatCommand = parseChatCommandField(body as Record<string, unknown>);
-
-        const row = getMediaSearchCacheEntry(db, provider, externalId);
-        if (!row || !cacheEntryHasValidFiles(paths, row)) {
-          throw new HttpError(
-            404,
-            'Save this GIF locally before editing metadata.',
-            'media_cache_not_found',
+      void (async () => {
+        try {
+          const db = getDb(paths.databaseFile);
+          const provider = parseMediaSearchProvider(req.params.provider);
+          const externalId = parseMediaSearchExternalId(provider, req.params.external_id);
+          const body = (req.body ?? {}) as {
+            title?: unknown;
+            tags?: unknown;
+            chat_command?: unknown;
+            channel_points_reward?: unknown;
+          };
+          const title = parseImportMediaTitle(body.title);
+          const userTags = parseMediaSearchUserTags(body.tags);
+          const chatCommand = parseChatCommandField(body as Record<string, unknown>);
+          const rewardInput = parseChannelPointsRewardField(
+            body as Record<string, unknown>,
           );
-        }
+          const media = gifMediaRef(provider, externalId);
 
-        db.transaction(() => {
-          updateMediaSearchCacheMetadata(db, provider, externalId, { title, userTags });
-          if (chatCommand) {
-            saveChatCommandForMedia(
-              db,
-              gifMediaRef(provider, externalId),
-              chatCommand,
+          const row = getMediaSearchCacheEntry(db, provider, externalId);
+          if (!row || !cacheEntryHasValidFiles(paths, row)) {
+            throw new HttpError(
+              404,
+              'Save this GIF locally before editing metadata.',
+              'media_cache_not_found',
             );
           }
-        })();
-        const metadata = getMediaSearchCacheMetadata(db, provider, externalId);
-        res.json({
-          ok: true,
-          provider,
-          external_id: externalId,
-          title: metadata?.title ?? title,
-          provider_tags: metadata?.providerTags ?? [],
-          user_tags: metadata?.userTags ?? [],
-          chat_command:
-            getChatCommandDtoByMedia(db, gifMediaRef(provider, externalId)) ?? null,
-        });
-      } catch (err) {
-        if (err instanceof Error && err.message === 'media_search_cache_not_found') {
-          next(new HttpError(404, 'Cached GIF not found.', 'media_cache_not_found'));
-          return;
+
+          const existingCommand = getChatCommandDtoByMedia(db, media);
+          await prepareRewardCleanupForCommandMutation(
+            db,
+            existingCommand?.id,
+            chatCommand,
+            rewardInput,
+          );
+
+          db.transaction(() => {
+            updateMediaSearchCacheMetadata(db, provider, externalId, { title, userTags });
+            if (chatCommand || rewardInput) {
+              saveChatAndRewardForMedia(db, media, chatCommand, rewardInput);
+            }
+          })();
+          const commandAfter = getChatCommandDtoByMedia(db, media);
+          if (commandAfter) {
+            await syncCommandRewardsWithTwitch(db, commandAfter.id);
+          }
+          const metadata = getMediaSearchCacheMetadata(db, provider, externalId);
+          res.json({
+            ok: true,
+            provider,
+            external_id: externalId,
+            title: metadata?.title ?? title,
+            provider_tags: metadata?.providerTags ?? [],
+            user_tags: metadata?.userTags ?? [],
+            chat_command: getChatCommandDtoByMedia(db, media) ?? null,
+          });
+        } catch (err) {
+          if (err instanceof Error && err.message === 'media_search_cache_not_found') {
+            next(new HttpError(404, 'Cached GIF not found.', 'media_cache_not_found'));
+            return;
+          }
+          if (err instanceof Error && err.message === 'media_search_cache_title_required') {
+            next(new HttpError(400, 'Title is required.', 'missing_title'));
+            return;
+          }
+          next(err);
         }
-        if (err instanceof Error && err.message === 'media_search_cache_title_required') {
-          next(new HttpError(400, 'Title is required.', 'missing_title'));
-          return;
-        }
-        next(err);
-      }
+      })();
     },
   );
 
@@ -276,15 +296,24 @@ export function mediaSearchRouter(): Router {
   router.delete(
     '/cache/:provider/:external_id',
     (req: Request, res: Response, next: NextFunction) => {
-      try {
-        const db = getDb(paths.databaseFile);
-        const provider = parseMediaSearchProvider(req.params.provider);
-        const externalId = parseMediaSearchExternalId(provider, req.params.external_id);
-        deleteCachedMediaSearch(paths, db, provider, externalId);
-        res.json({ ok: true, provider, external_id: externalId });
-      } catch (err) {
-        next(err);
-      }
+      void (async () => {
+        try {
+          const db = getDb(paths.databaseFile);
+          const provider = parseMediaSearchProvider(req.params.provider);
+          const externalId = parseMediaSearchExternalId(provider, req.params.external_id);
+          const existingCommand = getChatCommandDtoByMedia(
+            db,
+            gifMediaRef(provider, externalId),
+          );
+          if (existingCommand) {
+            await removeRewardConfigsRemoteForCommand(db, existingCommand.id);
+          }
+          deleteCachedMediaSearch(paths, db, provider, externalId);
+          res.json({ ok: true, provider, external_id: externalId });
+        } catch (err) {
+          next(err);
+        }
+      })();
     },
   );
 
@@ -347,10 +376,14 @@ export function mediaSearchRouter(): Router {
           tags?: unknown;
           source_url?: unknown;
           chat_command?: unknown;
+          channel_points_reward?: unknown;
         };
         const title = parseImportMediaTitle(fields.title);
         const userTags = parseImportMediaTagsField(fields.tags);
         const chatCommand = parseChatCommandField(fields as Record<string, unknown>);
+        const rewardInput = parseChannelPointsRewardField(
+          fields as Record<string, unknown>,
+        );
 
         let buffer: Buffer;
         let mimeType: string;
@@ -375,17 +408,20 @@ export function mediaSearchRouter(): Router {
           mimeType,
           originalName,
           chatCommand,
+          channelPointsReward: rewardInput,
         });
+
+        const media = gifMediaRef(result.provider, result.externalId);
+        const commandAfter = getChatCommandDtoByMedia(db, media);
+        if (commandAfter) {
+          await syncCommandRewardsWithTwitch(db, commandAfter.id);
+        }
 
         res.json({
           ok: true,
           cached: true,
           result,
-          chat_command:
-            getChatCommandDtoByMedia(
-              db,
-              gifMediaRef(result.provider, result.externalId),
-            ) ?? null,
+          chat_command: getChatCommandDtoByMedia(db, media) ?? null,
         });
       } catch (err) {
         next(err);

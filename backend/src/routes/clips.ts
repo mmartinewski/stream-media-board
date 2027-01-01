@@ -32,6 +32,12 @@ import {
   clipMediaRef,
   parseChatCommandField,
 } from '../services/chatCommandService.js';
+import {
+  parseChannelPointsRewardField,
+  prepareRewardCleanupForCommandMutation,
+  removeRewardConfigsRemoteForCommand,
+  syncCommandRewardsWithTwitch,
+} from '../services/twitchRewardService.js';
 import { isValidProcessId } from '../services/stagingRegistry.js';
 import { isValidYoutubeUrl } from '../services/youtube.js';
 import { parseVideoOrientation } from '../services/videoOrientation.js';
@@ -243,6 +249,7 @@ export function clipsRouter(): Router {
           const loop = parseClipLoopField(body, clipType) ?? 0;
           const videoCropField = clipType === 'video' ? readVideoCropField(body) : null;
           const chatCommand = parseChatCommandField(body);
+          const channelPointsReward = parseChannelPointsRewardField(body);
 
           if (!title) {
             throw new HttpError(400, 'Title is required.', 'missing_title');
@@ -280,7 +287,12 @@ export function clipsRouter(): Router {
             loop: clipType === 'video' ? loop : 0,
             videoCrop: videoCropField?.value ?? null,
             chatCommand,
+            channelPointsReward,
           });
+          const commandAfter = getChatCommandDtoByMedia(db, clipMediaRef(id));
+          if (commandAfter) {
+            await syncCommandRewardsWithTwitch(db, commandAfter.id);
+          }
           res.status(201).json({
             id,
             message: 'Clip created.',
@@ -454,6 +466,7 @@ export function clipsRouter(): Router {
           const cutStartTime = field(body, 'cut_start_time');
           const cutEndTime = field(body, 'cut_end_time');
           const chatCommand = parseChatCommandField(body);
+          const channelPointsReward = parseChannelPointsRewardField(body);
           const file = req.file;
 
           if (!title) {
@@ -468,6 +481,14 @@ export function clipsRouter(): Router {
           if (!isValidSourceUrl(youtubeUrl)) {
             throw new HttpError(400, 'Invalid source URL.', 'invalid_source_url');
           }
+
+          const existingCommand = getChatCommandDtoByMedia(db, clipMediaRef(id));
+          await prepareRewardCleanupForCommandMutation(
+            db,
+            existingCommand?.id,
+            chatCommand,
+            channelPointsReward,
+          );
 
           await updateClipFromUpload(db, paths, id, {
             title,
@@ -495,7 +516,12 @@ export function clipsRouter(): Router {
             cutStartTime: cutStartTime || undefined,
             cutEndTime: cutEndTime || undefined,
             chatCommand,
+            channelPointsReward,
           });
+          const commandAfter = getChatCommandDtoByMedia(db, clipMediaRef(id));
+          if (commandAfter) {
+            await syncCommandRewardsWithTwitch(db, commandAfter.id);
+          }
           res.json({
             id,
             message: 'Clip updated.',
@@ -509,34 +535,40 @@ export function clipsRouter(): Router {
   );
 
   router.patch('/:id/metadata', (req: Request, res: Response, next: NextFunction) => {
-    try {
-      const id = parseClipId(req.params.id);
-      const db = getDb(paths.databaseFile);
-      const row = getClipById(db, id);
-      if (!row) {
-        throw new HttpError(404, 'Clip not found.', 'clip_not_found');
-      }
-      const body = (req.body ?? {}) as {
-        title?: unknown;
-        category?: unknown;
-        categories?: unknown;
-        tags?: unknown;
-        default_layout_area_id?: unknown;
-        stage_category_id?: unknown;
-        loop?: unknown;
-        chat_command?: unknown;
-      };
-      const title = typeof body.title === 'string' ? body.title.trim() : '';
-      const categoryNames = parseCategoryNamesFromJson(body);
-      const tags = typeof body.tags === 'string' ? body.tags : '';
-      const chatCommand = parseChatCommandField(body as Record<string, unknown>);
-      const metadataInput: Parameters<typeof updateClipMetadata>[2] = {
-        title,
-        categoryNames,
-        tags,
-        chatCommand,
-      };
-      if (row.clip_type === 'video') {
+    void (async () => {
+      try {
+        const id = parseClipId(req.params.id);
+        const db = getDb(paths.databaseFile);
+        const row = getClipById(db, id);
+        if (!row) {
+          throw new HttpError(404, 'Clip not found.', 'clip_not_found');
+        }
+        const body = (req.body ?? {}) as {
+          title?: unknown;
+          category?: unknown;
+          categories?: unknown;
+          tags?: unknown;
+          default_layout_area_id?: unknown;
+          stage_category_id?: unknown;
+          loop?: unknown;
+          chat_command?: unknown;
+          channel_points_reward?: unknown;
+        };
+        const title = typeof body.title === 'string' ? body.title.trim() : '';
+        const categoryNames = parseCategoryNamesFromJson(body);
+        const tags = typeof body.tags === 'string' ? body.tags : '';
+        const chatCommand = parseChatCommandField(body as Record<string, unknown>);
+        const rewardInput = parseChannelPointsRewardField(
+          body as Record<string, unknown>,
+        );
+        const metadataInput: Parameters<typeof updateClipMetadata>[2] = {
+          title,
+          categoryNames,
+          tags,
+          chatCommand,
+          channelPointsReward: rewardInput,
+        };
+        if (row.clip_type === 'video') {
         let targetStageCategoryId = resolveStageCategoryForClip(
           db,
           row.stage_category_id,
@@ -573,19 +605,31 @@ export function clipsRouter(): Router {
           }
           metadataInput.defaultLayoutAreaId = areaId;
         }
-        if ('loop' in body) {
-          metadataInput.loop = parseBooleanish(body.loop) ? 1 : 0;
+          if ('loop' in body) {
+            metadataInput.loop = parseBooleanish(body.loop) ? 1 : 0;
+          }
         }
+        const existingCommand = getChatCommandDtoByMedia(db, clipMediaRef(id));
+        await prepareRewardCleanupForCommandMutation(
+          db,
+          existingCommand?.id,
+          chatCommand,
+          rewardInput,
+        );
+        updateClipMetadata(db, id, metadataInput);
+        const commandAfter = getChatCommandDtoByMedia(db, clipMediaRef(id));
+        if (commandAfter) {
+          await syncCommandRewardsWithTwitch(db, commandAfter.id);
+        }
+        res.json({
+          id,
+          message: 'Metadata updated.',
+          chat_command: getChatCommandDtoByMedia(db, clipMediaRef(id)) ?? null,
+        });
+      } catch (err) {
+        next(err);
       }
-      updateClipMetadata(db, id, metadataInput);
-      res.json({
-        id,
-        message: 'Metadata updated.',
-        chat_command: getChatCommandDtoByMedia(db, clipMediaRef(id)) ?? null,
-      });
-    } catch (err) {
-      next(err);
-    }
+    })();
   });
 
   router.patch('/:id/volume', (req: Request, res: Response, next: NextFunction) => {
@@ -679,20 +723,26 @@ export function clipsRouter(): Router {
   });
 
   router.delete('/:id', (req: Request, res: Response, next: NextFunction) => {
-    try {
-      const id = parseClipId(req.params.id);
-      const db = getDb(paths.databaseFile);
-      const row = getClipById(db, id);
-      if (!row) {
-        throw new HttpError(404, 'Clip not found.', 'clip_not_found');
+    void (async () => {
+      try {
+        const id = parseClipId(req.params.id);
+        const db = getDb(paths.databaseFile);
+        const row = getClipById(db, id);
+        if (!row) {
+          throw new HttpError(404, 'Clip not found.', 'clip_not_found');
+        }
+        assertClipPathsBelongToApp(paths, row);
+        const existingCommand = getChatCommandDtoByMedia(db, clipMediaRef(id));
+        if (existingCommand) {
+          await removeRewardConfigsRemoteForCommand(db, existingCommand.id);
+        }
+        deleteClipFiles(paths, row);
+        deleteClipRecordWithDependents(db, id);
+        res.json({ status: 'deleted', id });
+      } catch (err) {
+        next(err);
       }
-      assertClipPathsBelongToApp(paths, row);
-      deleteClipFiles(paths, row);
-      deleteClipRecordWithDependents(db, id);
-      res.json({ status: 'deleted', id });
-    } catch (err) {
-      next(err);
-    }
+    })();
   });
 
   return router;

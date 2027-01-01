@@ -2,6 +2,7 @@ import { Router, type NextFunction, type Request, type Response } from 'express'
 import { resolvePaths } from '../config/paths.js';
 import { getDb } from '../db/connection.js';
 import {
+  getChatCommandDtoById,
   listChatCommandClipIds,
   listChatCommandGifKeys,
   listChatCommands,
@@ -25,6 +26,20 @@ import {
 import {
   getChatCommandListenerStatus,
 } from '../services/chatCommandListener.js';
+import {
+  cancelPendingRedemption,
+  getRewardsSettings,
+  parseChannelPointsRewardField,
+  prepareRewardCleanupForCommandMutation,
+  reconcilePendingRedemptions,
+  removeRewardConfigsRemoteForCommand,
+  removeWildcardRewardRemote,
+  saveChannelPointsRewardForCommand,
+  saveWildcardChannelPointsReward,
+  syncAllRewardsWithTwitch,
+  syncCommandRewardsWithTwitch,
+} from '../services/twitchRewardService.js';
+import { listPendingRedemptions } from '../db/repositories/twitchRewards.js';
 
 const MEDIA_OPTIONS_LIMIT = 50;
 
@@ -105,62 +120,198 @@ export function chatCommandsRouter(): Router {
   });
 
   router.post('/', (req: Request, res: Response, next: NextFunction) => {
-    try {
-      const db = getDb(paths.databaseFile);
-      const body = (req.body ?? {}) as {
-        media?: {
-          type?: unknown;
-          clip_id?: unknown;
-          gif_provider?: unknown;
-          gif_external_id?: unknown;
+    void (async () => {
+      try {
+        const db = getDb(paths.databaseFile);
+        const body = (req.body ?? {}) as {
+          media?: {
+            type?: unknown;
+            clip_id?: unknown;
+            gif_provider?: unknown;
+            gif_external_id?: unknown;
+          };
+          command?: unknown;
+          enabled?: unknown;
+          auto_generate?: unknown;
+          channel_points_reward?: unknown;
         };
-        command?: unknown;
-        enabled?: unknown;
-        auto_generate?: unknown;
-      };
-      const media = parseMediaRef(db, body.media);
-      const input = parseChatCommandInput({
-        action: 'save',
-        command: body.command,
-        enabled: body.enabled,
-        auto_generate: body.auto_generate,
-      });
-      if (!input || input.action !== 'save') {
-        throw new HttpError(400, 'Chat command is required.', 'invalid_chat_command');
+        const media = parseMediaRef(db, body.media);
+        const input = parseChatCommandInput({
+          action: 'save',
+          command: body.command,
+          enabled: body.enabled,
+          auto_generate: body.auto_generate,
+        });
+        if (!input || input.action !== 'save') {
+          throw new HttpError(400, 'Chat command is required.', 'invalid_chat_command');
+        }
+        const rewardInput = parseChannelPointsRewardField(
+          body as Record<string, unknown>,
+        );
+        const saved = db.transaction(() => {
+          const created = createChatCommandForMedia(db, media, input);
+          if (rewardInput) {
+            saveChannelPointsRewardForCommand(db, created.id, rewardInput);
+          }
+          return getChatCommandDtoById(db, created.id) ?? created;
+        })();
+        await syncCommandRewardsWithTwitch(db, saved.id);
+        res.status(201).json({
+          command: getChatCommandDtoById(db, saved.id) ?? saved,
+        });
+      } catch (err) {
+        next(err);
       }
-      const saved = db.transaction(() =>
-        createChatCommandForMedia(db, media, input),
-      )();
-      res.status(201).json({ command: saved });
-    } catch (err) {
-      next(err);
-    }
+    })();
   });
 
   router.patch('/:id', (req: Request, res: Response, next: NextFunction) => {
+    void (async () => {
+      try {
+        const id = parseCommandId(req.params.id);
+        const db = getDb(paths.databaseFile);
+        const body = (req.body ?? {}) as {
+          command?: unknown;
+          enabled?: unknown;
+          channel_points_reward?: unknown;
+        };
+        const existing = getChatCommandDtoById(db, id);
+        if (!existing) {
+          throw new HttpError(404, 'Chat command not found.', 'chat_command_not_found');
+        }
+        const rewardInput = parseChannelPointsRewardField(
+          body as Record<string, unknown>,
+        );
+        await prepareRewardCleanupForCommandMutation(
+          db,
+          existing.id,
+          undefined,
+          rewardInput,
+        );
+        const updated = db.transaction(() => {
+          updateChatCommandById(db, id, body);
+          if (rewardInput) {
+            saveChannelPointsRewardForCommand(db, id, rewardInput);
+          }
+          return getChatCommandDtoById(db, id) ?? existing;
+        })();
+        await syncCommandRewardsWithTwitch(db, updated.id);
+        res.json({ command: getChatCommandDtoById(db, updated.id) ?? updated });
+      } catch (err) {
+        next(err);
+      }
+    })();
+  });
+
+  router.delete('/:id', (req: Request, res: Response, next: NextFunction) => {
+    void (async () => {
+      try {
+        const id = parseCommandId(req.params.id);
+        const db = getDb(paths.databaseFile);
+        const existing = getChatCommandDtoById(db, id);
+        if (!existing) {
+          throw new HttpError(404, 'Chat command not found.', 'chat_command_not_found');
+        }
+        await removeRewardConfigsRemoteForCommand(db, id);
+        db.transaction(() => deleteChatCommandById(db, id))();
+        res.json({ status: 'deleted', id });
+      } catch (err) {
+        next(err);
+      }
+    })();
+  });
+
+  router.get('/rewards/settings', (_req: Request, res: Response, next: NextFunction) => {
     try {
-      const id = parseCommandId(req.params.id);
       const db = getDb(paths.databaseFile);
-      const body = (req.body ?? {}) as { command?: unknown; enabled?: unknown };
-      const updated = db.transaction(() =>
-        updateChatCommandById(db, id, body),
-      )();
-      res.json({ command: updated });
+      res.json(getRewardsSettings(db));
     } catch (err) {
       next(err);
     }
   });
 
-  router.delete('/:id', (req: Request, res: Response, next: NextFunction) => {
+  router.put('/rewards/settings', (req: Request, res: Response, next: NextFunction) => {
+    void (async () => {
+      try {
+        const db = getDb(paths.databaseFile);
+        const body = (req.body ?? {}) as { wildcard_reward?: unknown };
+        const input = parseChannelPointsRewardField(
+          body as Record<string, unknown>,
+          'wildcard_reward',
+        );
+        if (input) {
+          if (input.action === 'remove') {
+            await removeWildcardRewardRemote(db);
+          }
+          db.transaction(() => {
+            saveWildcardChannelPointsReward(db, input);
+          })();
+          if (input.action === 'save') {
+            try {
+              await syncAllRewardsWithTwitch(db);
+            } catch {
+              /* Sync errors are stored in the settings summary. */
+            }
+          }
+        }
+        res.json(getRewardsSettings(db));
+      } catch (err) {
+        next(err);
+      }
+    })();
+  });
+
+  router.post('/rewards/resync', (_req: Request, res: Response, next: NextFunction) => {
+    void (async () => {
+      try {
+        const db = getDb(paths.databaseFile);
+        await syncAllRewardsWithTwitch(db);
+        res.json(getRewardsSettings(db));
+      } catch (err) {
+        next(err);
+      }
+    })();
+  });
+
+  router.get('/redemptions/pending', (_req: Request, res: Response, next: NextFunction) => {
     try {
-      const id = parseCommandId(req.params.id);
       const db = getDb(paths.databaseFile);
-      db.transaction(() => deleteChatCommandById(db, id))();
-      res.json({ status: 'deleted', id });
+      res.json({ redemptions: listPendingRedemptions(db) });
     } catch (err) {
       next(err);
     }
   });
+
+  router.post(
+    '/redemptions/reconcile',
+    (_req: Request, res: Response, next: NextFunction) => {
+      void (async () => {
+        try {
+          const db = getDb(paths.databaseFile);
+          const result = await reconcilePendingRedemptions(db);
+          res.json({ added: result.added, redemptions: result.pending });
+        } catch (err) {
+          next(err);
+        }
+      })();
+    },
+  );
+
+  router.post(
+    '/redemptions/:id/cancel',
+    (req: Request, res: Response, next: NextFunction) => {
+      void (async () => {
+        try {
+          const id = parseCommandId(req.params.id);
+          const db = getDb(paths.databaseFile);
+          const redemption = await cancelPendingRedemption(db, id);
+          res.json({ redemption });
+        } catch (err) {
+          next(err);
+        }
+      })();
+    },
+  );
 
   return router;
 }

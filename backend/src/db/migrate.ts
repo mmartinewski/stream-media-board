@@ -21,6 +21,7 @@ import { ensureContentPanelsSchema } from './repositories/contentPanels.js';
 import { ensureContentFontsSchema } from '../services/contentFonts.js';
 import { ensureAuthSchema } from './repositories/auth.js';
 import { ensureChatCommandsSchema } from './repositories/chatCommands.js';
+import { ensureTwitchRewardsSchema } from './repositories/twitchRewards.js';
 import { initSecretStore } from '../services/secretStore.js';
 import { migratePlaintextSecrets } from '../services/secretSettings.js';
 
@@ -108,6 +109,7 @@ export function migrate(db: BetterDatabase, paths: AppPaths): number {
   ensureTodoListsSchema(db);
   ensureMediaSearchCacheSchema(db);
   ensureChatCommandsSchema(db);
+  ensureTwitchRewardsSchema(db);
   ensureTwitchStreamPresetsSchema(db);
   ensureContentFontsSchema(db);
   ensureContentPanelsSchema(db);

@@ -7,7 +7,7 @@ Este documento descreve o bloco de segurança do Stream Media Board para o cená
 - A UI administrativa é acessada em `http://127.0.0.1:3847` (ou `http://localhost:3847`) na máquina A, ou via proxy HTTPS na LAN.
 - **Não** há exposição para internet, port forwarding, túnel externo ou Tailscale.
 
-> Este bloco cobre autenticação local, sessão/cookie, CSRF, validação de `Host`/`Origin`, rate limit, bind restrito e cifragem dos segredos de integração. Rewards/Power-ups e fila paga ficam para a próxima etapa e devem reutilizar a mesma sessão + CSRF.
+> Este bloco cobre autenticação local, sessão/cookie, CSRF, validação de `Host`/`Origin`, rate limit, bind restrito e cifragem dos segredos de integração. Chat commands e Channel Points (Fases 1A/1B) reutilizam a mesma sessão + CSRF; fila paga/lifecycle e Bits Power-ups ficam para as próximas etapas.
 
 ## 1. Bind restrito (backend e Vite)
 
@@ -186,12 +186,12 @@ Estas rotas ficam **sem login** nesta fase, porque o OBS/Streamer.bot não têm 
 - Webhooks externos existentes: `POST /api/webhooks/twitch/events` e `POST /api/webhooks/streamerbot/events` continuam respondendo sem login. Eles ficam fora da autenticação nesta fase; melhoria futura: segredo/token por integração. As rotas de debug/leitura de webhooks são administrativas.
 - WebSocket AdvSS `/ws/advss` continua fora do login (clientes recebem mensagens; o envio `POST /api/advss/send` é administrativo). Restrinja-o pela LAN/firewall.
 - **Nunca** há mutação administrativa pública: qualquer `POST`/`PUT`/`PATCH`/`DELETE` fora das exceções acima exige sessão + CSRF.
-- A Fase 1A de chat commands não adiciona nenhuma rota pública: `/api/chat-commands*` (incluindo status e media-options) exige sessão e, em mutações, CSRF.
+- As Fases 1A/1B de chat commands e Channel Points não adicionam nenhuma rota pública: `/api/chat-commands*` (incluindo status, media-options, rewards/settings, resync e redemptions) exige sessão e, em mutações, CSRF. A sincronização com a Twitch é feita por chamadas Helix de saída e EventSub WebSocket; não há webhook de rewards.
 
 ## 6. OAuth Twitch e recuperação de senha
 
 - Use **device auth** na UI (Twitch presets/Chat commands) para conectar a conta Twitch; funciona pela UI administrativa via proxy HTTPS.
-- Escopos obrigatórios atuais: `channel:manage:broadcast` e `user:read:chat`. O status retorna apenas `granted_scopes`, `required_scopes` e `missing_required_scopes` (nunca tokens). Conexões antigas sem escopos registrados aparecem como incompletas e pedem reconexão.
+- Escopos obrigatórios atuais: `channel:manage:broadcast`, `user:read:chat`, `channel:read:redemptions` e `channel:manage:redemptions`. O status retorna apenas `granted_scopes`, `required_scopes` e `missing_required_scopes` (nunca tokens). Conexões antigas sem escopos registrados aparecem como incompletas e pedem reconexão.
 - O listener de chat usa **EventSub WebSocket de saída** para a Twitch (`channel.chat.message`), sem criar rota pública, webhook ou endpoint de entrada. O processamento acontece em memória; nenhuma mensagem comum do chat é gravada no banco.
 - O callback `GET /api/integrations/twitch/callback` continua existindo em `http://localhost:3847/...` apenas para uso local/legado. O Redirect URL cadastrado no Twitch Developer Console continua sendo `http://localhost:3847/api/integrations/twitch/callback` (ou a porta configurada).
 - Recuperação de senha: não há e-mail/serviço externo. O reset é **local na máquina A**, exigindo acesso ao terminal/filesystem:
@@ -255,6 +255,7 @@ npm run build
 # Smoke test automatizado (usa AppData temporário e banco temporário; não toca dados reais)
 node scripts/security-smoke.mjs
 node scripts/chat-commands-smoke.mjs
+node scripts/channel-points-smoke.mjs
 ```
 
 Em execução local:
