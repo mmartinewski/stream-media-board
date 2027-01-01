@@ -292,7 +292,7 @@ function enqueuePaidQueueItem(
   });
   if (input.redemptionLocalId != null) {
     const redemption = getRedemptionById(db, input.redemptionLocalId);
-    if (redemption && redemption.twitch_status === 'UNFULFILLED') {
+    if (redemption) {
       updateRedemption(db, redemption.id, { local_status: 'queued', error: null });
     }
   }
@@ -318,7 +318,8 @@ export function enqueueSpecificRedemption(
   if (
     redemption.kind !== 'command' ||
     redemption.command_id == null ||
-    redemption.twitch_status !== 'UNFULFILLED'
+    (redemption.twitch_status !== 'UNFULFILLED' &&
+      redemption.twitch_status !== 'FULFILLED')
   ) {
     return null;
   }
@@ -484,8 +485,16 @@ async function cancelRedemptionForQueueItem(
 ): Promise<void> {
   if (item.redemption_local_id == null) return;
   const redemption = getRedemptionById(db, item.redemption_local_id);
-  if (!redemption || redemption.twitch_status !== 'UNFULFILLED') return;
+  if (!redemption) return;
   if (item.currency !== 'channel_points') return;
+  if (redemption.twitch_status === 'FULFILLED') {
+    updateRedemption(db, redemption.id, {
+      local_status: 'failed',
+      error: `${reason} (redemption already fulfilled; no refund)`,
+    });
+    return;
+  }
+  if (redemption.twitch_status !== 'UNFULFILLED') return;
   try {
     await cancelPendingRedemption(db, redemption.id, api);
   } catch (err) {
@@ -611,7 +620,7 @@ export async function processPaidQueue(
       fresh.redemption_local_id != null
         ? getRedemptionById(db, fresh.redemption_local_id)
         : undefined;
-    if (redemption && redemption.twitch_status === 'UNFULFILLED') {
+    if (redemption) {
       updateRedemption(db, redemption.id, { local_status: 'playing', error: null });
     }
     const playEvent = {
@@ -715,7 +724,7 @@ export async function ackPaidPlayback(
       row.redemption_local_id != null
         ? getRedemptionById(db, row.redemption_local_id)
         : undefined;
-    if (redemption && redemption.twitch_status === 'UNFULFILLED') {
+    if (redemption) {
       updateRedemption(db, redemption.id, { local_status: 'completed', error: null });
     }
     kickPaidQueueWorker();

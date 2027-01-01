@@ -700,7 +700,9 @@ export async function handleRewardRedemptionEvent(
   db: BetterDatabase,
   event: TwitchRewardRedemption & { reward?: { id: string; title: string; cost: number } },
 ): Promise<ChatRewardRedemptionDto | null> {
-  if (event.status && event.status !== 'UNFULFILLED') return null;
+  if (event.status === 'CANCELED') return null;
+  const twitchStatus: 'UNFULFILLED' | 'FULFILLED' =
+    event.status === 'FULFILLED' ? 'FULFILLED' : 'UNFULFILLED';
   const rewardId = event.reward?.id ?? event.reward_id;
   if (!rewardId) return null;
   const config = getRewardConfigByExternalId(db, rewardId, 'channel_points');
@@ -740,7 +742,7 @@ export async function handleRewardRedemptionEvent(
     viewer_name: event.user_name,
     cost: event.reward?.cost ?? config.cost,
     user_input: event.user_input ?? null,
-    twitch_status: 'UNFULFILLED',
+    twitch_status: twitchStatus,
     local_status: localStatus,
     redeemed_at: event.redeemed_at,
     error,

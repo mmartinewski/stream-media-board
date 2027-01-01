@@ -572,6 +572,35 @@ async function main() {
     'failed wildcard paid item is canceled/refunded on Twitch',
   );
 
+  // Auto-fulfilled (skip-queue) redemptions must still play, without status API calls.
+  const autoFulfilled = await rewardService.handleRewardRedemptionEvent(db, {
+    id: 'pq-red-auto',
+    reward: { id: 'reward-1', title: 'Paid reward', cost: 100 },
+    user_id: 'u5',
+    user_login: 'viewer5',
+    user_name: 'Viewer Five',
+    user_input: '',
+    status: 'FULFILLED',
+    redeemed_at: new Date(now + 25).toISOString(),
+  });
+  assert(
+    autoFulfilled?.twitch_status === 'FULFILLED' &&
+      autoFulfilled.local_status === 'queued',
+    'auto-fulfilled redemptions are recorded for playback',
+    JSON.stringify(autoFulfilled),
+  );
+  coordinator.enqueueSpecificRedemption(db, autoFulfilled);
+  await coordinator.processPaidQueue(paths, fake, now + 25);
+  const autoPlaying = queueRepo.getPlayingPaidQueueRowForLane(db, 'default');
+  const updatesBefore = fake.statusUpdates.length;
+  await coordinator.ackPaidPlayback(db, autoPlaying.playback_token, 'completed', fake);
+  assert(
+    rewardRepo.getRedemptionByRedemptionId(db, 'pq-red-auto').local_status === 'completed' &&
+      fake.statusUpdates.length === updatesBefore &&
+      queueRepo.getPaidQueueRowById(db, autoPlaying.id).status === 'completed',
+    'auto-fulfilled redemption plays and completes without duplicate Twitch status update',
+  );
+
   // Paid looping clip uses configured duration and watchdog.
   settings.setPaidLoopClipDurationSeconds(db, 1);
   queueRepo.insertPaidQueueItem(db, {
