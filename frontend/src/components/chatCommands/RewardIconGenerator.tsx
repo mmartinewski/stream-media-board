@@ -12,7 +12,12 @@ import { useTranslation } from 'react-i18next';
 import type { ChatCommandDto, ChatCommandIconsDto } from '../../lib/api';
 import { api, ApiError } from '../../lib/api';
 import { centeredSquare, type CropRect } from '../../lib/imageCrop';
-import { defaultRewardIconSourceUrl, isBlobUrl } from '../../lib/rewardIcons';
+import {
+  defaultRewardIconSourceUrl,
+  isBlobUrl,
+  REWARD_ICON_MIME_TYPE,
+  rewardIconCornerRadius,
+} from '../../lib/rewardIcons';
 import SquareImageCropper from '../ui/SquareImageCropper';
 import { buttonClassName } from '../ui/buttonStyles';
 
@@ -49,6 +54,25 @@ function loadImageElement(src: string): Promise<HTMLImageElement> {
   });
 }
 
+function traceRoundedRect(
+  context: CanvasRenderingContext2D,
+  size: number,
+  radius: number,
+): void {
+  const r = Math.min(radius, size / 2);
+  context.beginPath();
+  context.moveTo(r, 0);
+  context.lineTo(size - r, 0);
+  context.quadraticCurveTo(size, 0, size, r);
+  context.lineTo(size, size - r);
+  context.quadraticCurveTo(size, size, size - r, size);
+  context.lineTo(r, size);
+  context.quadraticCurveTo(0, size, 0, size - r);
+  context.lineTo(0, r);
+  context.quadraticCurveTo(0, 0, r, 0);
+  context.closePath();
+}
+
 async function renderIconAsset(
   sourceUrl: string,
   crop: CropRect,
@@ -64,6 +88,9 @@ async function renderIconAsset(
   context.imageSmoothingEnabled = true;
   context.imageSmoothingQuality = 'high';
   context.clearRect(0, 0, size, size);
+  context.save();
+  traceRoundedRect(context, size, rewardIconCornerRadius(size));
+  context.clip();
   context.drawImage(
     image,
     crop.x,
@@ -75,14 +102,15 @@ async function renderIconAsset(
     size,
     size,
   );
+  context.restore();
   const blob = await new Promise<Blob>((resolve, reject) => {
     canvas.toBlob(
       (result) => (result ? resolve(result) : reject(new Error('png_encode_failed'))),
-      'image/png',
+      REWARD_ICON_MIME_TYPE,
     );
   });
   const file = new File([blob], `command-${commandId}-icon-${size}.png`, {
-    type: 'image/png',
+    type: REWARD_ICON_MIME_TYPE,
   });
   return { size, blob, url: URL.createObjectURL(blob), file };
 }
@@ -99,7 +127,7 @@ async function fetchLinkedIcons(
       }
       const blob = await response.blob();
       const file = new File([blob], `command-${commandId}-icon-${size}.png`, {
-        type: 'image/png',
+        type: REWARD_ICON_MIME_TYPE,
       });
       return { size, blob, url: URL.createObjectURL(blob), file };
     }),

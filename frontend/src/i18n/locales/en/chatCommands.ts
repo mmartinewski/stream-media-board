@@ -98,7 +98,7 @@ const chatCommands = {
   },
   iconGenerator: {
     title: 'Reward icon',
-    description: 'Choose a square area and generate the three PNG sizes Twitch asks for.',
+    description: 'Choose a square area and generate the three PNG sizes Twitch asks for, with rounded transparent corners.',
     dropTitle: 'Drop an image here',
     dropDescription: 'or click to choose a PNG, JPG, WebP, or GIF (max 15 MB)',
     dropActive: 'Release to use this image',

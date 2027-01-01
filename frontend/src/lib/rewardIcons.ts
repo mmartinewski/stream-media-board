@@ -1,5 +1,15 @@
 import type { ChatCommandDto } from './api';
 
+/** Generated reward icons are always PNG (supports transparent rounded corners). */
+export const REWARD_ICON_MIME_TYPE = 'image/png';
+
+/** Twitch-style corner radius: 8px at 112px, scaled proportionally for 56/28. */
+export const REWARD_ICON_CORNER_RADIUS_112 = 8;
+
+export function rewardIconCornerRadius(size: number): number {
+  return Math.max(1, Math.round((size * REWARD_ICON_CORNER_RADIUS_112) / 112));
+}
+
 type CommandMediaRef = Pick<
   ChatCommandDto,
   'media_type' | 'clip_id' | 'gif_provider' | 'gif_external_id'

@@ -11,7 +11,13 @@ import {
   suggestCommandForMedia,
   suggestGifCommand,
 } from '../frontend/src/lib/chatCommands';
-import { defaultRewardIconSourceUrl, isBlobUrl } from '../frontend/src/lib/rewardIcons';
+import {
+  defaultRewardIconSourceUrl,
+  isBlobUrl,
+  REWARD_ICON_CORNER_RADIUS_112,
+  REWARD_ICON_MIME_TYPE,
+  rewardIconCornerRadius,
+} from '../frontend/src/lib/rewardIcons';
 import type { ChatCommandDto } from '../frontend/src/lib/api';
 
 let failures = 0;
@@ -276,6 +282,15 @@ assert(
     !isBlobUrl('/api/thumbnails/1/cropped') &&
     !isBlobUrl(null),
   'only blob URLs are revoked by the reward icon generator',
+);
+assert(
+  REWARD_ICON_MIME_TYPE === 'image/png' &&
+    REWARD_ICON_CORNER_RADIUS_112 === 8 &&
+    rewardIconCornerRadius(28) === 2 &&
+    rewardIconCornerRadius(56) === 4 &&
+    rewardIconCornerRadius(112) === 8,
+  'reward icon is always PNG with rounded corners scaled from 8px at 112px',
+  `${rewardIconCornerRadius(28)}/${rewardIconCornerRadius(56)}/${rewardIconCornerRadius(112)}`,
 );
 
 if (failures > 0) {
