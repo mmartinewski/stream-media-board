@@ -1,11 +1,6 @@
 import type { Database as BetterDatabase } from 'better-sqlite3';
 import type { AppPaths } from '../config/paths.js';
 import { getDb } from '../db/connection.js';
-import {
-  getChatCommandDtoById,
-  getEnabledChatCommandRowByCommand,
-} from '../db/repositories/chatCommands.js';
-import { logChatActivity } from '../db/repositories/chatActivity.js';
 import { getTwitchAuthCredentials } from '../db/repositories/twitchSettings.js';
 import { getTwitchIntegrationPublic } from '../db/repositories/twitchSettings.js';
 import { logger } from '../lib/logger.js';
@@ -24,7 +19,6 @@ import {
   enqueueBitsPowerUpRedemption,
   enqueuePendingSpecificRedemptions,
   enqueueSpecificRedemption,
-  playChatCommand,
   reconcileQueueRedemptionStatuses,
 } from './playbackCoordinator.js';
 import { syncAllPowerUpsWithTwitch } from './twitchPowerUpService.js';
@@ -104,62 +98,19 @@ function rememberMessage(messageId: string | undefined): boolean {
   return true;
 }
 
+/**
+ * Free chat-triggered playback is disabled by business rule: commands remain
+ * valid for their linked Channel Points rewards and Bits Power-ups, but typing
+ * them in chat must not play, queue, or consume wildcard credits. The future
+ * wildcard-command feature will introduce its own explicit credit rule here.
+ */
 export async function processChatCommandMessage(
-  paths: AppPaths,
-  db: BetterDatabase,
-  event: ChatMessageEventPayload,
-  playbackPort?: ChatCommandPlaybackPort,
+  _paths: AppPaths,
+  _db: BetterDatabase,
+  _event: ChatMessageEventPayload,
+  _playbackPort?: ChatCommandPlaybackPort,
 ): Promise<ChatCommandProcessStatus> {
-  const command = extractChatCommand(event.message?.text);
-  if (!command) return 'ignored';
-  const row = getEnabledChatCommandRowByCommand(db, command);
-  if (!row) return 'ignored';
-  if (!rememberMessage(event.message_id)) return 'ignored';
-
-  if (!playbackPort) {
-    const outcome = await playChatCommand(paths, db, {
-      commandId: row.id,
-      viewerId: event.chatter_user_id ?? null,
-      viewerLogin: event.chatter_user_login ?? null,
-      viewerName: event.chatter_user_name ?? null,
-    });
-    const commandDto = getChatCommandDtoById(db, row.id);
-    logChatActivity(db, {
-      category: 'command',
-      status: outcome.status,
-      commandText: row.command,
-      viewerName: event.chatter_user_name ?? event.chatter_user_login ?? null,
-      mediaTitle: commandDto?.media_title ?? null,
-      detail:
-        outcome.status === 'blocked'
-          ? outcome.reason
-          : outcome.status === 'failed'
-            ? outcome.error
-            : null,
-    });
-    if (outcome.status === 'played') return 'played';
-    if (outcome.status === 'queued') return 'queued';
-    if (outcome.status === 'blocked') return 'blocked';
-    logger.warn(`chat command ${row.command} failed: ${outcome.error}`);
-    return 'failed';
-  }
-
-  const port = playbackPort;
-  try {
-    if (row.clip_id != null) {
-      port.playClip(row.clip_id);
-    } else if (row.gif_provider && row.gif_external_id) {
-      await port.playGif(row.gif_provider, row.gif_external_id);
-    } else {
-      return 'ignored';
-    }
-    return 'played';
-  } catch (err) {
-    logger.warn(
-      `chat command ${row.command} failed: ${err instanceof Error ? err.message : String(err)}`,
-    );
-    return 'failed';
-  }
+  return 'ignored';
 }
 
 function setState(state: ChatCommandListenerState, error?: string | null): void {
@@ -220,14 +171,6 @@ export function refreshChatCommandListener(paths: AppPaths): ChatCommandListener
     db,
     subscriptions: [
       {
-        type: 'channel.chat.message',
-        version: '1',
-        condition: {
-          broadcaster_user_id: broadcasterId,
-          user_id: broadcasterId,
-        },
-      },
-      {
         type: 'channel.channel_points_custom_reward_redemption.add',
         version: '1',
         condition: { broadcaster_user_id: broadcasterId },
@@ -241,18 +184,6 @@ export function refreshChatCommandListener(paths: AppPaths): ChatCommandListener
     onNotification: (type, event) => {
       if (listenerPaths !== paths) return;
       const currentDb = getDb(paths.databaseFile);
-      if (type === 'channel.chat.message') {
-        void processChatCommandMessage(
-          paths,
-          currentDb,
-          event as ChatMessageEventPayload,
-        ).then((result) => {
-          if (result === 'played' || result === 'queued') {
-            logger.info(`chat command processed (${result})`);
-          }
-        });
-        return;
-      }
       if (type === 'channel.channel_points_custom_reward_redemption.add') {
         void handleRewardRedemptionEvent(
           currentDb,

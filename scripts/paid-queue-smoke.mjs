@@ -132,9 +132,11 @@ function seedMedia() {
     'thumbnails/pq1.jpg',
     'thumbnails/pq2.jpg',
     'thumbnails/pq3.jpg',
+    'thumbnails/pq4.jpg',
     'audio/pq1.mp3',
     'audio/pq2.mp3',
     'video/pq3.mp4',
+    'video/pq4.mp4',
   ];
   for (const relative of files) {
     const absolute = path.join(mediaRoot, relative);
@@ -162,6 +164,27 @@ function seedMedia() {
     'thumbnails/pq3.jpg',
     'thumbnails/pq3.jpg',
     'video/pq3.mp4',
+  );
+  db.prepare(
+    `INSERT INTO stage_categories
+       (key, name, color, sort_order, is_default, fade_in_ms, fade_out_ms)
+     VALUES ('green-screen', 'Green Screen', '#22c55e', 10, 0, 0, 0)`,
+  ).run();
+  const greenCategory = db
+    .prepare("SELECT id FROM stage_categories WHERE key = 'green-screen'")
+    .get();
+  db.prepare(
+    `INSERT INTO clips (
+       title, youtube_url, start_time, end_time, thumbnail_original_path,
+       thumbnail_cropped_path, audio_path, clip_type, video_path,
+       video_width, video_height, video_orientation, loop, stage_category_id, tags
+     ) VALUES ('PQ green video', 'https://example.test/source', '00:00:00.000',
+       '00:00:05.000', ?, ?, '', 'video', ?, 1280, 720, 'landscape', 0, ?, '')`,
+  ).run(
+    'thumbnails/pq4.jpg',
+    'thumbnails/pq4.jpg',
+    'video/pq4.mp4',
+    greenCategory.id,
   );
 }
 
@@ -348,15 +371,45 @@ async function main() {
   const coordinator = await import(
     pathToFileURL(path.join(REPO, 'backend/dist/services/playbackCoordinator.js')).href
   );
-  const listener = await import(
-    pathToFileURL(path.join(REPO, 'backend/dist/services/chatCommandListener.js')).href
-  );
   const hub = await import(
     pathToFileURL(path.join(REPO, 'backend/dist/services/browserSourceHub.js')).href
   );
   const settings = await import(
     pathToFileURL(path.join(REPO, 'backend/dist/services/chatCommandSettings.js')).href
   );
+
+  // Migration: legacy per-lane concurrent playing rows reconcile to one global playing row.
+  const migrationDb = new Database(':memory:');
+  migrationDb.pragma('foreign_keys = OFF');
+  queueRepo.ensurePaidPlaybackQueueSchema(migrationDb);
+  migrationDb.exec('DROP INDEX idx_paid_queue_playing_single');
+  const insertLegacyPlaying = migrationDb.prepare(
+    `INSERT INTO paid_playback_queue
+       (lane_key, media_source, clip_id, status, redeemed_at, started_at)
+     VALUES (?, 'clip', 1, 'playing', ?, ?)`,
+  );
+  insertLegacyPlaying.run('default', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z');
+  insertLegacyPlaying.run('green-screen', '2026-01-01T00:00:01.000Z', '2026-01-01T00:00:01.000Z');
+  queueRepo.ensurePaidPlaybackQueueSchema(migrationDb);
+  const migratedPlaying = migrationDb
+    .prepare("SELECT id, lane_key, status, error FROM paid_playback_queue ORDER BY id ASC")
+    .all();
+  let duplicatePlayingRejected = false;
+  try {
+    insertLegacyPlaying.run('other', '2026-01-01T00:00:02.000Z', '2026-01-01T00:00:02.000Z');
+  } catch {
+    duplicatePlayingRejected = true;
+  }
+  assert(
+    migratedPlaying.length === 2 &&
+      migratedPlaying[0].status === 'playing' &&
+      migratedPlaying[1].status === 'failed' &&
+      migratedPlaying[1].error.includes('reconciled') &&
+      duplicatePlayingRejected,
+    'migration reconciles concurrent playing lanes and enforces a single global playing item',
+    JSON.stringify(migratedPlaying),
+  );
+  migrationDb.close();
 
   const paths = resolvePaths();
   ensureAppDataDirs(paths);
@@ -392,24 +445,33 @@ async function main() {
     cost: 100,
   });
   await rewardService.syncCommandRewardsWithTwitch(db, commandOne.id, fake);
-  const wildcard = rewardService.saveWildcardChannelPointsReward(db, {
+  const commandGreen = chatService.createChatCommandForMedia(
+    db,
+    { type: 'clip', id: 4 },
+    { action: 'save', command: '!paid_green', enabled: true },
+  );
+  rewardService.saveChannelPointsRewardForCommand(db, commandGreen.id, {
     action: 'save',
     enabled: true,
-    title: 'Wildcard paid',
-    cost: 250,
+    title: 'Green reward',
+    cost: 100,
   });
-  await rewardService.syncWildcardRewardWithTwitch(db, wildcard.id, fake);
+  await rewardService.syncCommandRewardsWithTwitch(db, commandGreen.id, fake);
+  const greenRewardId = rewardRepo.getRewardConfigByCommand(db, commandGreen.id).external_id;
   assert(
     rewardRepo.getRewardConfigByCommand(db, commandOne.id).external_id === 'reward-1' &&
-      rewardRepo.getWildcardRewardConfig(db).external_id === 'reward-2',
-    'reward configs synced with fake Twitch',
+      greenRewardId === 'reward-2',
+    'default and green-screen rewards synced with fake Twitch',
   );
 
   const sse = new FakeSseResponse();
   hub.subscribeBrowserSource(sse, 'stage', 'default');
+  const sseGreen = new FakeSseResponse();
+  hub.subscribeBrowserSource(sseGreen, 'stage', 'green-screen');
   assert(
-    hub.browserSourceLaneClientCount('default') === 1,
-    'fake browser source connected to default lane',
+    hub.browserSourceLaneClientCount('default') === 1 &&
+      hub.browserSourceLaneClientCount('green-screen') === 1,
+    'fake browser sources connected to default and green-screen lanes',
   );
 
   const now = Date.now();
@@ -430,8 +492,8 @@ async function main() {
     'specific reward redemption is queued',
   );
   assert(
-    coordinator.isLaneLocked(db, 'default') && !coordinator.isLaneLocked(db, 'other'),
-    'paid queue lock is scoped per lane',
+    coordinator.isPaidQueueLocked(db),
+    'paid queue globally locks non-paid playback while queued',
   );
 
   let lockedError = null;
@@ -442,26 +504,56 @@ async function main() {
   }
   assert(
     lockedError?.status === 409 && lockedError?.code === 'paid_queue_active',
-    'non-paid playback on locked lane returns 409',
+    'non-paid playback returns 409 while paid queue is active on another lane',
     JSON.stringify({ status: lockedError?.status, code: lockedError?.code }),
   );
 
   sse.clear();
+  sseGreen.clear();
   let tick = await coordinator.processPaidQueue(paths, fake, now);
   assert(tick.dispatched === 1, 'worker dispatches first queued item when browser source connected');
-  let playing = queueRepo.getPlayingPaidQueueRowForLane(db, 'default');
+  let playing = queueRepo.getPlayingPaidQueueRow(db);
   let playEvent = sse.events().find((event) => event.type === 'play');
   assert(
-    Boolean(playing?.playback_token) &&
+    playing?.lane_key === 'default' &&
+      Boolean(playing?.playback_token) &&
       /^[a-f0-9]{64}$/.test(playing.playback_token) &&
       playEvent?.playbackToken === playing.playback_token &&
       playEvent?.queueItemId === playing.id,
     'play event carries queue item id and unpredictable token',
-    JSON.stringify({ token: playing?.playback_token, event: playEvent }),
+    JSON.stringify({ lane: playing?.lane_key, token: playing?.playback_token, event: playEvent }),
   );
   assert(
     rewardRepo.getRedemptionByRedemptionId(db, 'pq-red-1').local_status === 'playing',
     'playing acknowledgement updates redemption local status',
+  );
+
+  const greenRedemption = await rewardService.handleRewardRedemptionEvent(db, {
+    id: 'pq-green-1',
+    reward: { id: 'reward-2', title: 'Green reward', cost: 100 },
+    user_id: 'u2',
+    user_login: 'viewer2',
+    user_name: 'Viewer Two',
+    user_input: '',
+    status: 'UNFULFILLED',
+    redeemed_at: new Date(now - 2000).toISOString(),
+  });
+  assert(
+    greenRedemption?.local_status === 'queued',
+    'second redemption on green-screen is recorded as queued',
+    JSON.stringify(greenRedemption),
+  );
+  coordinator.enqueueSpecificRedemption(db, greenRedemption);
+  assert(
+    queueRepo.listActivePaidQueueRows(db).length === 2,
+    'default playing + green-screen queued coexist in global queue',
+  );
+  tick = await coordinator.processPaidQueue(paths, fake, now);
+  assert(
+    tick.dispatched === 0 &&
+      queueRepo.getPlayingPaidQueueRow(db)?.id === playing.id &&
+      sseGreen.events().every((event) => event.type !== 'play'),
+    'worker does not play green-screen item while default redeem is playing',
   );
 
   let ack = await coordinator.ackPaidPlayback(db, playing.playback_token, 'started', fake);
@@ -477,47 +569,70 @@ async function main() {
     'browser source completion fulfills Channel Points redemption',
     JSON.stringify(fake.statusUpdates),
   );
-  assert(!coordinator.isLaneLocked(db, 'default'), 'lane unlocks after queue drains');
-
-  // Free lane: normal command plays and does not consume wildcard credits.
-  await rewardService.handleRewardRedemptionEvent(db, {
-    id: 'pq-wild-1',
-    reward: { id: 'reward-2', title: 'Wildcard paid', cost: 250 },
-    user_id: 'u2',
-    user_login: 'viewer2',
-    user_name: 'Viewer Two',
-    user_input: '',
-    status: 'UNFULFILLED',
-    redeemed_at: new Date(now - 2000).toISOString(),
-  });
-  await rewardService.handleRewardRedemptionEvent(db, {
-    id: 'pq-wild-2',
-    reward: { id: 'reward-2', title: 'Wildcard paid', cost: 250 },
-    user_id: 'u2',
-    user_login: 'viewer2',
-    user_name: 'Viewer Two',
-    user_input: '',
-    status: 'UNFULFILLED',
-    redeemed_at: new Date(now - 1000).toISOString(),
-  });
-  listener.resetChatCommandDedupe();
-  let chatResult = await listener.processChatCommandMessage(paths, db, {
-    message_id: 'pq-msg-1',
-    chatter_user_id: 'u2',
-    chatter_user_login: 'viewer2',
-    chatter_user_name: 'Viewer Two',
-    message: { text: '!paid' },
-  });
   assert(
-    chatResult === 'played' &&
-      rewardRepo.listAvailableWildcardCredits(db, 'u2').length === 2,
-    'eligible chat command on free lane plays without consuming credit',
-    `${chatResult}`,
+    coordinator.isPaidQueueLocked(db),
+    'global lock stays active while queued green-screen item remains',
   );
 
-  // Lock default lane, then blocked command consumes the oldest credit and queues.
-  const specific2 = await rewardService.handleRewardRedemptionEvent(db, {
-    id: 'pq-red-2',
+  sse.clear();
+  sseGreen.clear();
+  tick = await coordinator.processPaidQueue(paths, fake, now + 10);
+  playing = queueRepo.getPlayingPaidQueueRow(db);
+  const greenPlayEvent = sseGreen.events().find((event) => event.type === 'play');
+  assert(
+    tick.dispatched === 1 &&
+      playing?.redemption_id === 'pq-green-1' &&
+      playing?.lane_key === 'green-screen' &&
+      greenPlayEvent?.queueItemId === playing.id &&
+      sse.events().every((event) => event.type !== 'play'),
+    'green-screen redemption plays only after default item completes',
+    JSON.stringify({ tick, lane: playing?.lane_key, event: greenPlayEvent }),
+  );
+
+  lockedError = null;
+  try {
+    coordinator.playClipUnpaid(paths, db, 2);
+  } catch (err) {
+    lockedError = err;
+  }
+  assert(
+    lockedError?.status === 409 && lockedError?.code === 'paid_queue_active',
+    'manual playback is blocked while green-screen redeem is playing',
+  );
+
+  sseGreen.clear();
+  await coordinator.ackPaidPlayback(db, playing.playback_token, 'completed', fake);
+  assert(
+    rewardRepo.getRedemptionByRedemptionId(db, 'pq-green-1').twitch_status === 'FULFILLED' &&
+      !coordinator.isPaidQueueLocked(db) &&
+      queueRepo.listActivePaidQueueRows(db).length === 0,
+    'green-screen completion fulfills redemption and releases global lock',
+  );
+
+  // With no paid queue active, manual playback works and manual clips interrupt each other.
+  sse.clear();
+  const manualOne = coordinator.playClipUnpaid(paths, db, 1);
+  const manualTwo = coordinator.playClipUnpaid(paths, db, 2);
+  const manualEvents = sse.events();
+  assert(
+    manualOne.status === 'playing' &&
+      manualTwo.status === 'playing' &&
+      manualEvents.some((event) => event.type === 'stop') &&
+      manualEvents.filter((event) => event.type === 'play').length === 2,
+    'manual playback can interrupt previous manual clip when paid queue is empty',
+    JSON.stringify(manualEvents),
+  );
+  sseGreen.clear();
+  const manualGreen = coordinator.playClipUnpaid(paths, db, 4);
+  assert(
+    manualGreen.stage_category_key === 'green-screen' &&
+      sseGreen.events().some((event) => event.type === 'play'),
+    'manual playback on green-screen works when paid queue is empty',
+  );
+
+  // Failed paid playback cancels/refunds and advances to the next global item.
+  const failOne = await rewardService.handleRewardRedemptionEvent(db, {
+    id: 'pq-red-fail-1',
     reward: { id: 'reward-1', title: 'Paid reward', cost: 100 },
     user_id: 'u3',
     user_login: 'viewer3',
@@ -526,51 +641,86 @@ async function main() {
     status: 'UNFULFILLED',
     redeemed_at: new Date(now - 500).toISOString(),
   });
-  coordinator.enqueueSpecificRedemption(db, specific2);
-  await coordinator.processPaidQueue(paths, fake, now + 10);
-  playing = queueRepo.getPlayingPaidQueueRowForLane(db, 'default');
-  assert(Boolean(playing), 'second specific redemption is playing');
-  chatResult = await listener.processChatCommandMessage(paths, db, {
-    message_id: 'pq-msg-2',
-    chatter_user_id: 'u2',
-    chatter_user_login: 'viewer2',
-    chatter_user_name: 'Viewer Two',
-    message: { text: '!paid' },
+  coordinator.enqueueSpecificRedemption(db, failOne);
+  const failTwo = await rewardService.handleRewardRedemptionEvent(db, {
+    id: 'pq-red-fail-2',
+    reward: { id: 'reward-1', title: 'Paid reward', cost: 100 },
+    user_id: 'u4',
+    user_login: 'viewer4',
+    user_name: 'Viewer Four',
+    user_input: '',
+    status: 'UNFULFILLED',
+    redeemed_at: new Date(now - 400).toISOString(),
   });
-  const queuedWildcard = queueRepo
-    .listActivePaidQueueRows(db)
-    .find((row) => row.redemption_id === 'pq-wild-1');
-  assert(
-    chatResult === 'queued' &&
-      Boolean(queuedWildcard) &&
-      rewardRepo.getRedemptionByRedemptionId(db, 'pq-wild-1').consumed_at !== null &&
-      rewardRepo.listAvailableWildcardCredits(db, 'u2').length === 1,
-    'blocked chat command consumes oldest wildcard credit and queues it',
-    `${chatResult} ${JSON.stringify(queuedWildcard)}`,
-  );
-
-  // Failure of playing item refunds via CANCELED, then advances to queued wildcard item.
+  coordinator.enqueueSpecificRedemption(db, failTwo);
+  await coordinator.processPaidQueue(paths, fake, now + 20);
+  playing = queueRepo.getPlayingPaidQueueRow(db);
+  assert(playing?.redemption_id === 'pq-red-fail-1', 'failed-item scenario starts first redemption');
+  sse.clear();
   await coordinator.ackPaidPlayback(db, playing.playback_token, 'failed', fake);
   assert(
     queueRepo.getPaidQueueRowById(db, playing.id).status === 'failed' &&
-      rewardRepo.getRedemptionByRedemptionId(db, 'pq-red-2').twitch_status === 'CANCELED',
+      rewardRepo.getRedemptionByRedemptionId(db, 'pq-red-fail-1').twitch_status === 'CANCELED',
     'failed playback cancels and refunds Channel Points redemption',
   );
-  sse.clear();
-  await coordinator.processPaidQueue(paths, fake, now + 20);
-  const wildcardPlaying = queueRepo.getPlayingPaidQueueRowForLane(db, 'default');
-  const wildcardEvent = sse.events().find((event) => event.type === 'play');
+  await coordinator.processPaidQueue(paths, fake, now + 21);
+  const nextPlaying = queueRepo.getPlayingPaidQueueRow(db);
   assert(
-    wildcardPlaying?.redemption_id === 'pq-wild-1' &&
-      wildcardEvent?.playbackToken === wildcardPlaying.playback_token,
-    'paid queue advances to the next item after failure',
+    nextPlaying?.redemption_id === 'pq-red-fail-2' &&
+      sse.events().some((event) => event.type === 'play' && event.queueItemId === nextPlaying.id),
+    'paid queue advances to next global item after failure',
   );
-  await coordinator.ackPaidPlayback(db, wildcardPlaying.playback_token, 'failed', fake);
+  await coordinator.ackPaidPlayback(db, nextPlaying.playback_token, 'failed', fake);
+
+  // Strict FIFO: a disconnected head lane blocks later items instead of skipping.
+  sseGreen.emit('close');
+  const greenWait = await rewardService.handleRewardRedemptionEvent(db, {
+    id: 'pq-green-wait',
+    reward: { id: 'reward-2', title: 'Green reward', cost: 100 },
+    user_id: 'u6',
+    user_login: 'viewer6',
+    user_name: 'Viewer Six',
+    user_input: '',
+    status: 'UNFULFILLED',
+    redeemed_at: new Date(now - 100).toISOString(),
+  });
+  coordinator.enqueueSpecificRedemption(db, greenWait);
+  const defaultWait = await rewardService.handleRewardRedemptionEvent(db, {
+    id: 'pq-red-wait',
+    reward: { id: 'reward-1', title: 'Paid reward', cost: 100 },
+    user_id: 'u7',
+    user_login: 'viewer7',
+    user_name: 'Viewer Seven',
+    user_input: '',
+    status: 'UNFULFILLED',
+    redeemed_at: new Date(now - 90).toISOString(),
+  });
+  coordinator.enqueueSpecificRedemption(db, defaultWait);
+  tick = await coordinator.processPaidQueue(paths, fake, now + 30);
   assert(
-    rewardRepo.getRedemptionByRedemptionId(db, 'pq-wild-1').twitch_status === 'CANCELED' &&
-      queueRepo.getPaidQueueRowById(db, wildcardPlaying.id).status === 'failed',
-    'failed wildcard paid item is canceled/refunded on Twitch',
+    tick.dispatched === 0 &&
+      queueRepo.getPlayingPaidQueueRow(db) === undefined &&
+      queueRepo.listActivePaidQueueRows(db).length === 2,
+    'global FIFO waits for disconnected head lane instead of skipping it',
   );
+  const sseGreen2 = new FakeSseResponse();
+  hub.subscribeBrowserSource(sseGreen2, 'stage', 'green-screen');
+  sseGreen2.clear();
+  await coordinator.processPaidQueue(paths, fake, now + 31);
+  playing = queueRepo.getPlayingPaidQueueRow(db);
+  assert(
+    playing?.redemption_id === 'pq-green-wait' &&
+      sseGreen2.events().some((event) => event.type === 'play'),
+    'FIFO head starts when its lane browser source reconnects',
+  );
+  await coordinator.ackPaidPlayback(db, playing.playback_token, 'completed', fake);
+  await coordinator.processPaidQueue(paths, fake, now + 32);
+  playing = queueRepo.getPlayingPaidQueueRow(db);
+  assert(
+    playing?.redemption_id === 'pq-red-wait',
+    'later default item plays after FIFO head completes',
+  );
+  await coordinator.ackPaidPlayback(db, playing.playback_token, 'completed', fake);
 
   // Auto-fulfilled (skip-queue) redemptions must still play, without status API calls.
   const autoFulfilled = await rewardService.handleRewardRedemptionEvent(db, {
@@ -591,7 +741,7 @@ async function main() {
   );
   coordinator.enqueueSpecificRedemption(db, autoFulfilled);
   await coordinator.processPaidQueue(paths, fake, now + 25);
-  const autoPlaying = queueRepo.getPlayingPaidQueueRowForLane(db, 'default');
+  const autoPlaying = queueRepo.getPlayingPaidQueueRow(db);
   const updatesBefore = fake.statusUpdates.length;
   await coordinator.ackPaidPlayback(db, autoPlaying.playback_token, 'completed', fake);
   assert(
@@ -617,7 +767,7 @@ async function main() {
   });
   sse.clear();
   await coordinator.processPaidQueue(paths, fake, now + 30);
-  playing = queueRepo.getPlayingPaidQueueRowForLane(db, 'default');
+  playing = queueRepo.getPlayingPaidQueueRow(db);
   playEvent = sse.events().find((event) => event.type === 'play');
   assert(
     playing?.max_display_duration_sec === 1 &&
@@ -643,7 +793,7 @@ async function main() {
     redeemed_at: new Date(now + 100).toISOString(),
   });
   await coordinator.processPaidQueue(paths, fake, now + 100);
-  playing = queueRepo.getPlayingPaidQueueRowForLane(db, 'default');
+  playing = queueRepo.getPlayingPaidQueueRow(db);
   assert(Boolean(playing), 'new item starts before disconnect test');
   sse.emit('close');
   await coordinator.processPaidQueue(paths, fake, now + 110);

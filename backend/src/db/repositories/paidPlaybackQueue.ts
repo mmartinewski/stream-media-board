@@ -107,14 +107,42 @@ export function ensurePaidPlaybackQueueSchema(db: BetterDatabase): void {
     CREATE UNIQUE INDEX IF NOT EXISTS idx_paid_queue_redemption
       ON paid_playback_queue(redemption_local_id)
       WHERE redemption_local_id IS NOT NULL;
-    CREATE UNIQUE INDEX IF NOT EXISTS idx_paid_queue_playing_lane
-      ON paid_playback_queue(lane_key)
-      WHERE status = 'playing';
     CREATE INDEX IF NOT EXISTS idx_paid_queue_lane_status
       ON paid_playback_queue(lane_key, status, redeemed_at, id);
     CREATE UNIQUE INDEX IF NOT EXISTS idx_paid_queue_bits_redemption
       ON paid_playback_queue(redemption_id)
       WHERE currency = 'bits' AND redemption_id IS NOT NULL;
+  `);
+
+  // Older versions allowed one playing item per stage lane. The paid queue is
+  // now globally serialized: reconcile any leftover concurrent rows before
+  // enforcing a single playing item across all lanes.
+  const legacyPlaying = db
+    .prepare(
+      `SELECT id, lane_key FROM paid_playback_queue
+       WHERE status = 'playing'
+       ORDER BY COALESCE(started_at, created_at) ASC, id ASC`,
+    )
+    .all() as Array<{ id: number; lane_key: string }>;
+  if (legacyPlaying.length > 1) {
+    const failExtra = db.prepare(
+      `UPDATE paid_playback_queue SET
+         status = 'failed', error = ?, watchdog_at = NULL,
+         updated_at = CURRENT_TIMESTAMP
+       WHERE id = ?`,
+    );
+    for (const row of legacyPlaying.slice(1)) {
+      failExtra.run(
+        `Concurrent paid playback on lane ${row.lane_key} reconciled at startup.`,
+        row.id,
+      );
+    }
+  }
+  db.exec(`
+    DROP INDEX IF EXISTS idx_paid_queue_playing_lane;
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_paid_queue_playing_single
+      ON paid_playback_queue(status)
+      WHERE status = 'playing';
   `);
 }
 
@@ -186,6 +214,16 @@ export function getPaidQueueRowByRedemptionLocalId(
     .get(redemptionLocalId) as PaidQueueRow | undefined;
 }
 
+export function getPlayingPaidQueueRow(
+  db: BetterDatabase,
+): PaidQueueRow | undefined {
+  return db
+    .prepare(
+      "SELECT * FROM paid_playback_queue WHERE status = 'playing' ORDER BY id ASC LIMIT 1",
+    )
+    .get() as PaidQueueRow | undefined;
+}
+
 export function getPlayingPaidQueueRowForLane(
   db: BetterDatabase,
   laneKey: string,
@@ -225,21 +263,20 @@ export function listActivePaidQueueRows(db: BetterDatabase): PaidQueueRow[] {
     .prepare(
       `SELECT * FROM paid_playback_queue
        WHERE status IN ('queued', 'playing')
-       ORDER BY lane_key ASC, redeemed_at ASC, id ASC`,
+       ORDER BY CASE WHEN status = 'playing' THEN 0 ELSE 1 END,
+                redeemed_at ASC, id ASC`,
     )
     .all() as PaidQueueRow[];
 }
 
 export function listActivePaidQueueDtos(db: BetterDatabase): PaidQueueDto[] {
   const rows = listActivePaidQueueRows(db);
-  const positions = new Map<string, number>();
+  let nextPosition = 1;
   return rows.map((row) => {
     if (row.status === 'playing') {
       return toDto(row, 0);
     }
-    const next = (positions.get(row.lane_key) ?? 0) + 1;
-    positions.set(row.lane_key, next);
-    return toDto(row, next);
+    return toDto(row, nextPosition++);
   });
 }
 

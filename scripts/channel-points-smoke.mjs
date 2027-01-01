@@ -557,9 +557,13 @@ async function main() {
   );
   const creditsAfterNormal = rewardRepo.listAvailableWildcardCredits(db, 'viewer-2');
   assert(
-    playStatus === 'played' && played[0] === 1 && creditsAfterNormal.length === 2,
-    'eligible command plays normally without consuming a credit',
+    playStatus === 'ignored' && played.length === 0 && creditsAfterNormal.length === 2,
+    'chat command is ignored: no free playback and no wildcard credit consumed',
     `${playStatus} ${creditsAfterNormal.length}`,
+  );
+  assert(
+    !twitchTypes.TWITCH_REQUIRED_SCOPES.includes(twitchTypes.TWITCH_CHAT_SCOPE),
+    'chat scope is no longer required while free chat playback is disabled',
   );
 
   const reserved = rewardService.reserveWildcardCreditForBlockedCommand(db, {

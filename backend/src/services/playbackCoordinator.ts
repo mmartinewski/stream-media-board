@@ -6,11 +6,11 @@ import { getChatCommandDtoById } from '../db/repositories/chatCommands.js';
 import { getClipById } from '../db/repositories/clips.js';
 import {
   cancelPaidQueueItemByRedemptionLocalId,
+  countActivePaidQueueItems,
   getPaidQueueRowByBitsRedemptionId,
   getPaidQueueRowById,
   getPaidQueueRowByRedemptionLocalId,
   getPaidQueueRowByToken,
-  getPlayingPaidQueueRowForLane,
   insertPaidQueueItem,
   listActivePaidQueueDtos,
   listActivePaidQueueRows,
@@ -51,10 +51,7 @@ import { getPaidLoopClipDurationSeconds } from './chatCommandSettings.js';
 import { logChatActivity } from '../db/repositories/chatActivity.js';
 import { prepareClipPlayback, playClipById } from './clipPlayback.js';
 import { prepareMediaSearchPlayback, playMediaSearchById } from './mediaSearchPlayback.js';
-import {
-  reserveWildcardCreditForBlockedCommand,
-  releaseWildcardCreditReservation,
-} from './twitchRewardService.js';
+import { releaseWildcardCreditReservation } from './twitchRewardService.js';
 import {
   cancelPendingRedemption,
   defaultTwitchRewardApi,
@@ -80,12 +77,6 @@ export interface PreparedQueuePlayback {
   maxDisplayDurationSec: number | null;
   expectedDurationMs: number | null;
 }
-
-export type ChatPlaybackOutcome =
-  | { status: 'played' }
-  | { status: 'queued'; queueItemId: number }
-  | { status: 'blocked'; reason: string }
-  | { status: 'failed'; error: string };
 
 let workerPaths: AppPaths | null = null;
 let workerTimer: ReturnType<typeof setInterval> | null = null;
@@ -115,19 +106,16 @@ export function resolveLaneForMedia(db: BetterDatabase, media: MediaRef): LaneIn
   return resolveLaneForGif(db);
 }
 
-export function isLaneLocked(db: BetterDatabase, laneKey: string): boolean {
-  const row = db
-    .prepare(
-      `SELECT 1 AS locked FROM paid_playback_queue
-       WHERE lane_key = ? AND status IN ('queued', 'playing')
-       LIMIT 1`,
-    )
-    .get(laneKey) as { locked: number } | undefined;
-  return Boolean(row);
+/**
+ * The paid queue is globally serialized: any active paid item (queued or
+ * playing), regardless of stage lane, blocks non-paid playback until drained.
+ */
+export function isPaidQueueLocked(db: BetterDatabase): boolean {
+  return countActivePaidQueueItems(db) > 0;
 }
 
-export function assertLaneNotLocked(db: BetterDatabase, laneKey: string): void {
-  if (isLaneLocked(db, laneKey)) {
+export function assertPaidQueueNotLocked(db: BetterDatabase): void {
+  if (isPaidQueueLocked(db)) {
     throw new HttpError(
       409,
       'Paid queue active — clip not played.',
@@ -142,8 +130,7 @@ export function playClipUnpaid(
   clipId: number,
   requestedLayoutAreaId?: number | null,
 ): ReturnType<typeof playClipById> {
-  const lane = resolveLaneForClip(db, clipId);
-  assertLaneNotLocked(db, lane.laneKey);
+  assertPaidQueueNotLocked(db);
   return playClipById(paths, db, clipId, requestedLayoutAreaId);
 }
 
@@ -154,8 +141,7 @@ export async function playMediaSearchUnpaid(
   externalIdRaw: string,
   requestedLayoutAreaId?: number | null,
 ): ReturnType<typeof playMediaSearchById> {
-  const lane = resolveLaneForGif(db);
-  assertLaneNotLocked(db, lane.laneKey);
+  assertPaidQueueNotLocked(db);
   return playMediaSearchById(paths, db, providerRaw, externalIdRaw, requestedLayoutAreaId);
 }
 
@@ -175,77 +161,6 @@ function commandMediaRef(command: {
     };
   }
   return null;
-}
-
-export async function playChatCommand(
-  paths: AppPaths,
-  db: BetterDatabase,
-  input: {
-    commandId: number;
-    viewerId?: string | null;
-    viewerLogin?: string | null;
-    viewerName?: string | null;
-  },
-): Promise<ChatPlaybackOutcome> {
-  const command = getChatCommandDtoById(db, input.commandId);
-  if (!command || !command.enabled) return { status: 'blocked', reason: 'disabled' };
-  const media = commandMediaRef(command);
-  if (!media) return { status: 'blocked', reason: 'media_missing' };
-  const lane = resolveLaneForMedia(db, media);
-  if (!isLaneLocked(db, lane.laneKey)) {
-    try {
-      if (media.source === 'clip' && media.clipId != null) {
-        playClipById(paths, db, media.clipId);
-      } else if (media.source === 'gif' && media.gifProvider && media.gifExternalId) {
-        await playMediaSearchById(paths, db, media.gifProvider, media.gifExternalId);
-      } else {
-        return { status: 'blocked', reason: 'media_missing' };
-      }
-      return { status: 'played' };
-    } catch (err) {
-      return {
-        status: 'failed',
-        error: err instanceof Error ? err.message : String(err),
-      };
-    }
-  }
-
-  if (!input.viewerId) {
-    return { status: 'blocked', reason: 'rate_limited' };
-  }
-  const credit = reserveWildcardCreditForBlockedCommand(db, {
-    viewerId: input.viewerId,
-    commandId: command.id,
-    reason: 'rate_limited',
-    mediaTitle: command.media_title,
-  });
-  if (!credit) return { status: 'blocked', reason: 'not_eligible' };
-  try {
-    const row = enqueuePaidQueueItem(db, {
-      laneKey: lane.laneKey,
-      stageCategoryId: lane.stageCategoryId,
-      redemptionLocalId: credit.id,
-      redemptionId: credit.redemption_id,
-      commandId: command.id,
-      media,
-      mediaTitle: command.media_title,
-      viewerId: input.viewerId,
-      viewerLogin: input.viewerLogin ?? null,
-      viewerName: input.viewerName ?? null,
-      cost: credit.cost,
-      currency: 'channel_points',
-      redeemedAt: credit.redeemed_at,
-    });
-    kickPaidQueueWorker();
-    return { status: 'queued', queueItemId: row.id };
-  } catch (err) {
-    releaseWildcardCreditReservation(db, credit.redemption_id);
-    logger.warn('failed to queue wildcard credit command', err);
-    return {
-      status: 'failed',
-      error: err instanceof Error ? err.message : String(err),
-    };
-  }
 }
 
 function enqueuePaidQueueItem(
@@ -585,11 +500,16 @@ export async function processPaidQueue(
     }
   }
 
+  // One paid playback at a time across every stage lane. Keep strict global
+  // FIFO: if the head item is waiting for its browser source, do not skip it.
+  if (listPlayingPaidQueueRows(db).length > 0) {
+    return { dispatched, failed };
+  }
   const queued = listQueuedPaidQueueRows(db);
   for (const item of queued) {
+    if (listPlayingPaidQueueRows(db).length > 0) break;
     const fresh = getPaidQueueRowById(db, item.id);
     if (!fresh || fresh.status !== 'queued') continue;
-    if (getPlayingPaidQueueRowForLane(db, fresh.lane_key)) continue;
     let prepared: PreparedQueuePlayback;
     try {
       prepared = await prepareQueueItemPlayback(paths, db, fresh);
@@ -600,7 +520,7 @@ export async function processPaidQueue(
       continue;
     }
     if (browserSourceClientsForEvent(prepared.playEvent) === 0) {
-      continue;
+      break;
     }
 
     const token = randomBytes(32).toString('hex');
@@ -641,6 +561,7 @@ export async function processPaidQueue(
       detail: `lane ${fresh.lane_key}`,
     });
     dispatched += 1;
+    break;
   }
 
   return { dispatched, failed };

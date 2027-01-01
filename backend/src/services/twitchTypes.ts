@@ -91,7 +91,6 @@ export const TWITCH_BITS_READ_SCOPE = 'bits:read';
 /** Scopes the SMB currently requires when connecting the broadcaster account. */
 export const TWITCH_REQUIRED_SCOPES: readonly string[] = [
   TWITCH_BROADCAST_SCOPE,
-  TWITCH_CHAT_SCOPE,
   TWITCH_READ_REDEMPTIONS_SCOPE,
   TWITCH_MANAGE_REDEMPTIONS_SCOPE,
   TWITCH_MANAGE_POWER_UPS_SCOPE,

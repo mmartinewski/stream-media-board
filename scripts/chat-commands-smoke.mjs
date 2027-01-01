@@ -514,6 +514,13 @@ async function main() {
   const listener = await import(
     pathToFileURL(path.join(REPO, 'backend/dist/services/chatCommandListener.js')).href
   );
+  const twitchTypes = await import(
+    pathToFileURL(path.join(REPO, 'backend/dist/services/twitchTypes.js')).href
+  );
+  assert(
+    !twitchTypes.TWITCH_REQUIRED_SCOPES.includes(twitchTypes.TWITCH_CHAT_SCOPE),
+    'free chat playback no longer requires the chat scope',
+  );
   assert(listener.extractChatCommand('  !CL2 extra') === '!cl2', 'listener: extracts first command token');
   assert(listener.extractChatCommand('hello') === null, 'listener: ignores non-command messages');
   listener.resetChatCommandDedupe();
@@ -533,28 +540,25 @@ async function main() {
     { message_id: 'm1', message: { text: '!cl2 now' } },
     fakePort,
   );
-  assert(status === 'played' && played[0] === 'clip:2', 'listener: plays matching enabled clip command', `${status} ${played}`);
-  status = await listener.processChatCommandMessage(
-    pathsStub,
-    db,
-    { message_id: 'm1', message: { text: '!cl2 now' } },
-    fakePort,
+  assert(
+    status === 'ignored' && played.length === 0,
+    'listener: enabled commands do not trigger free playback from chat',
+    `${status} ${played}`,
   );
-  assert(status === 'ignored' && played.length === 1, 'listener: deduplicates message_id');
   status = await listener.processChatCommandMessage(
     pathsStub,
     db,
     { message_id: 'm2', message: { text: '!risada_2' } },
     fakePort,
   );
-  assert(status === 'ignored', 'listener: ignores disabled commands');
+  assert(status === 'ignored' && played.length === 0, 'listener: ignores disabled commands');
   status = await listener.processChatCommandMessage(
     pathsStub,
     db,
     { message_id: 'm3', message: { text: '!unknown' } },
     fakePort,
   );
-  assert(status === 'ignored', 'listener: ignores unknown commands');
+  assert(status === 'ignored' && played.length === 0, 'listener: ignores unknown commands');
 }
 
 let exitCode = 0;

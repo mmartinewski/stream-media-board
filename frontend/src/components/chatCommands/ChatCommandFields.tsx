@@ -177,6 +177,7 @@ export default function ChatCommandFields({
             />
             <span className="font-medium text-text">{t('fields.enabledLabel')}</span>
           </label>
+          <p className="-mt-1 text-xs text-text-muted">{t('fields.enabledHelp')}</p>
 
           {allowRemove && existing ? (
             <button

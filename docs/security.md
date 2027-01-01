@@ -7,7 +7,7 @@ Este documento descreve o bloco de segurança do Stream Media Board para o cená
 - A UI administrativa é acessada em `http://127.0.0.1:3847` (ou `http://localhost:3847`) na máquina A, ou via proxy HTTPS na LAN.
 - **Não** há exposição para internet, port forwarding, túnel externo ou Tailscale.
 
-> Este bloco cobre autenticação local, sessão/cookie, CSRF, validação de `Host`/`Origin`, rate limit, bind restrito e cifragem dos segredos de integração. Chat commands e Channel Points (Fases 1A/1B) reutilizam a mesma sessão + CSRF; fila paga/lifecycle e Bits Power-ups ficam para as próximas etapas.
+> Este bloco cobre autenticação local, sessão/cookie, CSRF, validação de `Host`/`Origin`, rate limit, bind restrito e cifragem dos segredos de integração. Chat commands, Channel Points, fila paga e Bits Power-ups reutilizam a mesma sessão + CSRF; playback livre pelo chat está desativado.
 
 ## 1. Bind restrito (backend e Vite)
 
@@ -192,8 +192,8 @@ Estas rotas ficam **sem login** nesta fase, porque o OBS/Streamer.bot não têm 
 ## 6. OAuth Twitch e recuperação de senha
 
 - Use **device auth** na UI (Twitch presets/Chat commands) para conectar a conta Twitch; funciona pela UI administrativa via proxy HTTPS.
-- Escopos obrigatórios atuais: `channel:manage:broadcast`, `user:read:chat`, `channel:read:redemptions`, `channel:manage:redemptions`, `channel:manage:power_ups` e `bits:read`. O status retorna apenas `granted_scopes`, `required_scopes` e `missing_required_scopes` (nunca tokens). Conexões antigas sem escopos registrados aparecem como incompletas e pedem reconexão.
-- O listener usa **EventSub WebSocket de saída** para a Twitch (`channel.chat.message`, `channel.channel_points_custom_reward_redemption.add` e `channel.custom_power_up_redemption.add`), sem criar rota pública, webhook ou endpoint de entrada para esses eventos. O processamento acontece em memória; nenhuma mensagem comum do chat é gravada no banco.
+- Escopos obrigatórios atuais: `channel:manage:broadcast`, `channel:read:redemptions`, `channel:manage:redemptions`, `channel:manage:power_ups` e `bits:read`. `user:read:chat` não é exigido enquanto o playback livre pelo chat está desativado. O status retorna apenas `granted_scopes`, `required_scopes` e `missing_required_scopes` (nunca tokens). Conexões antigas sem escopos registrados aparecem como incompletas e pedem reconexão.
+- O listener usa **EventSub WebSocket de saída** para a Twitch (`channel.channel_points_custom_reward_redemption.add` e `channel.custom_power_up_redemption.add`), sem criar rota pública, webhook ou endpoint de entrada para esses eventos. `channel.chat.message` não é assinado nem processado: mensagens de chat não tocam mídia, não enfileiram e não consomem crédito wildcard. O processamento acontece em memória.
 - A sincronização de Custom Power-ups usa Helix de saída (`/helix/bits/custom_power_ups`); nenhum segredo adicional é armazenado.
 - O callback `GET /api/integrations/twitch/callback` continua existindo em `http://localhost:3847/...` apenas para uso local/legado. O Redirect URL cadastrado no Twitch Developer Console continua sendo `http://localhost:3847/api/integrations/twitch/callback` (ou a porta configurada).
 - Recuperação de senha: não há e-mail/serviço externo. O reset é **local na máquina A**, exigindo acesso ao terminal/filesystem:

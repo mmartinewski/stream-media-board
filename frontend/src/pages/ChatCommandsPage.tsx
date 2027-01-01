@@ -15,7 +15,6 @@ import {
   buildBitsPowerUpMutation,
   buildChannelPointsRewardMutation,
   buildChatCommandMutation,
-  buildChatCommandsMarkdown,
   createBitsPowerUpDraft,
   createChannelPointsRewardDraft,
   createChatCommandDraft,
@@ -29,7 +28,6 @@ import {
   type ChatCommandDraft,
   type ChatCommandsStatus,
 } from '../lib/chatCommands';
-import { copyTextToClipboard } from '../lib/clipboard';
 import PageHeader from '../components/ui/PageHeader';
 import { PAGE_CONTENT_CLASS } from '../components/ui/pageLayout';
 import SearchField, { SearchIcon } from '../components/ui/SearchField';
@@ -158,11 +156,6 @@ export default function ChatCommandsPage() {
   const [editPowerUpError, setEditPowerUpError] = useState<string | null>(null);
   const [editSaving, setEditSaving] = useState(false);
 
-  const [markdownOpen, setMarkdownOpen] = useState(false);
-  const [markdownText, setMarkdownText] = useState('');
-  const [markdownLoading, setMarkdownLoading] = useState(false);
-  const markdownHasCommands = markdownText.split('\n').some((line) => line.startsWith('- '));
-
   const [newOpen, setNewOpen] = useState(false);
   const [newKind, setNewKind] = useState<'clip' | 'gif'>('clip');
   const [newSearch, setNewSearch] = useState('');
@@ -188,13 +181,6 @@ export default function ChatCommandsPage() {
   const [rewardsSettings, setRewardsSettings] = useState<RewardsSettingsResponse | null>(null);
   const [rewardsLoading, setRewardsLoading] = useState(true);
   const [rewardsError, setRewardsError] = useState<string | null>(null);
-  const [wildcardExisting, setWildcardExisting] =
-    useState<TwitchRewardConfigDto | null>(null);
-  const [wildcardDraft, setWildcardDraft] = useState<ChannelPointsRewardDraft>(() =>
-    createChannelPointsRewardDraft(null, ''),
-  );
-  const [wildcardError, setWildcardError] = useState<string | null>(null);
-  const [wildcardSaving, setWildcardSaving] = useState(false);
   const [loopDurationDraft, setLoopDurationDraft] = useState('10');
   const [loopDurationError, setLoopDurationError] = useState<string | null>(null);
   const [loopDurationSaving, setLoopDurationSaving] = useState(false);
@@ -253,18 +239,10 @@ export default function ChatCommandsPage() {
     (res: RewardsSettingsResponse) => {
       setRewardsSettings(res);
       setRewardsError(null);
-      setWildcardExisting(res.wildcard_reward);
-      setWildcardDraft(
-        createChannelPointsRewardDraft(
-          res.wildcard_reward,
-          t('rewards.defaultWildcardTitle'),
-        ),
-      );
-      setWildcardError(null);
       setLoopDurationDraft(String(res.paid_loop_clip_duration_seconds));
       setLoopDurationError(null);
     },
-    [t],
+    [],
   );
 
   const loadRewards = useCallback(async () => {
@@ -491,58 +469,6 @@ export default function ChatCommandsPage() {
       showToast(message, 'error');
     } finally {
       setEditSaving(false);
-    }
-  };
-
-  const handleOpenMarkdown = async () => {
-    if (markdownLoading) return;
-    setMarkdownLoading(true);
-    try {
-      const res = await api.getChatCommands();
-      setMarkdownText(
-        buildChatCommandsMarkdown(
-          res.commands,
-          t('markdown.heading'),
-          i18n.resolvedLanguage || i18n.language,
-        ),
-      );
-      setMarkdownOpen(true);
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : String(err), 'error');
-    } finally {
-      setMarkdownLoading(false);
-    }
-  };
-
-  const handleCopyMarkdown = async () => {
-    const copied = await copyTextToClipboard(markdownText);
-    showToast(copied ? t('markdown.copied') : t('markdown.copyError'), copied ? 'success' : 'error');
-  };
-
-  const handleSaveWildcard = async () => {
-    if (wildcardSaving) return;
-    const mutation = buildChannelPointsRewardMutation(
-      wildcardDraft,
-      wildcardExisting,
-      true,
-    );
-    if (!mutation) {
-      setWildcardError(t('reward.titleError'));
-      return;
-    }
-    setWildcardSaving(true);
-    setWildcardError(null);
-    try {
-      const res = await api.updateRewardSettings({ wildcard_reward: mutation });
-      applyRewardsSettings(res);
-      showToast(t('rewards.saved'), 'success');
-      await loadCommands(query);
-    } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      if (isRewardErrorMessage(err)) setWildcardError(message);
-      showToast(message, 'error');
-    } finally {
-      setWildcardSaving(false);
     }
   };
 
@@ -778,23 +704,13 @@ export default function ChatCommandsPage() {
           title={t('page.title')}
           description={t('page.description')}
           actions={
-            <>
-              <button
-                type="button"
-                onClick={() => void handleOpenMarkdown()}
-                disabled={markdownLoading || loading}
-                className={buttonClassName({ variant: 'secondary', size: 'sm' })}
-              >
-                {markdownLoading ? t('markdown.loading') : t('page.copyMarkdown')}
-              </button>
-              <button
-                type="button"
-                onClick={openNewDialog}
-                className={buttonClassName({ variant: 'primary', size: 'sm' })}
-              >
-                {t('page.newCommand')}
-              </button>
-            </>
+            <button
+              type="button"
+              onClick={openNewDialog}
+              className={buttonClassName({ variant: 'primary', size: 'sm' })}
+            >
+              {t('page.newCommand')}
+            </button>
           }
         />
 
@@ -1003,37 +919,6 @@ export default function ChatCommandsPage() {
                     </p>
                   </div>
                 ) : null}
-
-                <div className="border-t border-surface/40 pt-3">
-                  <p className="text-xs text-text-muted">
-                    {t('rewards.wildcardDescription')}
-                  </p>
-                  <div className="mt-2">
-                    <ChannelPointsRewardFields
-                      heading={t('rewards.wildcardTitle')}
-                      defaultTitle={t('rewards.defaultWildcardTitle')}
-                      existing={wildcardExisting}
-                      draft={wildcardDraft}
-                      onChange={(next) => {
-                        setWildcardDraft(next);
-                        if (wildcardError) setWildcardError(null);
-                      }}
-                      commandAvailable
-                      disabled={wildcardSaving}
-                      error={wildcardError}
-                    />
-                  </div>
-                  <div className="mt-2 flex justify-end">
-                    <button
-                      type="button"
-                      onClick={() => void handleSaveWildcard()}
-                      disabled={wildcardSaving || (!wildcardDraft.enabled && !wildcardExisting)}
-                      className={buttonClassName({ variant: 'primary', size: 'sm' })}
-                    >
-                      {wildcardSaving ? t('rewards.saving') : t('rewards.save')}
-                    </button>
-                  </div>
-                </div>
 
                 <div className="border-t border-surface/40 pt-3">
                   <label
@@ -1557,33 +1442,6 @@ export default function ChatCommandsPage() {
           }}
           onConfirm={() => void handleRemove()}
         />
-      ) : null}
-
-      {markdownOpen ? (
-        <ShortFormDialog
-          title={t('markdown.title')}
-          description={t('markdown.description')}
-          submitLabel={t('markdown.copy')}
-          cancelLabel={t('markdown.cancel')}
-          submitDisabled={!markdownHasCommands}
-          onCancel={() => setMarkdownOpen(false)}
-          onSubmit={() => void handleCopyMarkdown()}
-        >
-          <label className="block text-sm">
-            <span className="mb-1 block font-medium text-text">
-              {t('markdown.textareaLabel')}
-            </span>
-            <textarea
-              value={markdownText}
-              onChange={(event) => setMarkdownText(event.target.value)}
-              rows={8}
-              className="w-full resize-y rounded-lg border border-surface/70 bg-bg px-3 py-2 font-mono text-sm text-text outline-none focus:border-accent"
-            />
-          </label>
-          {!markdownHasCommands ? (
-            <p className="text-xs text-amber-200">{t('markdown.empty')}</p>
-          ) : null}
-        </ShortFormDialog>
       ) : null}
 
       {cancelTarget ? (

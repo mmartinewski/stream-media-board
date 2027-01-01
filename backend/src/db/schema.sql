@@ -311,8 +311,8 @@ CREATE TABLE IF NOT EXISTS paid_playback_queue (
 CREATE UNIQUE INDEX IF NOT EXISTS idx_paid_queue_redemption
     ON paid_playback_queue(redemption_local_id)
     WHERE redemption_local_id IS NOT NULL;
-CREATE UNIQUE INDEX IF NOT EXISTS idx_paid_queue_playing_lane
-    ON paid_playback_queue(lane_key)
+CREATE UNIQUE INDEX IF NOT EXISTS idx_paid_queue_playing_single
+    ON paid_playback_queue(status)
     WHERE status = 'playing';
 CREATE INDEX IF NOT EXISTS idx_paid_queue_lane_status
     ON paid_playback_queue(lane_key, status, redeemed_at, id);

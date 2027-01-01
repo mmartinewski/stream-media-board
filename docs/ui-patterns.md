@@ -216,19 +216,20 @@ Referência: `frontend/src/components/chatCommands/ChatCommandFields.tsx` e `fro
 
 - Cada clipe/GIF tem no máximo um comando. O editor compartilhado aparece nos formulários de clipe (criação/edição e modal de metadata) e de GIF (modal de metadata e novo GIF).
 - Sem comando existente, a opção **Create chat command** começa desmarcada. Ao marcar, o campo **Command** é preenchido com a sugestão enquanto a pessoa não editar manualmente o valor; alterar o título depois não renomeia um comando já existente.
+- O checkbox **Enabled** explica que digitar o comando no chat não toca mídia e que desabilitá-lo também desabilita os rewards/Power-ups vinculados.
 - A sugestão de clipe usa `!cl<id>`; na criação o ID ainda não existe, então o campo fica vazio com ajuda explícita e o backend gera o comando ao salvar.
 - Erros de validação/duplicidade aparecem inline no próprio bloco, com o formulário/modal aberto. O backend retorna códigos estáveis (`chat_command_conflict`, `invalid_chat_command` etc.).
 - **Remove command** dentro de formulários usa `ConfirmDialog` e fica pendente até **Save**, com aviso e **Undo**; cancelar o formulário não remove o comando. Na lista da tela **Chat commands**, a remoção é imediata após confirmação.
 - A tela **Chat commands** usa `PageHeader`, `SearchField`, `EmptyState`, `ConfirmDialog`, `ShortFormDialog`, `buttonClassName` e `useTopCenterToast`, com estados de carregando, vazio, sem resultados e erro. Toggle de enabled, edição e remoção só alteram a lista após a resposta do servidor.
 - O seletor de mídia para **New command** busca no servidor via `media-options`, reutilizando as consultas de clipes e GIFs, e mostra somente mídias sem comando.
-- **Copy Markdown** abre um `ShortFormDialog` com `textarea` editável e botão de copiar; o modal mantém foco preso, fecha com `Escape`/Cancelar e usa o helper de clipboard existente com toast de sucesso/erro.
-- O status do listener Twitch fica no topo da tela, com aviso de reconexão quando faltam escopos; o device auth é compartilhado com Twitch presets via `useTwitchDeviceAuth` e `TwitchDeviceAuthPanel`.
+- **Copy Markdown** está oculto enquanto comandos livres no chat estão desativados.
+- O status do listener de eventos Twitch fica no topo da tela, com aviso de reconexão quando faltam escopos; o device auth é compartilhado com Twitch presets via `useTwitchDeviceAuth` e `TwitchDeviceAuthPanel`.
 
 ## Channel Points rewards e pendências
 
 Referência: `frontend/src/components/chatCommands/ChannelPointsRewardFields.tsx` e a tela `ChatCommandsPage`.
 
-- O bloco **Channel Points reward** usa o mesmo componente nos formulários de mídia, nos diálogos de comando e no reward wildcard global. Campos: Enable, Title (max 45, default = título da mídia enquanto não editado) e Cost (inteiro 1–1.000.000.000, default 100).
+- O bloco **Channel Points reward** usa o mesmo componente nos formulários de mídia e nos diálogos de comando (a seção wildcard global está oculta enquanto o chat livre está desativado). Campos: Enable, Title (max 45, default = título da mídia enquanto não editado) e Cost (inteiro 1–1.000.000.000, default 100).
 - Sem comando disponível, o bloco explica que é necessário criar um comando e não permite habilitar. Se o comando for marcado para remoção, avisa que o reward será removido ao salvar.
 - O estado de sincronização do reward existente aparece inline (`Synced`, `Pending sync`, erro, não gerenciável ou ausente). Erros de validação/sync usam `last_error` da API e mantêm o formulário/modal aberto.
 - A seção global **Channel Points rewards** mostra contador `X/50` (ou `—/50` antes do primeiro sync), último sync com `Intl.DateTimeFormat`, erro de sync, aviso de rewards não gerenciados/desconhecidos e botão **Re-sync with Twitch**. O botão assíncrono mostra progresso e só atualiza o estado com a resposta do servidor.
