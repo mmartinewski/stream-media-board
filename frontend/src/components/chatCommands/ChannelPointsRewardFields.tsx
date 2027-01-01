@@ -7,6 +7,7 @@ import {
   MAX_REWARD_DESCRIPTION_LENGTH,
   MAX_REWARD_STREAM_LIMIT,
   MAX_REWARD_TITLE_LENGTH,
+  REWARD_BACKGROUND_COLOR_PRESETS,
   type ChannelPointsRewardDraft,
 } from '../../lib/chatCommands';
 import { buttonClassName } from '../ui/buttonStyles';
@@ -252,6 +253,37 @@ export default function ChannelPointsRewardFields({
               ) : null}
             </div>
             <p className="mt-1 text-xs text-text-muted">{t('reward.backgroundColorHelp')}</p>
+            <p className="mt-2 text-xs font-medium text-text-muted">
+              {t('reward.backgroundColorPresetsLabel')}
+            </p>
+            <div
+              role="group"
+              aria-label={t('reward.backgroundColorPresetsLabel')}
+              className="mt-1 flex flex-wrap gap-1.5"
+            >
+              {REWARD_BACKGROUND_COLOR_PRESETS.map((color) => {
+                const selected =
+                  draft.backgroundColor.trim().toUpperCase() === color;
+                return (
+                  <button
+                    key={color}
+                    type="button"
+                    disabled={disabled}
+                    aria-label={t('reward.backgroundColorPresetLabel', { color })}
+                    aria-pressed={selected}
+                    title={color}
+                    onClick={() => onChange({ ...draft, backgroundColor: color })}
+                    className={
+                      'h-7 w-7 rounded-md border border-white/10 transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/70 disabled:cursor-not-allowed disabled:opacity-45 ' +
+                      (selected
+                        ? 'scale-110 ring-2 ring-accent ring-offset-2 ring-offset-bg-soft'
+                        : 'hover:scale-105')
+                    }
+                    style={{ backgroundColor: color }}
+                  />
+                );
+              })}
+            </div>
           </div>
           <label className="flex items-start gap-2 text-sm">
             <input

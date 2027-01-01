@@ -67,6 +67,8 @@ const chatCommands = {
     backgroundColorPickerLabel: 'Pick reward background color',
     backgroundColorPlaceholder: '#9147FF',
     backgroundColorHelp: 'Optional hex color (for example #9147FF). Leave empty to keep the current Twitch color.',
+    backgroundColorPresetsLabel: 'Preset colors',
+    backgroundColorPresetLabel: 'Use {{color}}',
     backgroundColorClear: 'Clear',
     skipQueueLabel: 'Skip reward requests queue',
     skipQueueHelp: 'If enabled, redemptions skip the queue for review.',

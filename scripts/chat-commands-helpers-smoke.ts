@@ -7,6 +7,7 @@ import {
   createChannelPointsRewardDraft,
   createEmptyChatCommandDraft,
   defaultRewardTitle,
+  REWARD_BACKGROUND_COLOR_PRESETS,
   suggestCommandForMedia,
   suggestGifCommand,
 } from '../frontend/src/lib/chatCommands';
@@ -165,6 +166,15 @@ assert(
     detailedReward.maxPerUserPerStream === 1,
   'detailed reward serializes description, color, queue and cooldown/limit fields',
   JSON.stringify(detailedReward),
+);
+assert(
+  REWARD_BACKGROUND_COLOR_PRESETS.length >= 12 &&
+    new Set(REWARD_BACKGROUND_COLOR_PRESETS).size ===
+      REWARD_BACKGROUND_COLOR_PRESETS.length &&
+    REWARD_BACKGROUND_COLOR_PRESETS.every((color) => /^#[0-9A-F]{6}$/.test(color)) &&
+    REWARD_BACKGROUND_COLOR_PRESETS.includes('#9147FF') &&
+    REWARD_BACKGROUND_COLOR_PRESETS.includes('#FFC800'),
+  'reward background color presets are varied, unique, valid and include Twitch purple/gold',
 );
 const existingRewardDraft = createChannelPointsRewardDraft(
   {

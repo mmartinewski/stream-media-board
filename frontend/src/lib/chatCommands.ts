@@ -39,6 +39,26 @@ export const MAX_REWARD_COOLDOWN_MINUTES = 7 * 24 * 60;
 export const MAX_REWARD_STREAM_LIMIT = 1_000_000;
 export const DEFAULT_REWARD_COST = '100';
 export const DEFAULT_POWER_UP_BITS = '100';
+export const REWARD_BACKGROUND_COLOR_PRESETS = [
+  '#9147FF',
+  '#5B6CFF',
+  '#2F80ED',
+  '#38BDF8',
+  '#06B6D4',
+  '#14B8A6',
+  '#10B981',
+  '#22C55E',
+  '#84CC16',
+  '#FFC800',
+  '#F59E0B',
+  '#F97316',
+  '#FB7185',
+  '#EF4444',
+  '#E11D48',
+  '#EC4899',
+  '#D946EF',
+  '#8B5CF6',
+] as const;
 
 export function createBitsPowerUpDraft(
   powerUp: TwitchRewardConfigDto | null | undefined,
