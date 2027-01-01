@@ -4,7 +4,6 @@ import { clipMultipart } from '../middleware/multipart.js';
 import { resolvePaths } from '../config/paths.js';
 import { getDb } from '../db/connection.js';
 import {
-  deleteClipById,
   getClipById,
   listClipsForDashboard,
   type ClipListRow,
@@ -20,9 +19,19 @@ import {
   assertClipPathsBelongToApp,
   createClipFromUpload,
   deleteClipFiles,
+  deleteClipRecordWithDependents,
   updateClipFromUpload,
   updateClipMetadata,
 } from '../services/clipMutations.js';
+import {
+  getChatCommandDtoByMedia,
+  getChatCommandsByClipIds,
+  type ChatCommandDto,
+} from '../db/repositories/chatCommands.js';
+import {
+  clipMediaRef,
+  parseChatCommandField,
+} from '../services/chatCommandService.js';
 import { isValidProcessId } from '../services/stagingRegistry.js';
 import { isValidYoutubeUrl } from '../services/youtube.js';
 import { parseVideoOrientation } from '../services/videoOrientation.js';
@@ -80,6 +89,7 @@ interface ClipDto {
   mirror?: number;
   loop?: number;
   video_crop?: VideoCropRect | null;
+  chat_command?: ChatCommandDto | null;
 }
 
 export function clipsRouter(): Router {
@@ -98,13 +108,19 @@ export function clipsRouter(): Router {
     const rows = listClipsForDashboard(db, search);
     const clipIds = [...new Set(rows.map((row) => row.id))];
     const categoriesByClip = getCategoriesForClips(db, clipIds);
+    const commandsByClip = getChatCommandsByClipIds(db, clipIds);
 
     const favorites: ClipDto[] = [];
     const favoriteIds = new Set<number>();
     const byCategory = new Map<string, SectionCategory>();
 
     for (const row of rows) {
-      const dto = toClipDto(paths, row, categoriesByClip.get(row.id) ?? []);
+      const dto = toClipDto(
+        paths,
+        row,
+        categoriesByClip.get(row.id) ?? [],
+        commandsByClip.get(row.id) ?? null,
+      );
 
       if (row.is_favorite === 1 && !favoriteIds.has(row.id)) {
         favoriteIds.add(row.id);
@@ -226,6 +242,7 @@ export function clipsRouter(): Router {
           const mirror = parseClipMirrorField(body, clipType) ?? 0;
           const loop = parseClipLoopField(body, clipType) ?? 0;
           const videoCropField = clipType === 'video' ? readVideoCropField(body) : null;
+          const chatCommand = parseChatCommandField(body);
 
           if (!title) {
             throw new HttpError(400, 'Title is required.', 'missing_title');
@@ -262,8 +279,13 @@ export function clipsRouter(): Router {
             mirror: clipType === 'video' ? mirror : undefined,
             loop: clipType === 'video' ? loop : 0,
             videoCrop: videoCropField?.value ?? null,
+            chatCommand,
           });
-          res.status(201).json({ id, message: 'Clip created.' });
+          res.status(201).json({
+            id,
+            message: 'Clip created.',
+            chat_command: getChatCommandDtoByMedia(db, clipMediaRef(id)) ?? null,
+          });
         } catch (err) {
           next(err);
         }
@@ -375,6 +397,7 @@ export function clipsRouter(): Router {
           row.clip_type === 'video'
             ? (parseVideoCropMeta(row.video_crop_meta) ?? null)
             : undefined,
+        chat_command: getChatCommandDtoByMedia(db, clipMediaRef(id)) ?? null,
       });
     } catch (err) {
       next(err);
@@ -430,6 +453,7 @@ export function clipsRouter(): Router {
           const videoCropField = clipType === 'video' ? readVideoCropField(body) : null;
           const cutStartTime = field(body, 'cut_start_time');
           const cutEndTime = field(body, 'cut_end_time');
+          const chatCommand = parseChatCommandField(body);
           const file = req.file;
 
           if (!title) {
@@ -470,8 +494,13 @@ export function clipsRouter(): Router {
             videoCrop: videoCropField?.provided ? videoCropField.value : undefined,
             cutStartTime: cutStartTime || undefined,
             cutEndTime: cutEndTime || undefined,
+            chatCommand,
           });
-          res.json({ id, message: 'Clip updated.' });
+          res.json({
+            id,
+            message: 'Clip updated.',
+            chat_command: getChatCommandDtoByMedia(db, clipMediaRef(id)) ?? null,
+          });
         } catch (err) {
           next(err);
         }
@@ -495,14 +524,17 @@ export function clipsRouter(): Router {
         default_layout_area_id?: unknown;
         stage_category_id?: unknown;
         loop?: unknown;
+        chat_command?: unknown;
       };
       const title = typeof body.title === 'string' ? body.title.trim() : '';
       const categoryNames = parseCategoryNamesFromJson(body);
       const tags = typeof body.tags === 'string' ? body.tags : '';
+      const chatCommand = parseChatCommandField(body as Record<string, unknown>);
       const metadataInput: Parameters<typeof updateClipMetadata>[2] = {
         title,
         categoryNames,
         tags,
+        chatCommand,
       };
       if (row.clip_type === 'video') {
         let targetStageCategoryId = resolveStageCategoryForClip(
@@ -546,7 +578,11 @@ export function clipsRouter(): Router {
         }
       }
       updateClipMetadata(db, id, metadataInput);
-      res.json({ id, message: 'Metadata updated.' });
+      res.json({
+        id,
+        message: 'Metadata updated.',
+        chat_command: getChatCommandDtoByMedia(db, clipMediaRef(id)) ?? null,
+      });
     } catch (err) {
       next(err);
     }
@@ -652,7 +688,7 @@ export function clipsRouter(): Router {
       }
       assertClipPathsBelongToApp(paths, row);
       deleteClipFiles(paths, row);
-      deleteClipById(db, id);
+      deleteClipRecordWithDependents(db, id);
       res.json({ status: 'deleted', id });
     } catch (err) {
       next(err);
@@ -666,6 +702,7 @@ function toClipDto(
   paths: ReturnType<typeof resolvePaths>,
   row: ClipListRow,
   categories: CategoryRef[],
+  chatCommand: ChatCommandDto | null,
 ): ClipDto {
   return {
     id: row.id,
@@ -695,6 +732,7 @@ function toClipDto(
       row.clip_type === 'video'
         ? (parseVideoCropMeta(row.video_crop_meta) ?? null)
         : undefined,
+    chat_command: chatCommand,
   };
 }
 

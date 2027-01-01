@@ -1,0 +1,209 @@
+import { Router, type NextFunction, type Request, type Response } from 'express';
+import { resolvePaths } from '../config/paths.js';
+import { getDb } from '../db/connection.js';
+import {
+  listChatCommandClipIds,
+  listChatCommandGifKeys,
+  listChatCommands,
+  type ChatCommandMediaRef,
+} from '../db/repositories/chatCommands.js';
+import { getClipById, listClipsForDashboard } from '../db/repositories/clips.js';
+import { getMediaSearchCacheEntry, searchMediaSearchCache } from '../db/repositories/mediaSearchCache.js';
+import { getTwitchIntegrationPublic } from '../db/repositories/twitchSettings.js';
+import { HttpError } from '../middleware/errorHandler.js';
+import {
+  parseMediaSearchExternalId,
+  parseMediaSearchProvider,
+} from '../services/giphyClient.js';
+import {
+  createChatCommandForMedia,
+  deleteChatCommandById,
+  gifMediaRef,
+  parseChatCommandInput,
+  updateChatCommandById,
+} from '../services/chatCommandService.js';
+import {
+  getChatCommandListenerStatus,
+} from '../services/chatCommandListener.js';
+
+const MEDIA_OPTIONS_LIMIT = 50;
+
+export function chatCommandsRouter(): Router {
+  const router = Router();
+  const paths = resolvePaths();
+
+  router.get('/', (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const db = getDb(paths.databaseFile);
+      const search = typeof req.query.search === 'string' ? req.query.search : undefined;
+      res.json({ commands: listChatCommands(db, search) });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.get('/status', (_req: Request, res: Response, next: NextFunction) => {
+    try {
+      const db = getDb(paths.databaseFile);
+      res.json({
+        twitch: getTwitchIntegrationPublic(db),
+        listener: getChatCommandListenerStatus(),
+      });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.get('/media-options', (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const db = getDb(paths.databaseFile);
+      const kind = req.query.kind === 'gif' ? 'gif' : 'clip';
+      const query = typeof req.query.q === 'string' ? req.query.q : '';
+
+      if (kind === 'clip') {
+        const used = listChatCommandClipIds(db);
+        const seen = new Set<number>();
+        const options: Array<Record<string, unknown>> = [];
+        for (const row of listClipsForDashboard(db, query.trim() || undefined)) {
+          if (used.has(row.id) || seen.has(row.id)) continue;
+          seen.add(row.id);
+          options.push({
+            media_type: 'clip',
+            clip_id: row.id,
+            gif_provider: null,
+            gif_external_id: null,
+            title: row.title,
+            clip_type: row.clip_type === 'video' ? 'video' : 'audio',
+            media_kind: null,
+          });
+          if (options.length >= MEDIA_OPTIONS_LIMIT) break;
+        }
+        res.json({ options });
+        return;
+      }
+
+      const used = listChatCommandGifKeys(db);
+      const options: Array<Record<string, unknown>> = [];
+      const { rows } = searchMediaSearchCache(db, query, 0, 200);
+      for (const row of rows) {
+        if (used.has(`${row.provider}:${row.external_id}`)) continue;
+        options.push({
+          media_type: 'gif',
+          clip_id: null,
+          gif_provider: row.provider,
+          gif_external_id: row.external_id,
+          title: row.title,
+          clip_type: null,
+          media_kind: row.media_kind,
+        });
+        if (options.length >= MEDIA_OPTIONS_LIMIT) break;
+      }
+      res.json({ options });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.post('/', (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const db = getDb(paths.databaseFile);
+      const body = (req.body ?? {}) as {
+        media?: {
+          type?: unknown;
+          clip_id?: unknown;
+          gif_provider?: unknown;
+          gif_external_id?: unknown;
+        };
+        command?: unknown;
+        enabled?: unknown;
+        auto_generate?: unknown;
+      };
+      const media = parseMediaRef(db, body.media);
+      const input = parseChatCommandInput({
+        action: 'save',
+        command: body.command,
+        enabled: body.enabled,
+        auto_generate: body.auto_generate,
+      });
+      if (!input || input.action !== 'save') {
+        throw new HttpError(400, 'Chat command is required.', 'invalid_chat_command');
+      }
+      const saved = db.transaction(() =>
+        createChatCommandForMedia(db, media, input),
+      )();
+      res.status(201).json({ command: saved });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.patch('/:id', (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const id = parseCommandId(req.params.id);
+      const db = getDb(paths.databaseFile);
+      const body = (req.body ?? {}) as { command?: unknown; enabled?: unknown };
+      const updated = db.transaction(() =>
+        updateChatCommandById(db, id, body),
+      )();
+      res.json({ command: updated });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.delete('/:id', (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const id = parseCommandId(req.params.id);
+      const db = getDb(paths.databaseFile);
+      db.transaction(() => deleteChatCommandById(db, id))();
+      res.json({ status: 'deleted', id });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  return router;
+}
+
+function parseCommandId(raw: string | undefined): number {
+  const id = Number(raw);
+  if (!Number.isInteger(id) || id < 1) {
+    throw new HttpError(400, 'Invalid chat command ID.', 'invalid_chat_command_id');
+  }
+  return id;
+}
+
+function parseMediaRef(
+  db: ReturnType<typeof getDb>,
+  raw:
+    | {
+        type?: unknown;
+        clip_id?: unknown;
+        gif_provider?: unknown;
+        gif_external_id?: unknown;
+      }
+    | undefined,
+): ChatCommandMediaRef {
+  if (!raw || typeof raw !== 'object') {
+    throw new HttpError(400, 'Media is required.', 'invalid_chat_command_media');
+  }
+  if (raw.type === 'clip') {
+    const id = Number(raw.clip_id);
+    if (!Number.isInteger(id) || id < 1) {
+      throw new HttpError(400, 'Invalid clip ID.', 'invalid_chat_command_media');
+    }
+    if (!getClipById(db, id)) {
+      throw new HttpError(404, 'Clip not found.', 'clip_not_found');
+    }
+    return { type: 'clip', id };
+  }
+  if (raw.type === 'gif') {
+    const provider = parseMediaSearchProvider(raw.gif_provider);
+    const externalId = parseMediaSearchExternalId(provider, raw.gif_external_id);
+    if (!getMediaSearchCacheEntry(db, provider, externalId)) {
+      throw new HttpError(404, 'Cached GIF not found.', 'media_cache_not_found');
+    }
+    return gifMediaRef(provider, externalId);
+  }
+  throw new HttpError(400, 'Invalid media type.', 'invalid_chat_command_media');
+}

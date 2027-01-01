@@ -5,6 +5,9 @@ export interface TwitchIntegrationConfigPublic {
   connected: boolean;
   broadcaster_login: string | null;
   broadcaster_display_name: string | null;
+  granted_scopes: string[];
+  required_scopes: string[];
+  missing_required_scopes: string[];
 }
 
 export interface TwitchIntegrationConfigUpdate {
@@ -79,6 +82,15 @@ export interface TwitchChannelUpdatePayload {
 }
 
 export const TWITCH_BROADCAST_SCOPE = 'channel:manage:broadcast';
+export const TWITCH_CHAT_SCOPE = 'user:read:chat';
+
+/** Scopes the SMB currently requires when connecting the broadcaster account. */
+export const TWITCH_REQUIRED_SCOPES: readonly string[] = [
+  TWITCH_BROADCAST_SCOPE,
+  TWITCH_CHAT_SCOPE,
+];
+
+export const TWITCH_REQUIRED_SCOPES_STRING = TWITCH_REQUIRED_SCOPES.join(' ');
 
 export const TWITCH_STREAM_LANGUAGES: ReadonlyArray<{ code: string; label: string }> = [
   { code: 'pt', label: 'Português' },

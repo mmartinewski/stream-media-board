@@ -35,6 +35,7 @@ import { controlDashboardRouter } from './routes/controlDashboard.js';
 import { contentItemsRouter } from './routes/contentItems.js';
 import { contentPanelsRouter } from './routes/contentPanels.js';
 import { contentFontsRouter } from './routes/contentFonts.js';
+import { chatCommandsRouter } from './routes/chatCommands.js';
 import { logger } from './lib/logger.js';
 import type { AppPaths } from './config/paths.js';
 
@@ -70,6 +71,7 @@ export function createApp(paths: AppPaths): Express {
   app.use('/api/todo-lists', todoListsRouter());
   app.use('/api/integrations', integrationsRouter());
   app.use('/api/media-search', mediaSearchRouter());
+  app.use('/api/chat-commands', chatCommandsRouter());
   app.use('/api/integrations/twitch', twitchIntegrationRouter());
   app.use('/api/webhooks/twitch', twitchWebhookRouter());
   app.use('/api/webhooks/streamerbot', streamerBotWebhookRouter());

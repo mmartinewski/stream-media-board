@@ -13,6 +13,7 @@ import {
   type CategoryWithClipCount,
 } from '../db/repositories/clipCategories.js';
 import { listClipsInCategory } from '../db/repositories/clips.js';
+import { getChatCommandsByClipIds } from '../db/repositories/chatCommands.js';
 import { resolveStageCategoryForClip } from '../db/repositories/stageCategories.js';
 import { getPlaybackVolume } from '../db/repositories/settings.js';
 import { HttpError } from '../middleware/errorHandler.js';
@@ -51,6 +52,7 @@ export function categoriesRouter(paths: AppPaths): Router {
       const rows = listClipsInCategory(db, id, search);
       const clipIds = [...new Set(rows.map((row) => row.id))];
       const categoriesByClip = getCategoriesForClips(db, clipIds);
+      const commandsByClip = getChatCommandsByClipIds(db, clipIds);
 
       const clips = rows.map((row) => ({
         id: row.id,
@@ -83,6 +85,7 @@ export function categoriesRouter(paths: AppPaths): Router {
           row.clip_type === 'video'
             ? (parseVideoCropMeta(row.video_crop_meta) ?? null)
             : undefined,
+        chat_command: commandsByClip.get(row.id) ?? null,
       }));
 
       res.json({

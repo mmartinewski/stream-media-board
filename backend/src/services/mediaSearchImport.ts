@@ -4,7 +4,17 @@ import { extname, join } from 'node:path';
 import type { Database as BetterDatabase } from 'better-sqlite3';
 import type { AppPaths } from '../config/paths.js';
 import { upsertMediaSearchCacheEntry } from '../db/repositories/mediaSearchCache.js';
+import { getChatCommandRowByCommand } from '../db/repositories/chatCommands.js';
 import { HttpError } from '../middleware/errorHandler.js';
+import {
+  gifMediaRef,
+  saveChatCommandForMedia,
+  type ChatCommandInput,
+} from './chatCommandService.js';
+import {
+  normalizeChatCommand,
+  suggestGifChatCommand,
+} from './chatCommandRules.js';
 import { tryTranscodeToStageMp4 } from './ffmpeg.js';
 import { probeVideoDimensions } from './ffprobe.js';
 import {
@@ -35,6 +45,31 @@ export interface ImportMediaGifInput {
   buffer: Buffer;
   mimeType: string;
   originalName?: string;
+  chatCommand?: ChatCommandInput;
+}
+
+function prevalidateImportChatCommand(
+  db: BetterDatabase,
+  title: string,
+  input: ChatCommandInput | undefined,
+): void {
+  if (!input || input.action !== 'save') return;
+  let candidate: string | null = null;
+  if (input.command !== undefined && input.command !== '') {
+    candidate = normalizeChatCommand(input.command);
+  } else if (input.autoGenerate) {
+    candidate = suggestGifChatCommand(title);
+  } else {
+    throw new HttpError(400, 'Chat command is required.', 'invalid_chat_command');
+  }
+  const conflict = getChatCommandRowByCommand(db, candidate);
+  if (conflict) {
+    throw new HttpError(
+      409,
+      `Command ${candidate} is already used by another media.`,
+      'chat_command_conflict',
+    );
+  }
 }
 
 function detectMediaExtension(
@@ -224,10 +259,13 @@ export async function importMediaGifToCache(
     );
   }
 
+  prevalidateImportChatCommand(db, input.title, input.chatCommand);
+
   const externalId = randomUUID();
   const base = buildCacheFileBasename('imported', externalId);
   const sourcePath = join(paths.mediaGifs, `${base}${ext}`);
   writeBufferToFile(input.buffer, sourcePath);
+  const createdFiles = [sourcePath];
 
   let mediaPath = sourcePath;
   let previewPath: string | null = null;
@@ -242,6 +280,7 @@ export async function importMediaGifToCache(
       mediaPath = mp4Path;
       mediaKind = 'video';
       isAnimated = true;
+      createdFiles.push(mp4Path);
     } else {
       mediaPath = sourcePath;
       previewPath = null;
@@ -250,27 +289,47 @@ export async function importMediaGifToCache(
     }
   }
 
-  const probeExt = extname(mediaPath).toLowerCase() || ext;
-  const { width, height } = await probeMediaDimensions(paths, mediaPath, probeExt);
-  const playUrl = localCacheMediaUrl('imported', externalId);
+  try {
+    const probeExt = extname(mediaPath).toLowerCase() || ext;
+    const { width, height } = await probeMediaDimensions(paths, mediaPath, probeExt);
+    const playUrl = localCacheMediaUrl('imported', externalId);
 
-  const row = upsertMediaSearchCacheEntry(db, {
-    provider: 'imported',
-    externalId,
-    title: input.title,
-    tags: [],
-    userTags: input.userTags,
-    mediaPath: toStoredMediaPath(paths, mediaPath),
-    previewPath: previewPath ? toStoredMediaPath(paths, previewPath) : null,
-    mediaKind,
-    width,
-    height,
-    isAnimated,
-    sourcePlayUrl: playUrl,
-    sourcePreviewUrl: playUrl,
-  });
-
-  return mediaSearchResultFromCacheRow(row);
+    const row = db.transaction(() => {
+      const saved = upsertMediaSearchCacheEntry(db, {
+        provider: 'imported',
+        externalId,
+        title: input.title,
+        tags: [],
+        userTags: input.userTags,
+        mediaPath: toStoredMediaPath(paths, mediaPath),
+        previewPath: previewPath ? toStoredMediaPath(paths, previewPath) : null,
+        mediaKind,
+        width,
+        height,
+        isAnimated,
+        sourcePlayUrl: playUrl,
+        sourcePreviewUrl: playUrl,
+      });
+      if (input.chatCommand) {
+        saveChatCommandForMedia(
+          db,
+          gifMediaRef('imported', externalId),
+          input.chatCommand,
+        );
+      }
+      return saved;
+    })();
+    return mediaSearchResultFromCacheRow(row);
+  } catch (err) {
+    for (const file of createdFiles) {
+      try {
+        unlinkSync(file);
+      } catch {
+        /* noop */
+      }
+    }
+    throw err;
+  }
 }
 
 export function parseImportMediaTagsField(raw: unknown): string[] {

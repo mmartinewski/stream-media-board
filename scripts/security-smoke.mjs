@@ -169,6 +169,18 @@ async function main() {
   assert(r.status === 401, 'GET /api/lan/status requires auth', `got ${r.status}`);
   r = await request({ path: '/api/settings', method: 'PUT', body: JSON.stringify({ playback_volume: 40 }) });
   assert(r.status === 401, 'PUT /api/settings requires auth', `got ${r.status}`);
+  r = await request({ path: '/api/chat-commands' });
+  assert(r.status === 401, 'GET /api/chat-commands requires auth', `got ${r.status}`);
+  r = await request({ path: '/api/chat-commands/status' });
+  assert(r.status === 401, 'GET /api/chat-commands/status requires auth', `got ${r.status}`);
+  r = await request({ path: '/api/chat-commands/media-options?kind=clip' });
+  assert(r.status === 401, 'GET /api/chat-commands/media-options requires auth', `got ${r.status}`);
+  r = await request({ path: '/api/chat-commands', method: 'POST', body: JSON.stringify({}) });
+  assert(r.status === 401, 'POST /api/chat-commands requires auth', `got ${r.status}`);
+  r = await request({ path: '/api/chat-commands/1', method: 'PATCH', body: JSON.stringify({}) });
+  assert(r.status === 401, 'PATCH /api/chat-commands requires auth', `got ${r.status}`);
+  r = await request({ path: '/api/chat-commands/1', method: 'DELETE' });
+  assert(r.status === 401, 'DELETE /api/chat-commands requires auth', `got ${r.status}`);
 
   // Host / Origin
   r = await request({ path: '/api/health', headers: { Host: 'evil.example' } });
@@ -213,6 +225,14 @@ async function main() {
   assert(r.status === 200 && r.json?.configured === true && r.json?.authenticated === true && r.json?.csrfToken === csrf, 'session authenticated with cookie');
   r = await request({ path: '/api/clips', headers: { Cookie: cookie } });
   assert(r.status === 200, 'GET /api/clips with session', `got ${r.status}`);
+  r = await request({ path: '/api/chat-commands', headers: { Cookie: cookie } });
+  assert(r.status === 200, 'GET /api/chat-commands with session', `got ${r.status}`);
+  r = await request({ path: '/api/chat-commands/status', headers: { Cookie: cookie } });
+  assert(
+    r.status === 200 && r.json?.twitch?.connected === false && !r.text.includes('access_token'),
+    'GET /api/chat-commands/status with session returns no secrets',
+    `got ${r.status}`,
+  );
   r = await request({ path: '/api/lan/status', headers: { Cookie: cookie } });
   assert(
     r.status === 200 &&
@@ -228,6 +248,28 @@ async function main() {
   assert(r.status === 403 && r.json?.error === 'invalid_csrf', 'mutation without CSRF rejected', `got ${r.status}`);
   r = await request({ path: '/api/settings', method: 'PUT', headers: { Cookie: cookie, 'X-CSRF-Token': 'wrong' }, body: JSON.stringify({ playback_volume: 41 }) });
   assert(r.status === 403, 'mutation with wrong CSRF rejected', `got ${r.status}`);
+  r = await request({
+    path: '/api/chat-commands',
+    method: 'POST',
+    headers: { Cookie: cookie },
+    body: JSON.stringify({}),
+  });
+  assert(
+    r.status === 403 && r.json?.error === 'invalid_csrf',
+    'chat command mutation without CSRF rejected',
+    `got ${r.status}`,
+  );
+  r = await request({
+    path: '/api/chat-commands/1',
+    method: 'PATCH',
+    headers: { Cookie: cookie, 'X-CSRF-Token': 'wrong' },
+    body: JSON.stringify({}),
+  });
+  assert(
+    r.status === 403 && r.json?.error === 'invalid_csrf',
+    'chat command PATCH with wrong CSRF rejected',
+    `got ${r.status}`,
+  );
   r = await request({ path: '/api/settings', method: 'PUT', headers: { Cookie: cookie, 'X-CSRF-Token': csrf }, body: JSON.stringify({ playback_volume: 41 }) });
   assert(r.status === 200 && r.json?.playback_volume === 41, 'mutation with CSRF succeeds', `got ${r.status} ${r.text}`);
   r = await request({

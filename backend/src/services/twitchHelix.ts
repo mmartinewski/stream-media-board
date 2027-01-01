@@ -2,6 +2,7 @@ import type { Database as BetterDatabase } from 'better-sqlite3';
 import { HttpError } from '../middleware/errorHandler.js';
 import {
   getTwitchAuthCredentials,
+  setTwitchGrantedScopes,
   updateAccessToken,
 } from '../db/repositories/twitchSettings.js';
 import type {
@@ -48,8 +49,15 @@ async function refreshTwitchToken(
     access_token: string;
     refresh_token?: string;
     expires_in: number;
+    scope?: unknown;
   };
   updateAccessToken(db, data.access_token, data.expires_in, data.refresh_token);
+  if (Array.isArray(data.scope)) {
+    setTwitchGrantedScopes(
+      db,
+      data.scope.filter((scope): scope is string => typeof scope === 'string'),
+    );
+  }
   return data.access_token;
 }
 
@@ -240,7 +248,12 @@ export async function exchangeTwitchCode(
   clientSecret: string | null,
   code: string,
   redirectUri: string,
-): Promise<{ access_token: string; refresh_token: string; expires_in: number }> {
+): Promise<{
+  access_token: string;
+  refresh_token: string;
+  expires_in: number;
+  scopes: string[];
+}> {
   const params = new URLSearchParams({
     client_id: clientId,
     client_secret: clientSecret ?? '',
@@ -257,10 +270,22 @@ export async function exchangeTwitchCode(
     const text = await res.text();
     throw new HttpError(502, `Twitch OAuth failed: ${text}`, 'twitch_oauth_failed');
   }
-  return (await res.json()) as {
+  const data = (await res.json()) as {
     access_token: string;
     refresh_token: string;
     expires_in: number;
+    scope?: unknown;
+  };
+  const scopes = Array.isArray(data.scope)
+    ? data.scope.filter((scope): scope is string => typeof scope === 'string')
+    : typeof data.scope === 'string'
+      ? data.scope.split(/\s+/).filter(Boolean)
+      : [];
+  return {
+    access_token: data.access_token,
+    refresh_token: data.refresh_token,
+    expires_in: data.expires_in,
+    scopes,
   };
 }
 
@@ -311,4 +336,62 @@ export async function searchTwitchTagSuggestions(
       return aLower.localeCompare(bLower);
     })
     .slice(0, 25);
+}
+
+export interface TwitchEventSubSubscription {
+  id: string;
+  status: string;
+  type: string;
+  condition?: Record<string, string>;
+  transport?: { method?: string; session_id?: string };
+}
+
+export async function createTwitchEventSubSubscription(
+  db: BetterDatabase,
+  input: {
+    type: string;
+    version: string;
+    condition: Record<string, string>;
+    sessionId: string;
+  },
+): Promise<TwitchEventSubSubscription> {
+  const data = await helixRequest<{ data: TwitchEventSubSubscription[] }>(
+    db,
+    '/eventsub/subscriptions',
+    {
+      method: 'POST',
+      body: {
+        type: input.type,
+        version: input.version,
+        condition: input.condition,
+        transport: { method: 'websocket', session_id: input.sessionId },
+      },
+    },
+  );
+  const subscription = data.data[0];
+  if (!subscription) {
+    throw new HttpError(502, 'Twitch did not return a subscription.', 'twitch_eventsub_failed');
+  }
+  return subscription;
+}
+
+export async function listTwitchEventSubSubscriptions(
+  db: BetterDatabase,
+  type?: string,
+): Promise<TwitchEventSubSubscription[]> {
+  const query = type ? `?type=${encodeURIComponent(type)}` : '';
+  const data = await helixRequest<{ data: TwitchEventSubSubscription[] }>(
+    db,
+    `/eventsub/subscriptions${query}`,
+  );
+  return data.data ?? [];
+}
+
+export async function deleteTwitchEventSubSubscription(
+  db: BetterDatabase,
+  id: string,
+): Promise<void> {
+  await helixRequest<void>(db, `/eventsub/subscriptions?id=${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });
 }

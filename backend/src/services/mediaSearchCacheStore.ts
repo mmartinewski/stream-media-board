@@ -13,6 +13,7 @@ import {
 } from '../db/repositories/mediaSearchCache.js';
 import { HttpError } from '../middleware/errorHandler.js';
 import { tryTranscodeToStageMp4 } from './ffmpeg.js';
+import { gifMediaRef, removeChatCommandForMedia } from './chatCommandService.js';
 import type { MediaSearchProviderId, MediaSearchResult } from './mediaSearchTypes.js';
 import {
   assertStoredPathUnderDir,
@@ -302,7 +303,10 @@ export function deleteCachedMediaSearch(
   provider: MediaSearchProviderId,
   externalId: string,
 ): void {
-  const row = deleteMediaSearchCacheEntry(db, provider, externalId);
+  const row = db.transaction(() => {
+    removeChatCommandForMedia(db, gifMediaRef(provider, externalId));
+    return deleteMediaSearchCacheEntry(db, provider, externalId);
+  })();
   if (!row) {
     throw new HttpError(404, 'Cached GIF not found.', 'media_cache_not_found');
   }

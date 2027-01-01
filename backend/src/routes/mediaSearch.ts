@@ -8,7 +8,13 @@ import {
 } from '../db/repositories/mediaSearchSettings.js';
 import { parseOptionalLayoutAreaId } from '../db/repositories/layoutAreas.js';
 import { searchMediaSearchCache, getMediaSearchCacheEntry, getMediaSearchCacheMetadata, updateMediaSearchCacheMetadata, updateMediaSearchCacheUserTags } from '../db/repositories/mediaSearchCache.js';
+import { getChatCommandDtoByMedia } from '../db/repositories/chatCommands.js';
 import { HttpError } from '../middleware/errorHandler.js';
+import {
+  gifMediaRef,
+  parseChatCommandField,
+  saveChatCommandForMedia,
+} from '../services/chatCommandService.js';
 import { mediaGifImportMultipart } from '../middleware/multipart.js';
 import {
   fetchGiphyGifById,
@@ -111,6 +117,7 @@ export function mediaSearchRouter(): Router {
             title: null,
             provider_tags: [],
             user_tags: [],
+            chat_command: null,
           });
           return;
         }
@@ -121,6 +128,8 @@ export function mediaSearchRouter(): Router {
           provider_tags: metadata.providerTags,
           user_tags: metadata.userTags,
           cached: true,
+          chat_command:
+            getChatCommandDtoByMedia(db, gifMediaRef(provider, externalId)) ?? null,
         });
       } catch (err) {
         next(err);
@@ -173,9 +182,14 @@ export function mediaSearchRouter(): Router {
         const db = getDb(paths.databaseFile);
         const provider = parseMediaSearchProvider(req.params.provider);
         const externalId = parseMediaSearchExternalId(provider, req.params.external_id);
-        const body = (req.body ?? {}) as { title?: unknown; tags?: unknown };
+        const body = (req.body ?? {}) as {
+          title?: unknown;
+          tags?: unknown;
+          chat_command?: unknown;
+        };
         const title = parseImportMediaTitle(body.title);
         const userTags = parseMediaSearchUserTags(body.tags);
+        const chatCommand = parseChatCommandField(body as Record<string, unknown>);
 
         const row = getMediaSearchCacheEntry(db, provider, externalId);
         if (!row || !cacheEntryHasValidFiles(paths, row)) {
@@ -186,7 +200,16 @@ export function mediaSearchRouter(): Router {
           );
         }
 
-        updateMediaSearchCacheMetadata(db, provider, externalId, { title, userTags });
+        db.transaction(() => {
+          updateMediaSearchCacheMetadata(db, provider, externalId, { title, userTags });
+          if (chatCommand) {
+            saveChatCommandForMedia(
+              db,
+              gifMediaRef(provider, externalId),
+              chatCommand,
+            );
+          }
+        })();
         const metadata = getMediaSearchCacheMetadata(db, provider, externalId);
         res.json({
           ok: true,
@@ -195,6 +218,8 @@ export function mediaSearchRouter(): Router {
           title: metadata?.title ?? title,
           provider_tags: metadata?.providerTags ?? [],
           user_tags: metadata?.userTags ?? [],
+          chat_command:
+            getChatCommandDtoByMedia(db, gifMediaRef(provider, externalId)) ?? null,
         });
       } catch (err) {
         if (err instanceof Error && err.message === 'media_search_cache_not_found') {
@@ -317,9 +342,15 @@ export function mediaSearchRouter(): Router {
     void (async () => {
       try {
         const db = getDb(paths.databaseFile);
-        const fields = (req.body ?? {}) as { title?: unknown; tags?: unknown; source_url?: unknown };
+        const fields = (req.body ?? {}) as {
+          title?: unknown;
+          tags?: unknown;
+          source_url?: unknown;
+          chat_command?: unknown;
+        };
         const title = parseImportMediaTitle(fields.title);
         const userTags = parseImportMediaTagsField(fields.tags);
+        const chatCommand = parseChatCommandField(fields as Record<string, unknown>);
 
         let buffer: Buffer;
         let mimeType: string;
@@ -343,12 +374,18 @@ export function mediaSearchRouter(): Router {
           buffer,
           mimeType,
           originalName,
+          chatCommand,
         });
 
         res.json({
           ok: true,
           cached: true,
           result,
+          chat_command:
+            getChatCommandDtoByMedia(
+              db,
+              gifMediaRef(result.provider, result.externalId),
+            ) ?? null,
         });
       } catch (err) {
         next(err);

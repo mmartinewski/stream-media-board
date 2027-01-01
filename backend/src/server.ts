@@ -10,6 +10,10 @@ import { initSecretStore } from './services/secretStore.js';
 import { cleanupExpiredStaging } from './services/stagingStore.js';
 import { backfillVideoClipMetadata } from './services/videoClipMetadata.js';
 import { attachAdvssWebSocket, closeAdvssWebSocket } from './services/advssHub.js';
+import {
+  startChatCommandListener,
+  stopChatCommandListener,
+} from './services/chatCommandListener.js';
 
 export interface BackendServer {
   readonly paths: AppPaths;
@@ -67,12 +71,14 @@ export async function startBackendServer(): Promise<BackendServer> {
 
   logger.info(`Express listening at http://${host}:${port}`);
   attachAdvssWebSocket(server);
+  startChatCommandListener(paths);
 
   let stopped = false;
   const stop = async (signal = 'shutdown') => {
     if (stopped) return;
     stopped = true;
     logger.info(`received ${signal}, shutting down...`);
+    stopChatCommandListener();
     closeAdvssWebSocket();
     await closeServer(server);
     closeDb();

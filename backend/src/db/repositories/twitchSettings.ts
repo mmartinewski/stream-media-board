@@ -6,7 +6,10 @@ import {
   isSecretSettingKey,
   setSecretSetting,
 } from '../../services/secretSettings.js';
-import { TWITCH_BROADCAST_SCOPE } from '../../services/twitchTypes.js';
+import {
+  TWITCH_REQUIRED_SCOPES,
+  TWITCH_REQUIRED_SCOPES_STRING,
+} from '../../services/twitchTypes.js';
 import type { TwitchIntegrationConfigPublic } from '../../services/twitchTypes.js';
 
 const KEY_CLIENT_ID = 'integration.twitch.client_id';
@@ -21,6 +24,7 @@ const KEY_OAUTH_STATE = 'integration.twitch.oauth_state';
 const KEY_OAUTH_RETURN_TO = 'integration.twitch.oauth_return_to';
 const KEY_DEVICE_CODE = 'integration.twitch.device_code';
 const KEY_DEVICE_SCOPES = 'integration.twitch.device_scopes';
+const KEY_GRANTED_SCOPES = 'integration.twitch.granted_scopes';
 
 function getAppSetting(db: BetterDatabase, key: string): string | null {
   if (isSecretSettingKey(key)) return getSecretSetting(db, key);
@@ -55,14 +59,50 @@ export function getTwitchClientSecret(db: BetterDatabase): string | null {
   return value ? value : null;
 }
 
+function parseScopesValue(raw: string | null): string[] {
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (Array.isArray(parsed)) {
+      return parsed.filter((value): value is string => typeof value === 'string');
+    }
+  } catch {
+    /* fall back to space-separated values */
+  }
+  return raw
+    .split(/\s+/)
+    .map((value) => value.trim())
+    .filter(Boolean);
+}
+
+function normalizeScopes(scopes: readonly string[]): string[] {
+  return Array.from(new Set(scopes.map((scope) => scope.trim()).filter(Boolean)));
+}
+
+export function getTwitchGrantedScopes(db: BetterDatabase): string[] {
+  return normalizeScopes(parseScopesValue(getAppSetting(db, KEY_GRANTED_SCOPES)));
+}
+
+export function setTwitchGrantedScopes(db: BetterDatabase, scopes: readonly string[]): void {
+  setAppSetting(db, KEY_GRANTED_SCOPES, JSON.stringify(normalizeScopes(scopes)));
+}
+
 export function getTwitchIntegrationPublic(db: BetterDatabase): TwitchIntegrationConfigPublic {
   const clientId = getTwitchClientId(db);
   const accessToken = getAppSetting(db, KEY_ACCESS_TOKEN)?.trim();
+  const connected = Boolean(accessToken && getAppSetting(db, KEY_BROADCASTER_ID));
+  const grantedScopes = getTwitchGrantedScopes(db);
+  const missingScopes = TWITCH_REQUIRED_SCOPES.filter(
+    (scope) => !grantedScopes.includes(scope),
+  );
   return {
     client_id_configured: clientId !== null,
-    connected: Boolean(accessToken && getAppSetting(db, KEY_BROADCASTER_ID)),
+    connected,
     broadcaster_login: getAppSetting(db, KEY_BROADCASTER_LOGIN),
     broadcaster_display_name: getAppSetting(db, KEY_BROADCASTER_DISPLAY_NAME),
+    granted_scopes: grantedScopes,
+    required_scopes: [...TWITCH_REQUIRED_SCOPES],
+    missing_required_scopes: missingScopes,
   };
 }
 
@@ -126,6 +166,7 @@ export function saveTwitchTokens(
     broadcaster_id: string;
     broadcaster_login: string;
     broadcaster_display_name: string;
+    scopes?: readonly string[];
   },
 ): void {
   const expiresAt = String(Date.now() + tokens.expires_in * 1000);
@@ -135,6 +176,9 @@ export function saveTwitchTokens(
   setAppSetting(db, KEY_BROADCASTER_ID, tokens.broadcaster_id);
   setAppSetting(db, KEY_BROADCASTER_LOGIN, tokens.broadcaster_login);
   setAppSetting(db, KEY_BROADCASTER_DISPLAY_NAME, tokens.broadcaster_display_name);
+  if (tokens.scopes) {
+    setTwitchGrantedScopes(db, tokens.scopes);
+  }
 }
 
 export function clearTwitchDeviceAuth(db: BetterDatabase): void {
@@ -157,7 +201,7 @@ export function getTwitchDeviceSession(db: BetterDatabase): {
 } {
   return {
     deviceCode: getAppSetting(db, KEY_DEVICE_CODE),
-    scopes: getAppSetting(db, KEY_DEVICE_SCOPES) ?? TWITCH_BROADCAST_SCOPE,
+    scopes: getAppSetting(db, KEY_DEVICE_SCOPES) ?? TWITCH_REQUIRED_SCOPES_STRING,
   };
 }
 
@@ -170,6 +214,7 @@ export function clearTwitchConnection(db: BetterDatabase): void {
   deleteAppSetting(db, KEY_BROADCASTER_DISPLAY_NAME);
   deleteAppSetting(db, KEY_OAUTH_STATE);
   deleteAppSetting(db, KEY_OAUTH_RETURN_TO);
+  deleteAppSetting(db, KEY_GRANTED_SCOPES);
   clearTwitchDeviceAuth(db);
 }
 

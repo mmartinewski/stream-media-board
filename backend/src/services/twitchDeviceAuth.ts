@@ -1,5 +1,5 @@
 import { HttpError } from '../middleware/errorHandler.js';
-import { TWITCH_BROADCAST_SCOPE } from './twitchTypes.js';
+import { TWITCH_REQUIRED_SCOPES_STRING } from './twitchTypes.js';
 
 const DEVICE_URL = 'https://id.twitch.tv/oauth2/device';
 const TOKEN_URL = 'https://id.twitch.tv/oauth2/token';
@@ -11,9 +11,19 @@ export interface TwitchDeviceStartResult {
   interval: number;
 }
 
+function parseGrantedScopes(value: unknown, fallbackScopes?: string): string[] {
+  if (Array.isArray(value)) {
+    return value.filter((scope): scope is string => typeof scope === 'string');
+  }
+  if (typeof value === 'string') {
+    return value.split(/\s+/).filter(Boolean);
+  }
+  return fallbackScopes ? fallbackScopes.split(/\s+/).filter(Boolean) : [];
+}
+
 export async function startTwitchDeviceAuth(
   clientId: string,
-  scopes: string = TWITCH_BROADCAST_SCOPE,
+  scopes: string = TWITCH_REQUIRED_SCOPES_STRING,
 ): Promise<TwitchDeviceStartResult & { device_code: string }> {
   const params = new URLSearchParams({
     client_id: clientId,
@@ -46,6 +56,7 @@ export type TwitchDevicePollResult =
       access_token: string;
       refresh_token: string;
       expires_in: number;
+      scopes: string[];
     }
   | { status: 'error'; message: string };
 
@@ -76,12 +87,14 @@ export async function pollTwitchDeviceToken(
       access_token: string;
       refresh_token: string;
       expires_in: number;
+      scope?: unknown;
     };
     return {
       status: 'connected',
       access_token: data.access_token,
       refresh_token: data.refresh_token,
       expires_in: data.expires_in,
+      scopes: parseGrantedScopes(data.scope, scopes),
     };
   }
 

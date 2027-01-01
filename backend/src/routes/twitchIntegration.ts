@@ -45,10 +45,11 @@ import {
   getTwitchOAuthRedirectUri,
   isAllowedOAuthReturnTo,
 } from '../services/twitchOAuthConfig.js';
-import { TWITCH_BROADCAST_SCOPE } from '../services/twitchTypes.js';
+import { TWITCH_REQUIRED_SCOPES_STRING } from '../services/twitchTypes.js';
 import { logger } from '../lib/logger.js';
 import { applyContentPanelsForPreset } from '../db/repositories/contentPanels.js';
 import { broadcastContentPanel } from '../services/contentPanelBroadcast.js';
+import { notifyTwitchConnectionChanged } from '../services/chatCommandListener.js';
 
 const TWITCH_AUTH_URL = 'https://id.twitch.tv/oauth2/authorize';
 
@@ -70,6 +71,7 @@ export function twitchIntegrationRouter(): Router {
         remove_client_secret?: boolean;
       };
       const saved = updateTwitchIntegrationConfig(db, body);
+      notifyTwitchConnectionChanged(paths);
       res.json(saved);
     } catch (err) {
       next(err);
@@ -93,7 +95,7 @@ export function twitchIntegrationRouter(): Router {
         client_id: clientId,
         redirect_uri: redirectUri,
         response_type: 'code',
-        scope: TWITCH_BROADCAST_SCOPE,
+        scope: TWITCH_REQUIRED_SCOPES_STRING,
         state,
       });
       res.json({ url: `${TWITCH_AUTH_URL}?${params.toString()}` });
@@ -144,9 +146,11 @@ export function twitchIntegrationRouter(): Router {
         broadcaster_id: user.id,
         broadcaster_login: user.login,
         broadcaster_display_name: user.display_name,
+        scopes: tokens.scopes,
       });
 
       logger.info(`twitch oauth connected: ${user.login}`);
+      notifyTwitchConnectionChanged(paths);
       res.redirect(buildOAuthReturnUrl(returnTo, { oauth: 'success' }));
     } catch (err) {
       const message =
@@ -171,8 +175,8 @@ export function twitchIntegrationRouter(): Router {
       if (!clientId) {
         throw new HttpError(400, 'Configure Twitch Client ID first.', 'twitch_not_configured');
       }
-      const started = await startTwitchDeviceAuth(clientId, TWITCH_BROADCAST_SCOPE);
-      saveTwitchDeviceSession(db, started.device_code, TWITCH_BROADCAST_SCOPE);
+      const started = await startTwitchDeviceAuth(clientId, TWITCH_REQUIRED_SCOPES_STRING);
+      saveTwitchDeviceSession(db, started.device_code, TWITCH_REQUIRED_SCOPES_STRING);
       res.json({
         user_code: started.user_code,
         verification_uri: started.verification_uri,
@@ -218,9 +222,11 @@ export function twitchIntegrationRouter(): Router {
         broadcaster_id: user.id,
         broadcaster_login: user.login,
         broadcaster_display_name: user.display_name,
+        scopes: result.scopes,
       });
       clearTwitchDeviceAuth(db);
       logger.info(`twitch device auth connected: ${user.login}`);
+      notifyTwitchConnectionChanged(paths);
       res.json({
         status: 'connected',
         ...getTwitchIntegrationPublic(db),
@@ -233,6 +239,7 @@ export function twitchIntegrationRouter(): Router {
   router.post('/logout', (_req: Request, res: Response) => {
     const db = getDb(paths.databaseFile);
     clearTwitchConnection(db);
+    notifyTwitchConnectionChanged(paths);
     res.json({ ok: true });
   });
 

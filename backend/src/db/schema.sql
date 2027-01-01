@@ -161,3 +161,29 @@ CREATE TABLE IF NOT EXISTS security_audit_log (
     ip TEXT,
     detail TEXT
 );
+
+CREATE TABLE IF NOT EXISTS chat_commands (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    command TEXT NOT NULL,
+    enabled INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0, 1)),
+    clip_id INTEGER,
+    gif_provider TEXT,
+    gif_external_id TEXT,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CHECK (
+        (clip_id IS NOT NULL AND gif_provider IS NULL AND gif_external_id IS NULL)
+        OR
+        (clip_id IS NULL AND gif_provider IS NOT NULL AND gif_external_id IS NOT NULL)
+    ),
+    FOREIGN KEY (clip_id) REFERENCES clips(id) ON DELETE CASCADE,
+    FOREIGN KEY (gif_provider, gif_external_id)
+        REFERENCES media_search_cache(provider, external_id) ON DELETE CASCADE
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_chat_commands_command
+    ON chat_commands(command COLLATE NOCASE);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_chat_commands_clip
+    ON chat_commands(clip_id) WHERE clip_id IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_chat_commands_gif
+    ON chat_commands(gif_provider, gif_external_id) WHERE gif_provider IS NOT NULL;

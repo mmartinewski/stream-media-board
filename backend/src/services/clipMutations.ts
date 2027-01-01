@@ -6,9 +6,16 @@ import {
   resolveCategoriesFromNames,
   setClipCategories,
 } from '../db/repositories/clipCategories.js';
-import { updateClipDefaultLayoutAreaId } from '../db/repositories/clips.js';
+import { deleteClipById, updateClipDefaultLayoutAreaId } from '../db/repositories/clips.js';
 import { getDefaultStageCategory } from '../db/repositories/stageCategories.js';
 import { HttpError } from '../middleware/errorHandler.js';
+import {
+  clipMediaRef,
+  prevalidateChatCommandForMedia,
+  removeChatCommandForMedia,
+  saveChatCommandForMedia,
+  type ChatCommandInput,
+} from './chatCommandService.js';
 import { cutToMp3, cutToMp4 } from './ffmpeg.js';
 import {
   probeVideoClipMetadata,
@@ -60,6 +67,7 @@ export interface NewClipInput {
   loop?: number;
   /** Display-area crop for video clips. Null/undefined means full frame. */
   videoCrop?: VideoCropRect | null;
+  chatCommand?: ChatCommandInput;
 }
 
 function assertPathUnderDir(dir: string, filePath: string): void {
@@ -184,6 +192,7 @@ export async function createClipFromUpload(
   }
 
   let clipId = 0;
+  let createdFinalFiles: string[] = [];
   try {
     clipId = db.transaction(() => {
       const categories = resolveCategoriesOrThrow(db, input.categoryNames);
@@ -216,6 +225,10 @@ export async function createClipFromUpload(
       const finalOrig = join(paths.mediaThumbnails, `${id}_original${uploadExt}`);
       const finalCrop = join(paths.mediaThumbnails, `${id}_1x1.jpg`);
       const finalMp3 = join(paths.mediaAudio, `${id}.mp3`);
+      createdFinalFiles = [finalOrig, finalCrop, finalMp3];
+      if (input.chatCommand) {
+        saveChatCommandForMedia(db, clipMediaRef(id), input.chatCommand);
+      }
       renameSync(tmpOrig, finalOrig);
       renameSync(tmpCrop, finalCrop);
       renameSync(tmpMp3, finalMp3);
@@ -238,7 +251,7 @@ export async function createClipFromUpload(
       return id;
     })();
   } catch (err) {
-    cleanupQuiet([tmpOrig, tmpCrop, tmpMp3]);
+    cleanupQuiet([tmpOrig, tmpCrop, tmpMp3, ...createdFinalFiles]);
     throw err;
   }
 
@@ -292,6 +305,7 @@ async function createVideoClipFromUpload(
   }
 
   let clipId = 0;
+  let createdFinalFiles: string[] = [];
   try {
     clipId = db.transaction(() => {
       const categories = resolveCategoriesOrThrow(db, input.categoryNames);
@@ -333,6 +347,10 @@ async function createVideoClipFromUpload(
       const finalOrig = join(paths.mediaThumbnails, `${id}_original${uploadExt}`);
       const finalCrop = join(paths.mediaThumbnails, `${id}_1x1.jpg`);
       const finalMp4 = join(paths.mediaVideo, `${id}.mp4`);
+      createdFinalFiles = [finalOrig, finalCrop, finalMp4];
+      if (input.chatCommand) {
+        saveChatCommandForMedia(db, clipMediaRef(id), input.chatCommand);
+      }
       renameSync(tmpOrig, finalOrig);
       renameSync(tmpCrop, finalCrop);
       renameSync(tmpMp4, finalMp4);
@@ -355,7 +373,7 @@ async function createVideoClipFromUpload(
       return id;
     })();
   } catch (err) {
-    cleanupQuiet([tmpOrig, tmpCrop, tmpMp4]);
+    cleanupQuiet([tmpOrig, tmpCrop, tmpMp4, ...createdFinalFiles]);
     throw err;
   }
 
@@ -397,6 +415,7 @@ export interface UpdateClipMetadataInput {
   defaultLayoutAreaId?: number | null;
   stageCategoryId?: number;
   loop?: number;
+  chatCommand?: ChatCommandInput;
 }
 
 export function updateClipMetadata(
@@ -416,34 +435,38 @@ export function updateClipMetadata(
     throw new HttpError(400, 'Title is required.', 'missing_title');
   }
 
-  const categories = resolveCategoriesOrThrow(db, input.categoryNames);
-
-  const tagsNorm = input.tags.trim().length ? input.tags.trim() : null;
-  db.prepare('UPDATE clips SET title = ?, tags = ? WHERE id = ?').run(
-    title,
-    tagsNorm,
-    clipId,
-  );
-  setClipCategories(
-    db,
-    clipId,
-    categories.map((category) => category.id),
-  );
-  if (input.stageCategoryId !== undefined) {
-    db.prepare('UPDATE clips SET stage_category_id = ? WHERE id = ?').run(
-      input.stageCategoryId,
+  db.transaction(() => {
+    const categories = resolveCategoriesOrThrow(db, input.categoryNames);
+    const tagsNorm = input.tags.trim().length ? input.tags.trim() : null;
+    db.prepare('UPDATE clips SET title = ?, tags = ? WHERE id = ?').run(
+      title,
+      tagsNorm,
       clipId,
     );
-  }
-  if (input.defaultLayoutAreaId !== undefined) {
-    updateClipDefaultLayoutAreaId(db, clipId, input.defaultLayoutAreaId);
-  }
-  if (input.loop !== undefined) {
-    db.prepare('UPDATE clips SET loop = ? WHERE id = ?').run(
-      input.loop === 1 ? 1 : 0,
+    setClipCategories(
+      db,
       clipId,
+      categories.map((category) => category.id),
     );
-  }
+    if (input.stageCategoryId !== undefined) {
+      db.prepare('UPDATE clips SET stage_category_id = ? WHERE id = ?').run(
+        input.stageCategoryId,
+        clipId,
+      );
+    }
+    if (input.defaultLayoutAreaId !== undefined) {
+      updateClipDefaultLayoutAreaId(db, clipId, input.defaultLayoutAreaId);
+    }
+    if (input.loop !== undefined) {
+      db.prepare('UPDATE clips SET loop = ? WHERE id = ?').run(
+        input.loop === 1 ? 1 : 0,
+        clipId,
+      );
+    }
+    if (input.chatCommand) {
+      saveChatCommandForMedia(db, clipMediaRef(clipId), input.chatCommand);
+    }
+  })();
 }
 
 export interface UpdateClipInput {
@@ -475,6 +498,7 @@ export interface UpdateClipInput {
    */
   cutStartTime?: string;
   cutEndTime?: string;
+  chatCommand?: ChatCommandInput;
 }
 
 export async function updateClipFromUpload(
@@ -501,6 +525,15 @@ export async function updateClipFromUpload(
     | undefined;
   if (!row) {
     throw new HttpError(404, 'Clip not found.', 'clip_not_found');
+  }
+
+  if (input.chatCommand) {
+    prevalidateChatCommandForMedia(
+      db,
+      clipMediaRef(clipId),
+      input.chatCommand,
+      input.title.trim(),
+    );
   }
 
   const existingOrig = resolveStoredMediaPath(paths, row.thumbnail_original_path);
@@ -630,36 +663,41 @@ export async function updateClipFromUpload(
   }
   cleanupQuiet(pathsExceptExistingTargets([existingAudio], [finalMp3]));
 
-  const categories = resolveCategoriesOrThrow(db, input.categoryNames);
   const tagsNorm = input.tags.trim().length ? input.tags.trim() : null;
-  db.prepare(
-    `UPDATE clips SET
-      title = ?, youtube_url = ?, start_time = ?, end_time = ?,
-      tags = ?,
-      thumbnail_original_path = ?, thumbnail_cropped_path = ?, thumbnail_crop_meta = ?,
-      audio_path = ?, volume = ?, audio_normalize = ?, audio_fade = ?, is_favorite = ?
-    WHERE id = ?`,
-  ).run(
-    input.title.trim(),
-    input.youtubeUrl.trim(),
-    input.startTime.trim(),
-    input.endTime.trim(),
-    tagsNorm,
-    toStoredMediaPath(paths, newOrig),
-    toStoredMediaPath(paths, newCrop),
-    cropMetaOut || null,
-    toStoredMediaPath(paths, finalMp3),
-    clampVolume(input.volume),
-    input.audioNormalize ? 1 : 0,
-    0,
-    input.isFavorite ? 1 : 0,
-    clipId,
-  );
-  setClipCategories(
-    db,
-    clipId,
-    categories.map((category) => category.id),
-  );
+  db.transaction(() => {
+    const categories = resolveCategoriesOrThrow(db, input.categoryNames);
+    db.prepare(
+      `UPDATE clips SET
+        title = ?, youtube_url = ?, start_time = ?, end_time = ?,
+        tags = ?,
+        thumbnail_original_path = ?, thumbnail_cropped_path = ?, thumbnail_crop_meta = ?,
+        audio_path = ?, volume = ?, audio_normalize = ?, audio_fade = ?, is_favorite = ?
+      WHERE id = ?`,
+    ).run(
+      input.title.trim(),
+      input.youtubeUrl.trim(),
+      input.startTime.trim(),
+      input.endTime.trim(),
+      tagsNorm,
+      toStoredMediaPath(paths, newOrig),
+      toStoredMediaPath(paths, newCrop),
+      cropMetaOut || null,
+      toStoredMediaPath(paths, finalMp3),
+      clampVolume(input.volume),
+      input.audioNormalize ? 1 : 0,
+      0,
+      input.isFavorite ? 1 : 0,
+      clipId,
+    );
+    setClipCategories(
+      db,
+      clipId,
+      categories.map((category) => category.id),
+    );
+    if (input.chatCommand) {
+      saveChatCommandForMedia(db, clipMediaRef(clipId), input.chatCommand);
+    }
+  })();
 
   deleteStagingBundle(paths.mediaTemp, input.processId);
 }
@@ -779,7 +817,6 @@ async function updateVideoClipFromUpload(
     cleanupQuiet(pathsExceptExistingTargets([row.video_path], [finalMp4]));
   }
 
-  const categories = resolveCategoriesOrThrow(db, input.categoryNames);
   const tagsNorm = input.tags.trim().length ? input.tags.trim() : null;
   const defaultStageCategory = getDefaultStageCategory(db);
   const stageCategoryId =
@@ -797,46 +834,66 @@ async function updateVideoClipFromUpload(
     input.videoCrop === undefined
       ? row.video_crop_meta
       : serializeVideoCrop(input.videoCrop);
-  db.prepare(
-    `UPDATE clips SET
-      title = ?, youtube_url = ?, start_time = ?, end_time = ?,
-      tags = ?,
-      thumbnail_original_path = ?, thumbnail_cropped_path = ?, thumbnail_crop_meta = ?,
-      video_path = ?, default_layout_area_id = ?, stage_category_id = ?,
-      video_crop_meta = ?, mirror = ?, loop = ?,
-      volume = ?, audio_normalize = ?, audio_fade = ?, is_favorite = ?
-    WHERE id = ?`,
-  ).run(
-    input.title.trim(),
-    input.youtubeUrl.trim(),
-    input.startTime.trim(),
-    input.endTime.trim(),
-    tagsNorm,
-    toStoredMediaPath(paths, newOrig),
-    toStoredMediaPath(paths, newCrop),
-    cropMetaOut || null,
-    toStoredMediaPath(paths, finalMp4),
-    defaultLayoutAreaId,
-    stageCategoryId,
-    videoCropMeta,
-    mirror,
-    loop,
-    clampVolume(input.volume),
-    0,
-    0,
-    input.isFavorite ? 1 : 0,
-    clipId,
-  );
-  setClipCategories(
-    db,
-    clipId,
-    categories.map((category) => category.id),
-  );
-
   const metadata = await probeVideoClipMetadata(paths, finalMp4, input.videoOrientation);
-  updateClipVideoMetadata(db, clipId, metadata);
+
+  db.transaction(() => {
+    const categories = resolveCategoriesOrThrow(db, input.categoryNames);
+    db.prepare(
+      `UPDATE clips SET
+        title = ?, youtube_url = ?, start_time = ?, end_time = ?,
+        tags = ?,
+        thumbnail_original_path = ?, thumbnail_cropped_path = ?, thumbnail_crop_meta = ?,
+        video_path = ?, default_layout_area_id = ?, stage_category_id = ?,
+        video_crop_meta = ?, mirror = ?, loop = ?,
+        volume = ?, audio_normalize = ?, audio_fade = ?, is_favorite = ?
+      WHERE id = ?`,
+    ).run(
+      input.title.trim(),
+      input.youtubeUrl.trim(),
+      input.startTime.trim(),
+      input.endTime.trim(),
+      tagsNorm,
+      toStoredMediaPath(paths, newOrig),
+      toStoredMediaPath(paths, newCrop),
+      cropMetaOut || null,
+      toStoredMediaPath(paths, finalMp4),
+      defaultLayoutAreaId,
+      stageCategoryId,
+      videoCropMeta,
+      mirror,
+      loop,
+      clampVolume(input.volume),
+      0,
+      0,
+      input.isFavorite ? 1 : 0,
+      clipId,
+    );
+    setClipCategories(
+      db,
+      clipId,
+      categories.map((category) => category.id),
+    );
+    updateClipVideoMetadata(db, clipId, metadata);
+    if (input.chatCommand) {
+      saveChatCommandForMedia(db, clipMediaRef(clipId), input.chatCommand);
+    }
+  })();
 
   deleteStagingBundle(paths.mediaTemp, input.processId);
+}
+
+/**
+ * Single record-deletion path for clips. Phase 1B extends this transaction to
+ * cancel pending Channel Points redemptions before the command/reward is removed.
+ */
+export function deleteClipRecordWithDependents(
+  db: BetterDatabase,
+  clipId: number,
+): boolean {
+  return db.transaction(() => {
+    removeChatCommandForMedia(db, clipMediaRef(clipId));
+    return deleteClipById(db, clipId);
+  })();
 }
 
 export function deleteClipFiles(
