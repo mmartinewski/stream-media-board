@@ -20,6 +20,7 @@ import {
   REWARD_ICON_QUANTIZATION_BITS,
   REWARD_ICON_TARGET_MAX_BYTES,
   rewardIconCornerRadius,
+  TWITCH_REWARD_ICON_MAX_BYTES,
 } from '../../lib/rewardIcons';
 import SquareImageCropper from '../ui/SquareImageCropper';
 import { buttonClassName } from '../ui/buttonStyles';
@@ -168,7 +169,8 @@ async function fetchLinkedIcons(
 }
 
 export default function RewardIconGenerator({ command, onClose, onSaved }: Props) {
-  const { t } = useTranslation('chatCommands');
+  const { t, i18n } = useTranslation('chatCommands');
+  const locale = i18n.resolvedLanguage || i18n.language;
   const titleId = useId();
   const descriptionId = useId();
   const dialogRef = useRef<HTMLDivElement | null>(null);
@@ -471,6 +473,10 @@ export default function RewardIconGenerator({ command, onClose, onSaved }: Props
       {ICON_SIZES.map((size) => {
         const asset = assets.find((item) => item.size === size);
         if (!asset) return null;
+        const fileKb = new Intl.NumberFormat(locale, {
+          maximumFractionDigits: 1,
+        }).format(asset.blob.size / 1024);
+        const tooLarge = asset.blob.size > TWITCH_REWARD_ICON_MAX_BYTES;
         return (
           <div
             key={size}
@@ -491,6 +497,15 @@ export default function RewardIconGenerator({ command, onClose, onSaved }: Props
             </div>
             <p className="text-xs font-medium text-text">
               {t('iconGenerator.sizeLabel', { size: String(size) })}
+            </p>
+            <p
+              className={
+                'text-[11px] ' + (tooLarge ? 'text-red-300' : 'text-text-muted')
+              }
+            >
+              {tooLarge
+                ? t('iconGenerator.fileTooLarge', { value: fileKb })
+                : t('iconGenerator.fileSize', { value: fileKb })}
             </p>
             <a
               href={asset.url}
