@@ -72,6 +72,7 @@ const chatCommands = {
     dropActive: 'Release to use this image',
     dragHint: 'Drag each generated image directly into the matching Twitch reward icon field.',
     changeImage: 'Choose another image',
+    defaultSourceNote: 'Using the media thumbnail as the starting image. Choose another image to replace it.',
     linkedTitle: 'Linked icons',
     linkedDescription: 'Drag each icon to the matching Twitch field, or generate a new image to replace them.',
     replaceImage: 'Replace image',

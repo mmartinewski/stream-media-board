@@ -140,6 +140,7 @@ Todas exigem sessão + CSRF; nenhuma rota pública foi adicionada.
 
 - Na tela **Chat commands**, cada comando tem a ação **Reward icon**, que abre o utilitário de geração de ícones vinculados ao comando.
 - Fluxo: arrastar/selecionar uma imagem (PNG/JPG/WebP/GIF até 15 MB) → ajustar o quadrado perfeito com arraste e zoom → gerar automaticamente os PNGs **28×28**, **56×56** e **112×112** no cliente → salvar no comando.
+- Na primeira abertura de um comando sem ícones vinculados, o utilitário carrega automaticamente a thumbnail do clipe (ou o preview do GIF em cache) como imagem inicial; o usuário pode ajustar o enquadramento ou trocar por outra imagem antes de salvar.
 - Os três PNGs ficam em `media/command-icons/command_<id>_<size>.png` e são registrados em `chat_command_icons` (1 conjunto por comando; FK cascade).
 - `PUT /api/chat-commands/:id/icons` recebe multipart `icon_28`, `icon_56`, `icon_112`; o backend valida dimensões exatas e formato PNG com `sharp`, limite de 2 MB por arquivo. `GET /api/chat-commands/:id/icons` retorna metadados versionados e os DTOs de comando incluem `icons`; `GET /api/chat-commands/icons/:commandId/:size` serve o PNG (todas as rotas são administrativas, sessão + CSRF).
 - Os previews gerados e os ícones vinculados são `<img draggable>`; no `dragstart` o SMB adiciona um `File` PNG ao `DataTransfer` (fallback `text/uri-list`), permitindo arrastar cada tamanho diretamente para o campo correspondente da Twitch. Também há link de download como alternativa.

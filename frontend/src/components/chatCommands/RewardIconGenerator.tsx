@@ -12,6 +12,7 @@ import { useTranslation } from 'react-i18next';
 import type { ChatCommandDto, ChatCommandIconsDto } from '../../lib/api';
 import { api, ApiError } from '../../lib/api';
 import { centeredSquare, type CropRect } from '../../lib/imageCrop';
+import { defaultRewardIconSourceUrl, isBlobUrl } from '../../lib/rewardIcons';
 import SquareImageCropper from '../ui/SquareImageCropper';
 import { buttonClassName } from '../ui/buttonStyles';
 
@@ -114,7 +115,15 @@ export default function RewardIconGenerator({ command, onClose, onSaved }: Props
   const generatedRef = useRef<IconAsset[]>([]);
   const linkedRef = useRef<IconAsset[]>([]);
 
-  const [sourceUrl, setSourceUrl] = useState<string | null>(null);
+  const initialDefaultSourceRef = useRef(
+    command.icons ? null : defaultRewardIconSourceUrl(command),
+  );
+  const [sourceUrl, setSourceUrl] = useState<string | null>(
+    initialDefaultSourceRef.current,
+  );
+  const [usingDefaultSource, setUsingDefaultSource] = useState(
+    initialDefaultSourceRef.current !== null,
+  );
   const [natural, setNatural] = useState<{ width: number; height: number } | null>(null);
   const [crop, setCrop] = useState<CropRect | null>(null);
   const [dragActive, setDragActive] = useState(false);
@@ -153,7 +162,7 @@ export default function RewardIconGenerator({ command, onClose, onSaved }: Props
   useEffect(() => {
     const previousUrl = sourceUrl;
     return () => {
-      if (previousUrl) URL.revokeObjectURL(previousUrl);
+      if (isBlobUrl(previousUrl)) URL.revokeObjectURL(previousUrl);
     };
   }, [sourceUrl]);
 
@@ -281,9 +290,10 @@ export default function RewardIconGenerator({ command, onClose, onSaved }: Props
       setFileError(null);
       setSaveError(null);
       setSourceUrl((previous) => {
-        if (previous) URL.revokeObjectURL(previous);
+        if (isBlobUrl(previous)) URL.revokeObjectURL(previous);
         return URL.createObjectURL(file);
       });
+      setUsingDefaultSource(false);
       setNatural(null);
       setCrop(null);
       replaceGenerated([]);
@@ -366,13 +376,13 @@ export default function RewardIconGenerator({ command, onClose, onSaved }: Props
             key={size}
             className="flex flex-col items-center gap-2 rounded-lg border border-surface/60 bg-bg-soft/40 p-3"
           >
-            <div className="flex h-28 items-end justify-center rounded-md bg-[repeating-conic-gradient(#2a2a2f_0%_25%,#202024_0%_50%)] bg-[length:16px_16px] p-3">
+            <div className="flex h-32 w-32 shrink-0 items-center justify-center rounded-md border border-surface/50 bg-[repeating-conic-gradient(#2a2a2f_0%_25%,#202024_0%_50%)] bg-[length:16px_16px] p-2">
               <img
                 src={asset.url}
                 alt={t('iconGenerator.sizeLabel', { size: String(size) })}
                 draggable
                 onDragStart={(event) => handleDragStart(event, asset)}
-                className="max-w-full cursor-grab select-none active:cursor-grabbing"
+                className="block max-h-full max-w-full shrink-0 cursor-grab select-none object-contain active:cursor-grabbing"
                 style={{ width: size, height: size }}
                 aria-label={t('iconGenerator.dragLabel', { size: String(size) })}
                 title={t('iconGenerator.dragLabel', { size: String(size) })}
@@ -521,7 +531,7 @@ export default function RewardIconGenerator({ command, onClose, onSaved }: Props
                   zoomLabel={t('iconGenerator.cropZoom')}
                   helpText={t('iconGenerator.cropHelp')}
                 />
-                <div>
+                <div className="flex flex-wrap items-center gap-3">
                   <button
                     type="button"
                     onClick={() => fileInputRef.current?.click()}
@@ -530,6 +540,11 @@ export default function RewardIconGenerator({ command, onClose, onSaved }: Props
                   >
                     {t('iconGenerator.changeImage')}
                   </button>
+                  {usingDefaultSource ? (
+                    <p className="text-xs text-text-muted">
+                      {t('iconGenerator.defaultSourceNote')}
+                    </p>
+                  ) : null}
                 </div>
               </div>
             ) : null}

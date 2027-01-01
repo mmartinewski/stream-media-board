@@ -10,6 +10,7 @@ import {
   suggestCommandForMedia,
   suggestGifCommand,
 } from '../frontend/src/lib/chatCommands';
+import { defaultRewardIconSourceUrl, isBlobUrl } from '../frontend/src/lib/rewardIcons';
 import type { ChatCommandDto } from '../frontend/src/lib/api';
 
 let failures = 0;
@@ -152,6 +153,35 @@ assert(
   buildBitsPowerUpMutation(bitsDraft, dto({ id: 10 } as never), false)?.action ===
     'remove',
   'removing command requests Bits Power-up removal',
+);
+
+assert(
+  defaultRewardIconSourceUrl(dto({ media_type: 'clip', clip_id: 85 })) ===
+    '/api/thumbnails/85/cropped',
+  'reward icon defaults to the clip thumbnail when nothing is linked',
+);
+assert(
+  defaultRewardIconSourceUrl(
+    dto({
+      media_type: 'gif',
+      clip_id: null,
+      gif_provider: 'giphy',
+      gif_external_id: 'abc/123',
+    }),
+  ) === '/api/media-search/cache/giphy/abc%2F123/preview',
+  'reward icon defaults to the cached GIF preview',
+);
+assert(
+  defaultRewardIconSourceUrl(
+    dto({ media_type: 'clip', clip_id: null }),
+  ) === null,
+  'reward icon has no default source without media',
+);
+assert(
+  isBlobUrl('blob:http://127.0.0.1/abc') &&
+    !isBlobUrl('/api/thumbnails/1/cropped') &&
+    !isBlobUrl(null),
+  'only blob URLs are revoked by the reward icon generator',
 );
 
 if (failures > 0) {
