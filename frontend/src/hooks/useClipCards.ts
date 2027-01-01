@@ -17,13 +17,17 @@ import {
   type TwitchRewardConfigDto,
 } from '../lib/api';
 import {
+  buildBitsPowerUpMutation,
   buildChannelPointsRewardMutation,
   buildChatCommandMutation,
+  createBitsPowerUpDraft,
   createChannelPointsRewardDraft,
   createChatCommandDraft,
   createEmptyChatCommandDraft,
   isChatCommandErrorMessage,
+  isPowerUpErrorMessage,
   isRewardErrorMessage,
+  type BitsPowerUpDraft,
   type ChannelPointsRewardDraft,
   type ChatCommandDraft,
 } from '../lib/chatCommands';
@@ -80,6 +84,12 @@ export function useClipCards({ reloadClips, updateClipVolume }: UseClipCardsOpti
     createChannelPointsRewardDraft(null, ''),
   );
   const [metadataRewardError, setMetadataRewardError] = useState<string | null>(null);
+  const [metadataPowerUpExisting, setMetadataPowerUpExisting] =
+    useState<TwitchRewardConfigDto | null>(null);
+  const [metadataPowerUpDraft, setMetadataPowerUpDraft] = useState<BitsPowerUpDraft>(() =>
+    createBitsPowerUpDraft(null, ''),
+  );
+  const [metadataPowerUpError, setMetadataPowerUpError] = useState<string | null>(null);
   const metadataTitleRef = useRef<HTMLInputElement>(null);
   const [volumeSavingId, setVolumeSavingId] = useState<number | null>(null);
   const clipVolumeTimersRef = useRef<Map<number, ReturnType<typeof setTimeout>>>(new Map());
@@ -380,6 +390,10 @@ export function useClipCards({ reloadClips, updateClipVolume }: UseClipCardsOpti
       setMetadataRewardExisting(existingReward);
       setMetadataRewardDraft(createChannelPointsRewardDraft(existingReward, clip.title));
       setMetadataRewardError(null);
+      const existingPowerUp = clip.chat_command?.bits_power_up ?? null;
+      setMetadataPowerUpExisting(existingPowerUp);
+      setMetadataPowerUpDraft(createBitsPowerUpDraft(existingPowerUp, clip.title));
+      setMetadataPowerUpError(null);
     },
     [closeClipCardMenus, stageCategories],
   );
@@ -398,6 +412,9 @@ export function useClipCards({ reloadClips, updateClipVolume }: UseClipCardsOpti
     setMetadataRewardExisting(null);
     setMetadataRewardDraft(createChannelPointsRewardDraft(null, ''));
     setMetadataRewardError(null);
+    setMetadataPowerUpExisting(null);
+    setMetadataPowerUpDraft(createBitsPowerUpDraft(null, ''));
+    setMetadataPowerUpError(null);
   }, [metadataSaving]);
 
   const saveMetadata = useCallback(async () => {
@@ -411,6 +428,7 @@ export function useClipCards({ reloadClips, updateClipVolume }: UseClipCardsOpti
     setMetadataError(null);
     setMetadataChatCommandError(null);
     setMetadataRewardError(null);
+    setMetadataPowerUpError(null);
     setMetadataSaving(true);
     setCardErrors((prev) => ({ ...prev, [clipToEditMetadata.id]: '' }));
     try {
@@ -418,10 +436,17 @@ export function useClipCards({ reloadClips, updateClipVolume }: UseClipCardsOpti
         metadataChatCommandDraft,
         metadataChatCommandExisting,
       );
+      const commandAvailable =
+        metadataChatCommandDraft.create && !metadataChatCommandDraft.remove;
       const reward = buildChannelPointsRewardMutation(
         metadataRewardDraft,
         metadataRewardExisting,
-        metadataChatCommandDraft.create && !metadataChatCommandDraft.remove,
+        commandAvailable,
+      );
+      const powerUp = buildBitsPowerUpMutation(
+        metadataPowerUpDraft,
+        metadataPowerUpExisting,
+        commandAvailable,
       );
       await api.updateClipMetadata(clipToEditMetadata.id, {
         title,
@@ -439,6 +464,7 @@ export function useClipCards({ reloadClips, updateClipVolume }: UseClipCardsOpti
           : {}),
         ...(chatCommand ? { chat_command: chatCommand } : {}),
         ...(reward ? { channel_points_reward: reward } : {}),
+        ...(powerUp ? { bits_power_up: powerUp } : {}),
       });
       setClipToEditMetadata(null);
       setMetadataTagInput('');
@@ -449,6 +475,8 @@ export function useClipCards({ reloadClips, updateClipVolume }: UseClipCardsOpti
         setMetadataChatCommandError(message);
       } else if (isRewardErrorMessage(err)) {
         setMetadataRewardError(message);
+      } else if (isPowerUpErrorMessage(err)) {
+        setMetadataPowerUpError(message);
       } else {
         setMetadataError(message);
       }
@@ -467,6 +495,8 @@ export function useClipCards({ reloadClips, updateClipVolume }: UseClipCardsOpti
     metadataChatCommandExisting,
     metadataRewardDraft,
     metadataRewardExisting,
+    metadataPowerUpDraft,
+    metadataPowerUpExisting,
     metadataSaving,
     reloadClips,
   ]);
@@ -633,6 +663,11 @@ export function useClipCards({ reloadClips, updateClipVolume }: UseClipCardsOpti
     setMetadataRewardDraft,
     metadataRewardError,
     setMetadataRewardError,
+    metadataPowerUpExisting,
+    metadataPowerUpDraft,
+    setMetadataPowerUpDraft,
+    metadataPowerUpError,
+    setMetadataPowerUpError,
     metadataTitleRef,
     addMetadataCategory,
     removeMetadataCategory,

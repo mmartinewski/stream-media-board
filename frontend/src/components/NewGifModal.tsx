@@ -2,15 +2,23 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import ChatCommandFields from './chatCommands/ChatCommandFields';
 import ChannelPointsRewardFields from './chatCommands/ChannelPointsRewardFields';
+import BitsPowerUpFields from './chatCommands/BitsPowerUpFields';
 import {
+  buildBitsPowerUpMutation,
   buildChannelPointsRewardMutation,
   buildChatCommandMutation,
+  createBitsPowerUpDraft,
   createChannelPointsRewardDraft,
   createEmptyChatCommandDraft,
+  type BitsPowerUpDraft,
   type ChannelPointsRewardDraft,
   type ChatCommandDraft,
 } from '../lib/chatCommands';
-import type { ChannelPointsRewardMutation, ChatCommandMutation } from '../lib/api';
+import type {
+  BitsPowerUpMutation,
+  ChannelPointsRewardMutation,
+  ChatCommandMutation,
+} from '../lib/api';
 
 const MAX_IMPORT_BYTES = 50 * 1024 * 1024;
 const ACCEPT = 'image/gif,image/jpeg,image/png,image/webp,video/mp4,.gif,.jpg,.jpeg,.png,.webp,.mp4';
@@ -30,8 +38,10 @@ interface NewGifModalProps {
   saving: boolean;
   chatCommandError?: string | null;
   rewardError?: string | null;
+  powerUpError?: string | null;
   onChatCommandChange?: () => void;
   onRewardChange?: () => void;
+  onPowerUpChange?: () => void;
   onClose: () => void;
   onSave: (payload: {
     title: string;
@@ -40,6 +50,7 @@ interface NewGifModalProps {
     sourceUrl?: string;
     chatCommand?: ChatCommandMutation;
     channelPointsReward?: ChannelPointsRewardMutation;
+    bitsPowerUp?: BitsPowerUpMutation;
   }) => void;
 }
 
@@ -47,8 +58,10 @@ export default function NewGifModal({
   saving,
   chatCommandError,
   rewardError,
+  powerUpError,
   onChatCommandChange,
   onRewardChange,
+  onPowerUpChange,
   onClose,
   onSave,
 }: NewGifModalProps) {
@@ -66,6 +79,9 @@ export default function NewGifModal({
   );
   const [rewardDraft, setRewardDraft] = useState<ChannelPointsRewardDraft>(() =>
     createChannelPointsRewardDraft(null, ''),
+  );
+  const [powerUpDraft, setPowerUpDraft] = useState<BitsPowerUpDraft>(() =>
+    createBitsPowerUpDraft(null, ''),
   );
 
   const clearImport = useCallback(() => {
@@ -338,6 +354,21 @@ export default function NewGifModal({
         </div>
 
         <div className="mt-4">
+          <BitsPowerUpFields
+            defaultTitle={title}
+            existing={null}
+            draft={powerUpDraft}
+            onChange={(next) => {
+              setPowerUpDraft(next);
+              onPowerUpChange?.();
+            }}
+            commandAvailable={chatCommandDraft.create && !chatCommandDraft.remove}
+            disabled={saving}
+            error={powerUpError}
+          />
+        </div>
+
+        <div className="mt-4">
           <label htmlFor="new-gif-tags-input" className="block text-sm font-medium">
             Tags
           </label>
@@ -412,6 +443,11 @@ export default function NewGifModal({
                 chatCommand: buildChatCommandMutation(chatCommandDraft, null),
                 channelPointsReward: buildChannelPointsRewardMutation(
                   rewardDraft,
+                  null,
+                  chatCommandDraft.create && !chatCommandDraft.remove,
+                ),
+                bitsPowerUp: buildBitsPowerUpMutation(
+                  powerUpDraft,
                   null,
                   chatCommandDraft.create && !chatCommandDraft.remove,
                 ),

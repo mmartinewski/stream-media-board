@@ -123,6 +123,19 @@ Todas exigem sessão + CSRF; nenhuma rota pública foi adicionada.
 - **Recent activity:** `chat_activity_log` (cap de 500 linhas) registra comandos (played/queued/blocked/failed), rewards recebidos e transições da fila; API `GET /api/chat-commands/activity` e seção **Recent activity** na tela.
 - **Queue API:** `GET /api/chat-commands/queue` e `POST /api/chat-commands/queue/:id/cancel` (sessão + CSRF).
 
+## Bits Power-ups (Fase 2)
+
+- Escopos adicionais: `channel:manage:power_ups` e `bits:read` (além dos escopos anteriores). É necessário reconectar a Twitch.
+- API Beta de Custom Power-ups: `GET/POST/PATCH/DELETE /helix/bits/custom_power_ups` com `broadcaster_id`, `only_manageable_rewards=false` na listagem; criação/edição usam `title`, `bits`, `is_enabled`, `is_user_input_required:false`.
+- Limites: até 50 Power-ups por canal (incluindo desabilitados); título 1–45 único case-insensitive; Bits 10–10.000. Erros 400/403/404 marcam `sync_state` (`error`/`unmanaged`/`missing`) e `last_error`, sem apagar a configuração.
+- **Cadastro por comando/mídia:** bloco **Bits Power-up** (Enable, Title, Bits) nos formulários de mídia e diálogos de comando, ao lado do reward Channel Points. Título padrão = título da mídia (≤45), Bits padrão 100. Só habilita com comando existente; remover comando/mídia remove o Power-up.
+- **Sync:** criar ao habilitar, atualizar título/Bits/enabled, desabilitar no remoto quando o comando/config está desabilitado, excluir antes de remover comando/mídia. O contador `Bits Power-ups: X/50` usa o total real do canal e avisa Power-ups desconhecidos/não gerenciáveis. Re-sync com Twitch sincroniza rewards Channel Points e Power-ups.
+- **Sem reward coringa de Bits** e sem refund: Bits são gastos imediatamente na Twitch; o SMB não chama API de status para Power-ups. Resgates de Bits não entram em **Pending redemptions** (que é exclusiva de Channel Points).
+- **EventSub:** `channel.custom_power_up_redemption.add` (versão 1, condition `broadcaster_user_id`) na mesma conexão WebSocket. O evento enfileira um item `currency='bits'` na fila paga por lane, com deduplicação por `redemption_id` (índice único parcial). Comando inexistente/desabilitado não enfileira e registra atividade com aviso de que Bits não são reembolsáveis.
+- **Fila/lifecycle:** Power-up específico passa pela fila paga e trava de lane; conclusão é local (sem fulfillment Twitch); falha/timeout/desconexão/Stop all apenas registram falha/cancelamento e histórico, sem refund. `Stop all` avisa que Bits Power-ups não são reembolsáveis.
+- **Persistência:** configurações usam `twitch_reward_configs` com `currency='bits'`, `bits` e `cost=bits`; resumo de sync em `app_settings` (`chat_powerups.*`); itens de Bits na `paid_playback_queue` (`currency='bits'`, `redemption_local_id` nulo).
+- **API:** `bits_power_up` opcional (`{action:'save',enabled,title,bits}`/`{action:'remove'}`) nas mesmas mutações de comando/mídia; `GET/PUT /api/chat-commands/rewards/settings` retorna também `bits_sync`; `POST /api/chat-commands/rewards/resync` sincroniza ambos.
+
 ## Validação
 
 ```powershell
@@ -134,6 +147,7 @@ node scripts/security-smoke.mjs
 node scripts/chat-commands-smoke.mjs
 node scripts/channel-points-smoke.mjs
 node scripts/paid-queue-smoke.mjs
+node scripts/bits-powerups-smoke.mjs
 npx tsx scripts/chat-commands-helpers-smoke.ts
 ```
 

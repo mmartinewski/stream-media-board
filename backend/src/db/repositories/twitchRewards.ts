@@ -287,6 +287,14 @@ export function getChannelPointsRewardDtoForCommand(
   return row ? configRowToDto(row) : null;
 }
 
+export function getBitsPowerUpDtoForCommand(
+  db: BetterDatabase,
+  commandId: number,
+): TwitchRewardConfigDto | null {
+  const row = getRewardConfigByCommand(db, commandId, 'bits');
+  return row ? configRowToDto(row) : null;
+}
+
 export function getWildcardRewardConfig(
   db: BetterDatabase,
   currency: RewardCurrency = 'channel_points',
@@ -354,6 +362,7 @@ export function updateRewardConfig(
   input: {
     title?: string;
     cost?: number;
+    bits?: number | null;
     enabled?: boolean;
     external_id?: string | null;
     sync_state?: RewardSyncState;
@@ -364,12 +373,13 @@ export function updateRewardConfig(
   if (!current) throw new Error('reward_config_not_found');
   db.prepare(
     `UPDATE twitch_reward_configs SET
-       title = ?, cost = ?, enabled = ?, external_id = ?, sync_state = ?,
+       title = ?, cost = ?, bits = ?, enabled = ?, external_id = ?, sync_state = ?,
        last_error = ?, updated_at = CURRENT_TIMESTAMP
      WHERE id = ?`,
   ).run(
     input.title ?? current.title,
     input.cost ?? current.cost,
+    input.bits === undefined ? current.bits : input.bits,
     input.enabled === undefined ? current.enabled : input.enabled ? 1 : 0,
     input.external_id === undefined ? current.external_id : input.external_id,
     input.sync_state ?? current.sync_state,

@@ -12,15 +12,19 @@ import type {
 } from '../lib/api';
 import { api, ApiError } from '../lib/api';
 import {
+  buildBitsPowerUpMutation,
   buildChannelPointsRewardMutation,
   buildChatCommandMutation,
   buildChatCommandsMarkdown,
+  createBitsPowerUpDraft,
   createChannelPointsRewardDraft,
   createChatCommandDraft,
   createEmptyChatCommandDraft,
+  isPowerUpErrorMessage,
   isRewardErrorMessage,
   mediaOptionSubtitle,
   suggestCommandForMedia,
+  type BitsPowerUpDraft,
   type ChannelPointsRewardDraft,
   type ChatCommandDraft,
   type ChatCommandsStatus,
@@ -36,6 +40,7 @@ import { buttonClassName } from '../components/ui/buttonStyles';
 import { useTopCenterToast } from '../components/TopCenterToast';
 import ChatCommandFields from '../components/chatCommands/ChatCommandFields';
 import ChannelPointsRewardFields from '../components/chatCommands/ChannelPointsRewardFields';
+import BitsPowerUpFields from '../components/chatCommands/BitsPowerUpFields';
 import TwitchDeviceAuthPanel from '../components/twitch/TwitchDeviceAuthPanel';
 import { useTwitchDeviceAuth } from '../hooks/useTwitchDeviceAuth';
 import { ChatCommandsIcon } from '../components/navigation/navIcons';
@@ -143,6 +148,12 @@ export default function ChatCommandsPage() {
     createChannelPointsRewardDraft(null, ''),
   );
   const [editRewardError, setEditRewardError] = useState<string | null>(null);
+  const [editPowerUpExisting, setEditPowerUpExisting] =
+    useState<TwitchRewardConfigDto | null>(null);
+  const [editPowerUpDraft, setEditPowerUpDraft] = useState<BitsPowerUpDraft>(() =>
+    createBitsPowerUpDraft(null, ''),
+  );
+  const [editPowerUpError, setEditPowerUpError] = useState<string | null>(null);
   const [editSaving, setEditSaving] = useState(false);
 
   const [markdownOpen, setMarkdownOpen] = useState(false);
@@ -164,6 +175,11 @@ export default function ChatCommandsPage() {
     createChannelPointsRewardDraft(null, ''),
   );
   const [newRewardError, setNewRewardError] = useState<string | null>(null);
+  const [newPowerUpExisting] = useState<TwitchRewardConfigDto | null>(null);
+  const [newPowerUpDraft, setNewPowerUpDraft] = useState<BitsPowerUpDraft>(() =>
+    createBitsPowerUpDraft(null, ''),
+  );
+  const [newPowerUpError, setNewPowerUpError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const optionSeq = useRef(0);
 
@@ -352,15 +368,17 @@ export default function ChatCommandsPage() {
         current.map((item) => (item.id === command.id ? res.command : item)),
       );
       const reward = res.command.channel_points_reward;
+      const powerUp = res.command.bits_power_up;
       const rewardFailed =
-        reward &&
-        reward.sync_state !== 'synced' &&
-        reward.sync_state !== 'pending';
+        (reward &&
+          reward.sync_state !== 'synced' &&
+          reward.sync_state !== 'pending') ||
+        (powerUp &&
+          powerUp.sync_state !== 'synced' &&
+          powerUp.sync_state !== 'pending');
       if (rewardFailed) {
-        showToast(
-          t('reward.syncError', { message: reward.last_error ?? 'Unknown error' }),
-          'error',
-        );
+        const failed = reward?.last_error ?? powerUp?.last_error ?? 'Unknown error';
+        showToast(t('reward.syncError', { message: failed }), 'error');
       } else {
         showToast(
           res.command.enabled
@@ -403,6 +421,10 @@ export default function ChatCommandsPage() {
       createChannelPointsRewardDraft(existingReward, command.media_title),
     );
     setEditRewardError(null);
+    const existingPowerUp = command.bits_power_up ?? null;
+    setEditPowerUpExisting(existingPowerUp);
+    setEditPowerUpDraft(createBitsPowerUpDraft(existingPowerUp, command.media_title));
+    setEditPowerUpError(null);
   };
 
   const handleEditSave = async () => {
@@ -416,31 +438,41 @@ export default function ChatCommandsPage() {
     setEditSaving(true);
     setEditError(null);
     setEditRewardError(null);
+    setEditPowerUpError(null);
     try {
+      const commandAvailable = editDraft.create && !editDraft.remove;
       const reward = buildChannelPointsRewardMutation(
         editRewardDraft,
         editRewardExisting,
-        editDraft.create && !editDraft.remove,
+        commandAvailable,
+      );
+      const powerUp = buildBitsPowerUpMutation(
+        editPowerUpDraft,
+        editPowerUpExisting,
+        commandAvailable,
       );
       const res = await api.updateChatCommand(editTarget.id, {
         command: mutation.command,
         enabled: mutation.enabled,
         ...(reward ? { channel_points_reward: reward } : {}),
+        ...(powerUp ? { bits_power_up: powerUp } : {}),
       });
       setCommands((current) =>
         current.map((item) => (item.id === editTarget.id ? res.command : item)),
       );
       setEditTarget(null);
       const savedReward = res.command.channel_points_reward;
-      if (
-        savedReward &&
-        savedReward.sync_state !== 'synced' &&
-        savedReward.sync_state !== 'pending'
-      ) {
-        showToast(
-          t('reward.syncError', { message: savedReward.last_error ?? 'Unknown error' }),
-          'error',
-        );
+      const savedPowerUp = res.command.bits_power_up;
+      const syncFailed =
+        (savedReward &&
+          savedReward.sync_state !== 'synced' &&
+          savedReward.sync_state !== 'pending') ||
+        (savedPowerUp &&
+          savedPowerUp.sync_state !== 'synced' &&
+          savedPowerUp.sync_state !== 'pending');
+      if (syncFailed) {
+        const failed = savedReward?.last_error ?? savedPowerUp?.last_error ?? 'Unknown error';
+        showToast(t('reward.syncError', { message: failed }), 'error');
       } else {
         showToast(t('feedback.updated'), 'success');
       }
@@ -449,6 +481,8 @@ export default function ChatCommandsPage() {
       const message = err instanceof Error ? err.message : String(err);
       if (isRewardErrorMessage(err)) {
         setEditRewardError(message);
+      } else if (isPowerUpErrorMessage(err)) {
+        setEditPowerUpError(message);
       } else {
         setEditError(message);
       }
@@ -597,6 +631,8 @@ export default function ChatCommandsPage() {
     setNewError(null);
     setNewRewardDraft(createChannelPointsRewardDraft(null, ''));
     setNewRewardError(null);
+    setNewPowerUpDraft(createBitsPowerUpDraft(null, ''));
+    setNewPowerUpError(null);
   };
 
   useEffect(() => {
@@ -627,6 +663,8 @@ export default function ChatCommandsPage() {
     setNewError(null);
     setNewRewardError(null);
     setNewRewardDraft(createChannelPointsRewardDraft(null, option.title));
+    setNewPowerUpError(null);
+    setNewPowerUpDraft(createBitsPowerUpDraft(null, option.title));
     setNewDraft({
       create: true,
       remove: false,
@@ -655,6 +693,7 @@ export default function ChatCommandsPage() {
     setCreating(true);
     setNewError(null);
     setNewRewardError(null);
+    setNewPowerUpError(null);
     try {
       const media =
         selectedMedia.media_type === 'clip'
@@ -664,10 +703,16 @@ export default function ChatCommandsPage() {
               gif_provider: selectedMedia.gif_provider!,
               gif_external_id: selectedMedia.gif_external_id!,
             } as const);
+      const commandAvailable = newDraft.create && !newDraft.remove;
       const reward = buildChannelPointsRewardMutation(
         newRewardDraft,
         newRewardExisting,
-        newDraft.create && !newDraft.remove,
+        commandAvailable,
+      );
+      const powerUp = buildBitsPowerUpMutation(
+        newPowerUpDraft,
+        newPowerUpExisting,
+        commandAvailable,
       );
       const created = await api.createChatCommand({
         media,
@@ -675,20 +720,22 @@ export default function ChatCommandsPage() {
         enabled: mutation.enabled,
         ...(mutation.auto_generate ? { auto_generate: true } : {}),
         ...(reward ? { channel_points_reward: reward } : {}),
+        ...(powerUp ? { bits_power_up: powerUp } : {}),
       });
       setNewOpen(false);
       const createdReward = created.command.channel_points_reward;
-      if (
-        createdReward &&
-        createdReward.sync_state !== 'synced' &&
-        createdReward.sync_state !== 'pending'
-      ) {
-        showToast(
-          t('reward.syncError', {
-            message: createdReward.last_error ?? 'Unknown error',
-          }),
-          'error',
-        );
+      const createdPowerUp = created.command.bits_power_up;
+      const syncFailed =
+        (createdReward &&
+          createdReward.sync_state !== 'synced' &&
+          createdReward.sync_state !== 'pending') ||
+        (createdPowerUp &&
+          createdPowerUp.sync_state !== 'synced' &&
+          createdPowerUp.sync_state !== 'pending');
+      if (syncFailed) {
+        const failed =
+          createdReward?.last_error ?? createdPowerUp?.last_error ?? 'Unknown error';
+        showToast(t('reward.syncError', { message: failed }), 'error');
       } else {
         showToast(t('feedback.created'), 'success');
       }
@@ -698,6 +745,8 @@ export default function ChatCommandsPage() {
       const message = err instanceof Error ? err.message : String(err);
       if (isRewardErrorMessage(err)) {
         setNewRewardError(message);
+      } else if (isPowerUpErrorMessage(err)) {
+        setNewPowerUpError(message);
       } else {
         setNewError(message);
       }
@@ -1029,6 +1078,67 @@ export default function ChatCommandsPage() {
                     </p>
                   ) : null}
                 </div>
+              </div>
+            ) : null}
+          </section>
+
+          <section className="mb-5 rounded-xl border border-surface/60 bg-bg-soft/60 p-4">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h2 className="text-sm font-semibold text-text">{t('powerUps.title')}</h2>
+                <p className="mt-1 text-xs text-text-muted">
+                  {rewardsSettings
+                    ? rewardsSettings.bits_sync.remote_total !== null
+                      ? t('powerUps.counter', {
+                          current: String(rewardsSettings.bits_sync.remote_total),
+                        })
+                      : t('powerUps.counterUnknown')
+                    : t('powerUps.counterUnknown')}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => void handleResyncRewards()}
+                disabled={resyncing || rewardsLoading}
+                className={buttonClassName({ variant: 'secondary', size: 'sm' })}
+              >
+                {resyncing ? t('rewards.resyncing') : t('rewards.resync')}
+              </button>
+            </div>
+            <p className="mt-2 text-xs text-text-muted">{t('powerUps.description')}</p>
+            {rewardsSettings ? (
+              <div className="mt-2 space-y-2">
+                <p className="text-xs text-text-muted">
+                  {rewardsSettings.bits_sync.last_sync_at
+                    ? t('rewards.syncLast', {
+                        time: formatDateTime(rewardsSettings.bits_sync.last_sync_at, locale),
+                      })
+                    : t('rewards.neverSynced')}
+                </p>
+                {rewardsSettings.bits_sync.last_sync_error ? (
+                  <p className="text-xs text-red-300">
+                    {t('rewards.syncError', {
+                      message: rewardsSettings.bits_sync.last_sync_error,
+                    })}
+                  </p>
+                ) : null}
+                {rewardsSettings.bits_sync.unknown_power_ups.length > 0 ? (
+                  <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-100">
+                    <p>
+                      {t('powerUps.unknownWarning', {
+                        count: rewardsSettings.bits_sync.unknown_power_ups.length,
+                      })}
+                    </p>
+                    <p className="mt-1 text-amber-200/80">
+                      {t('powerUps.unknownNames', {
+                        names: rewardsSettings.bits_sync.unknown_power_ups
+                          .slice(0, 4)
+                          .map((powerUp) => powerUp.title)
+                          .join(', '),
+                      })}
+                    </p>
+                  </div>
+                ) : null}
               </div>
             ) : null}
           </section>
@@ -1380,6 +1490,18 @@ export default function ChatCommandsPage() {
             disabled={editSaving}
             error={editRewardError}
           />
+          <BitsPowerUpFields
+            defaultTitle={editTarget.media_title}
+            existing={editPowerUpExisting}
+            draft={editPowerUpDraft}
+            onChange={(next) => {
+              setEditPowerUpDraft(next);
+              if (editPowerUpError) setEditPowerUpError(null);
+            }}
+            commandAvailable={editDraft.create && !editDraft.remove}
+            disabled={editSaving}
+            error={editPowerUpError}
+          />
         </ShortFormDialog>
       ) : null}
 
@@ -1557,6 +1679,8 @@ export default function ChatCommandsPage() {
                     setNewError(null);
                     setNewRewardDraft(createChannelPointsRewardDraft(null, ''));
                     setNewRewardError(null);
+                    setNewPowerUpDraft(createBitsPowerUpDraft(null, ''));
+                    setNewPowerUpError(null);
                   }}
                   className={buttonClassName({ variant: 'secondary', size: 'sm' })}
                 >
@@ -1590,6 +1714,18 @@ export default function ChatCommandsPage() {
                 commandAvailable={newDraft.create && !newDraft.remove}
                 disabled={creating}
                 error={newRewardError}
+              />
+              <BitsPowerUpFields
+                defaultTitle={selectedMedia.title}
+                existing={newPowerUpExisting}
+                draft={newPowerUpDraft}
+                onChange={(next) => {
+                  setNewPowerUpDraft(next);
+                  if (newPowerUpError) setNewPowerUpError(null);
+                }}
+                commandAvailable={newDraft.create && !newDraft.remove}
+                disabled={creating}
+                error={newPowerUpError}
               />
             </>
           )}

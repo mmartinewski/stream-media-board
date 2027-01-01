@@ -101,6 +101,26 @@ export interface ChannelPointsRewardMutation {
   cost?: number;
 }
 
+export interface BitsPowerUpMutation {
+  action: 'save' | 'remove';
+  enabled?: boolean;
+  title?: string;
+  bits?: number;
+}
+
+export interface PowerUpSyncSummary {
+  last_sync_at: string | null;
+  last_sync_error: string | null;
+  remote_total: number | null;
+  unknown_power_ups: Array<{
+    id: string;
+    title: string;
+    bits: number;
+    is_enabled: boolean;
+    is_paused: boolean;
+  }>;
+}
+
 export interface ChatRewardRedemptionDto {
   id: number;
   redemption_id: string;
@@ -163,6 +183,7 @@ export interface RewardsSettingsResponse {
   wildcard_reward: TwitchRewardConfigDto | null;
   paid_loop_clip_duration_seconds: number;
   sync: RewardsSyncSummary;
+  bits_sync: PowerUpSyncSummary;
 }
 
 export interface ChatCommandDto {
@@ -176,6 +197,7 @@ export interface ChatCommandDto {
   media_title: string;
   clip_type: ClipType | null;
   channel_points_reward?: TwitchRewardConfigDto | null;
+  bits_power_up?: TwitchRewardConfigDto | null;
   created_at: string;
   updated_at: string;
 }
@@ -870,6 +892,7 @@ export const api = {
       tags: string[];
       chat_command?: ChatCommandMutation;
       channel_points_reward?: ChannelPointsRewardMutation;
+      bits_power_up?: BitsPowerUpMutation;
     },
   ) =>
     request<{
@@ -1105,6 +1128,7 @@ export const api = {
       loop?: boolean;
       chat_command?: ChatCommandMutation;
       channel_points_reward?: ChannelPointsRewardMutation;
+      bits_power_up?: BitsPowerUpMutation;
     },
   ) =>
     request<{ id: number; message: string; chat_command?: ChatCommandDto | null }>(
@@ -1298,6 +1322,7 @@ export const api = {
     enabled?: boolean;
     auto_generate?: boolean;
     channel_points_reward?: ChannelPointsRewardMutation;
+    bits_power_up?: BitsPowerUpMutation;
   }) =>
     request<{ command: ChatCommandDto }>('/api/chat-commands', {
       method: 'POST',
@@ -1310,6 +1335,7 @@ export const api = {
       command?: string;
       enabled?: boolean;
       channel_points_reward?: ChannelPointsRewardMutation;
+      bits_power_up?: BitsPowerUpMutation;
     },
   ) =>
     request<{ command: ChatCommandDto }>(`/api/chat-commands/${id}`, {

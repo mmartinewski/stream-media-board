@@ -567,3 +567,98 @@ export async function updateTwitchRedemptionStatus(
     { method: 'PATCH', body: { status } },
   );
 }
+
+export interface TwitchCustomPowerUp {
+  id: string;
+  title: string;
+  bits: number;
+  is_enabled: boolean;
+  is_paused: boolean;
+  is_in_stock?: boolean;
+}
+
+export interface TwitchCustomPowerUpInput {
+  title: string;
+  bits: number;
+  enabled: boolean;
+}
+
+export async function listTwitchCustomPowerUps(
+  db: BetterDatabase,
+): Promise<TwitchCustomPowerUp[]> {
+  const { broadcasterId } = await getAccessToken(db);
+  const data = await helixRequest<{ data: TwitchCustomPowerUp[] }>(
+    db,
+    `/bits/custom_power_ups?broadcaster_id=${encodeURIComponent(
+      broadcasterId,
+    )}&only_manageable_rewards=false`,
+  );
+  return data.data ?? [];
+}
+
+export async function createTwitchCustomPowerUp(
+  db: BetterDatabase,
+  input: TwitchCustomPowerUpInput,
+): Promise<TwitchCustomPowerUp> {
+  const { broadcasterId } = await getAccessToken(db);
+  const data = await helixRequest<{ data: TwitchCustomPowerUp[] }>(
+    db,
+    `/bits/custom_power_ups?broadcaster_id=${encodeURIComponent(broadcasterId)}`,
+    {
+      method: 'POST',
+      body: {
+        title: input.title,
+        bits: input.bits,
+        is_enabled: input.enabled,
+        is_user_input_required: false,
+      },
+    },
+  );
+  const powerUp = data.data?.[0];
+  if (!powerUp) {
+    throw new HttpError(502, 'Twitch did not return the created Power-up.', 'twitch_power_up_create_failed');
+  }
+  return powerUp;
+}
+
+export async function updateTwitchCustomPowerUp(
+  db: BetterDatabase,
+  powerUpId: string,
+  input: TwitchCustomPowerUpInput,
+): Promise<TwitchCustomPowerUp> {
+  const { broadcasterId } = await getAccessToken(db);
+  const data = await helixRequest<{ data: TwitchCustomPowerUp[] }>(
+    db,
+    `/bits/custom_power_ups?broadcaster_id=${encodeURIComponent(
+      broadcasterId,
+    )}&id=${encodeURIComponent(powerUpId)}`,
+    {
+      method: 'PATCH',
+      body: {
+        title: input.title,
+        bits: input.bits,
+        is_enabled: input.enabled,
+        is_user_input_required: false,
+      },
+    },
+  );
+  const powerUp = data.data?.[0];
+  if (!powerUp) {
+    throw new HttpError(502, 'Twitch did not return the updated Power-up.', 'twitch_power_up_update_failed');
+  }
+  return powerUp;
+}
+
+export async function deleteTwitchCustomPowerUp(
+  db: BetterDatabase,
+  powerUpId: string,
+): Promise<void> {
+  const { broadcasterId } = await getAccessToken(db);
+  await helixRequest<void>(
+    db,
+    `/bits/custom_power_ups?broadcaster_id=${encodeURIComponent(
+      broadcasterId,
+    )}&id=${encodeURIComponent(powerUpId)}`,
+    { method: 'DELETE' },
+  );
+}

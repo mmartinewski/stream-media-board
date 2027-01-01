@@ -21,6 +21,10 @@ import {
   type ChannelPointsRewardInput,
 } from './twitchRewardService.js';
 import {
+  savePowerUpForCommand,
+  type BitsPowerUpInput,
+} from './twitchPowerUpService.js';
+import {
   normalizeChatCommand,
   suggestClipChatCommand,
   suggestGifChatCommand,
@@ -177,6 +181,33 @@ function assertCommandAvailable(
  * This catches format and uniqueness errors early; callers still write inside
  * a transaction so the command and media metadata commit atomically.
  */
+export function prevalidatePowerUpForMedia(
+  db: BetterDatabase,
+  media: ChatCommandMediaRef,
+  chatInput: ChatCommandInput | undefined,
+  powerUpInput: BitsPowerUpInput | undefined,
+): void {
+  if (!powerUpInput || powerUpInput.action !== 'save') return;
+  if (chatInput?.action === 'remove') {
+    throw new HttpError(
+      400,
+      'A Bits Power-up requires a chat command.',
+      'power_up_requires_command',
+    );
+  }
+  const command =
+    chatInput?.action === 'save'
+      ? true
+      : Boolean(getChatCommandDtoByMedia(db, media));
+  if (!command) {
+    throw new HttpError(
+      400,
+      'Create a chat command before enabling a Bits Power-up.',
+      'power_up_requires_command',
+    );
+  }
+}
+
 export function prevalidateChatCommandForMedia(
   db: BetterDatabase,
   media: ChatCommandMediaRef,
@@ -259,12 +290,20 @@ export function saveChatAndRewardForMedia(
   media: ChatCommandMediaRef,
   chatInput: ChatCommandInput | undefined,
   rewardInput: ChannelPointsRewardInput | undefined,
+  powerUpInput?: BitsPowerUpInput,
 ): ChatCommandDto | null {
   if (rewardInput?.action === 'save' && chatInput?.action === 'remove') {
     throw new HttpError(
       400,
       'A Channel Points reward requires a chat command.',
       'reward_requires_command',
+    );
+  }
+  if (powerUpInput?.action === 'save' && chatInput?.action === 'remove') {
+    throw new HttpError(
+      400,
+      'A Bits Power-up requires a chat command.',
+      'power_up_requires_command',
     );
   }
   if (chatInput) {
@@ -283,6 +322,19 @@ export function saveChatAndRewardForMedia(
       return null;
     }
     saveChannelPointsRewardForCommand(db, command.id, rewardInput);
+  }
+  if (powerUpInput) {
+    if (!command) {
+      if (powerUpInput.action === 'save') {
+        throw new HttpError(
+          400,
+          'Create a chat command before enabling a Bits Power-up.',
+          'power_up_requires_command',
+        );
+      }
+      return null;
+    }
+    savePowerUpForCommand(db, command.id, powerUpInput);
   }
   return getChatCommandDtoByMedia(db, media) ?? null;
 }

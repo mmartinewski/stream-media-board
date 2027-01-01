@@ -26,14 +26,19 @@ import AudioClipEditor from '../components/AudioClipEditor';
 import VideoClipEditor, { type VideoClipEditorHandle } from '../components/VideoClipEditor';
 import ChatCommandFields from '../components/chatCommands/ChatCommandFields';
 import ChannelPointsRewardFields from '../components/chatCommands/ChannelPointsRewardFields';
+import BitsPowerUpFields from '../components/chatCommands/BitsPowerUpFields';
 import {
+  buildBitsPowerUpMutation,
   buildChannelPointsRewardMutation,
   buildChatCommandMutation,
+  createBitsPowerUpDraft,
   createChannelPointsRewardDraft,
   createChatCommandDraft,
   createEmptyChatCommandDraft,
   isChatCommandErrorMessage,
+  isPowerUpErrorMessage,
   isRewardErrorMessage,
+  type BitsPowerUpDraft,
   type ChannelPointsRewardDraft,
   type ChatCommandDraft,
 } from '../lib/chatCommands';
@@ -565,6 +570,11 @@ export default function ClipFormPage({ mode }: Props) {
     createChannelPointsRewardDraft(null, ''),
   );
   const [rewardError, setRewardError] = useState<string | null>(null);
+  const [powerUpExisting, setPowerUpExisting] = useState<TwitchRewardConfigDto | null>(null);
+  const [powerUpDraft, setPowerUpDraft] = useState<BitsPowerUpDraft>(() =>
+    createBitsPowerUpDraft(null, ''),
+  );
+  const [powerUpError, setPowerUpError] = useState<string | null>(null);
   const rewardCommandAvailable = chatCommandDraft.create && !chatCommandDraft.remove;
 
   const [thumbFile, setThumbFile] = useState<File | null>(null);
@@ -731,6 +741,10 @@ export default function ClipFormPage({ mode }: Props) {
         setRewardExisting(existingReward);
         setRewardDraft(createChannelPointsRewardDraft(existingReward, c.title));
         setRewardError(null);
+        const existingPowerUp = c.chat_command?.bits_power_up ?? null;
+        setPowerUpExisting(existingPowerUp);
+        setPowerUpDraft(createBitsPowerUpDraft(existingPowerUp, c.title));
+        setPowerUpError(null);
         setCategories(
           c.categories?.length
             ? c.categories.map((category) => category.name)
@@ -1263,6 +1277,14 @@ export default function ClipFormPage({ mode }: Props) {
     if (reward) {
       fd.append('channel_points_reward', JSON.stringify(reward));
     }
+    const powerUp = buildBitsPowerUpMutation(
+      powerUpDraft,
+      powerUpExisting,
+      rewardCommandAvailable,
+    );
+    if (powerUp) {
+      fd.append('bits_power_up', JSON.stringify(powerUp));
+    }
     return fd;
   };
 
@@ -1300,6 +1322,7 @@ export default function ClipFormPage({ mode }: Props) {
     setError(null);
     setChatCommandError(null);
     setRewardError(null);
+    setPowerUpError(null);
     try {
       const fd = buildFormData();
       if (mode === 'create') {
@@ -1313,6 +1336,7 @@ export default function ClipFormPage({ mode }: Props) {
       setError(message);
       if (isChatCommandErrorMessage(e)) setChatCommandError(message);
       if (isRewardErrorMessage(e)) setRewardError(message);
+      if (isPowerUpErrorMessage(e)) setPowerUpError(message);
     } finally {
       setSaving(false);
     }
@@ -2004,6 +2028,18 @@ export default function ClipFormPage({ mode }: Props) {
             commandAvailable={rewardCommandAvailable}
             disabled={saving || deleting}
             error={rewardError}
+          />
+          <BitsPowerUpFields
+            defaultTitle={title}
+            existing={powerUpExisting}
+            draft={powerUpDraft}
+            onChange={(next) => {
+              setPowerUpDraft(next);
+              if (powerUpError) setPowerUpError(null);
+            }}
+            commandAvailable={rewardCommandAvailable}
+            disabled={saving || deleting}
+            error={powerUpError}
           />
           <div>
             <label htmlFor="categories" className="block text-sm font-medium">

@@ -6,6 +6,7 @@ import { getChatCommandDtoById } from '../db/repositories/chatCommands.js';
 import { getClipById } from '../db/repositories/clips.js';
 import {
   cancelPaidQueueItemByRedemptionLocalId,
+  getPaidQueueRowByBitsRedemptionId,
   getPaidQueueRowById,
   getPaidQueueRowByRedemptionLocalId,
   getPaidQueueRowByToken,
@@ -29,7 +30,12 @@ import {
   getDefaultStageCategory,
   resolveStageCategoryForClip,
 } from '../db/repositories/stageCategories.js';
-import { getRedemptionById, listPendingRedemptions, updateRedemption } from '../db/repositories/twitchRewards.js';
+import {
+  getRedemptionById,
+  getRewardConfigByExternalId,
+  listPendingRedemptions,
+  updateRedemption,
+} from '../db/repositories/twitchRewards.js';
 import { logger } from '../lib/logger.js';
 import { HttpError } from '../middleware/errorHandler.js';
 import {
@@ -337,6 +343,70 @@ export function enqueueSpecificRedemption(
     cost: redemption.cost,
     currency: 'channel_points',
     redeemedAt: redemption.redeemed_at,
+  });
+  kickPaidQueueWorker();
+  return row;
+}
+
+export function enqueueBitsPowerUpRedemption(
+  db: BetterDatabase,
+  event: {
+    id: string;
+    user_id: string;
+    user_login: string;
+    user_name: string;
+    redeemed_at: string;
+    custom_power_up: { id: string; title: string; bits: number };
+  },
+): PaidQueueRow | null {
+  const config = getRewardConfigByExternalId(
+    db,
+    event.custom_power_up.id,
+    'bits',
+  );
+  if (!config) return null;
+  const existing = getPaidQueueRowByBitsRedemptionId(db, event.id);
+  if (existing) return existing;
+  const command =
+    config.command_id != null ? getChatCommandDtoById(db, config.command_id) : undefined;
+  if (!command || !command.enabled) {
+    logChatActivity(db, {
+      category: 'reward',
+      status: 'failed',
+      viewerName: event.user_name ?? event.user_login ?? null,
+      mediaTitle: command?.media_title ?? null,
+      detail: `Bits Power-up ${config.title} not fulfilled: command disabled or missing; Bits are not refunded.`,
+    });
+    return null;
+  }
+  const media = commandMediaRef(command);
+  if (!media) return null;
+  const lane = resolveLaneForMedia(db, media);
+  const row = insertPaidQueueItem(db, {
+    lane_key: lane.laneKey,
+    stage_category_id: lane.stageCategoryId,
+    redemption_local_id: null,
+    redemption_id: event.id,
+    command_id: command.id,
+    media_source: media.source,
+    clip_id: media.clipId ?? null,
+    gif_provider: media.gifProvider ?? null,
+    gif_external_id: media.gifExternalId ?? null,
+    media_title: command.media_title,
+    viewer_id: event.user_id,
+    viewer_login: event.user_login,
+    viewer_name: event.user_name,
+    cost: event.custom_power_up.bits,
+    currency: 'bits',
+    redeemed_at: event.redeemed_at,
+    status: 'queued',
+  });
+  logChatActivity(db, {
+    category: 'reward',
+    status: 'queued',
+    viewerName: event.user_name ?? event.user_login ?? null,
+    mediaTitle: command.media_title,
+    detail: `Bits Power-up ${event.custom_power_up.title} (${event.custom_power_up.bits} Bits)`,
   });
   kickPaidQueueWorker();
   return row;

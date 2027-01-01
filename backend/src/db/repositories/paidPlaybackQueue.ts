@@ -112,6 +112,9 @@ export function ensurePaidPlaybackQueueSchema(db: BetterDatabase): void {
       WHERE status = 'playing';
     CREATE INDEX IF NOT EXISTS idx_paid_queue_lane_status
       ON paid_playback_queue(lane_key, status, redeemed_at, id);
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_paid_queue_bits_redemption
+      ON paid_playback_queue(redemption_id)
+      WHERE currency = 'bits' AND redemption_id IS NOT NULL;
   `);
 }
 
@@ -161,6 +164,17 @@ export function getPaidQueueRowByToken(
   return db
     .prepare('SELECT * FROM paid_playback_queue WHERE playback_token = ?')
     .get(token) as PaidQueueRow | undefined;
+}
+
+export function getPaidQueueRowByBitsRedemptionId(
+  db: BetterDatabase,
+  redemptionId: string,
+): PaidQueueRow | undefined {
+  return db
+    .prepare(
+      "SELECT * FROM paid_playback_queue WHERE currency = 'bits' AND redemption_id = ?",
+    )
+    .get(redemptionId) as PaidQueueRow | undefined;
 }
 
 export function getPaidQueueRowByRedemptionLocalId(

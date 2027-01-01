@@ -12,6 +12,7 @@ import {
   type ChatCommandInput,
 } from './chatCommandService.js';
 import type { ChannelPointsRewardInput } from './twitchRewardService.js';
+import type { BitsPowerUpInput } from './twitchPowerUpService.js';
 import {
   normalizeChatCommand,
   suggestGifChatCommand,
@@ -48,6 +49,7 @@ export interface ImportMediaGifInput {
   originalName?: string;
   chatCommand?: ChatCommandInput;
   channelPointsReward?: ChannelPointsRewardInput;
+  bitsPowerUp?: BitsPowerUpInput;
 }
 
 function prevalidateImportChatCommand(
@@ -269,6 +271,13 @@ export async function importMediaGifToCache(
       'reward_requires_command',
     );
   }
+  if (input.bitsPowerUp?.action === 'save' && input.chatCommand?.action !== 'save') {
+    throw new HttpError(
+      400,
+      'Create a chat command before enabling a Bits Power-up.',
+      'power_up_requires_command',
+    );
+  }
 
   const externalId = randomUUID();
   const base = buildCacheFileBasename('imported', externalId);
@@ -319,12 +328,13 @@ export async function importMediaGifToCache(
         sourcePlayUrl: playUrl,
         sourcePreviewUrl: playUrl,
       });
-      if (input.chatCommand || input.channelPointsReward) {
+      if (input.chatCommand || input.channelPointsReward || input.bitsPowerUp) {
         saveChatAndRewardForMedia(
           db,
           gifMediaRef('imported', externalId),
           input.chatCommand,
           input.channelPointsReward,
+          input.bitsPowerUp,
         );
       }
       return saved;

@@ -51,6 +51,14 @@ import {
   parsePaidLoopClipDurationSeconds,
   setPaidLoopClipDurationSeconds,
 } from './chatCommandSettings.js';
+import {
+  getPowerUpSyncSummary,
+  removePowerUpConfigRemote,
+  removePowerUpsRemoteForCommand,
+  syncCommandPowerUpsWithTwitch,
+  type BitsPowerUpInput,
+  type PowerUpSyncSummary,
+} from './twitchPowerUpService.js';
 
 const MAX_REWARD_TITLE_LENGTH = 45;
 const MIN_REWARD_COST = 1;
@@ -84,6 +92,7 @@ export interface RewardsSettingsResponse {
   wildcard_reward: TwitchRewardConfigDto | null;
   paid_loop_clip_duration_seconds: number;
   sync: RewardsSyncSummary;
+  bits_sync: PowerUpSyncSummary;
 }
 
 export interface TwitchRewardApi {
@@ -307,7 +316,11 @@ function markRewardSyncError(
   error: unknown,
 ): TwitchRewardConfigDto {
   const message = error instanceof Error ? error.message : String(error);
-  const status = error instanceof HttpError ? error.status : 502;
+  const rawStatus =
+    error && typeof error === 'object' && 'status' in error
+      ? (error as { status?: unknown }).status
+      : undefined;
+  const status = typeof rawStatus === 'number' ? rawStatus : 502;
   let state: TwitchRewardConfigRow['sync_state'] = 'error';
   if (status === 403) state = 'unmanaged';
   else if (status === 404) state = 'missing';
@@ -338,6 +351,7 @@ export function getRewardsSettings(db: BetterDatabase): RewardsSettingsResponse 
     wildcard_reward: getWildcardChannelPointsReward(db),
     paid_loop_clip_duration_seconds: getPaidLoopClipDurationSeconds(db),
     sync: getRewardsSyncSummary(db),
+    bits_sync: getPowerUpSyncSummary(db),
   };
 }
 
@@ -525,6 +539,7 @@ export async function syncCommandRewardsWithTwitch(
   for (const config of configs) {
     await syncRewardConfig(db, config.id, undefined, api);
   }
+  await syncCommandPowerUpsWithTwitch(db, commandId);
 }
 
 export async function syncRewardConfigById(
@@ -630,6 +645,7 @@ export async function prepareRewardCleanupForCommandMutation(
   commandId: number | null | undefined,
   chatInput: { action: 'save' | 'remove' } | undefined,
   rewardInput: ChannelPointsRewardInput | undefined,
+  powerUpInput?: BitsPowerUpInput,
   api: TwitchRewardApi = defaultTwitchRewardApi,
 ): Promise<void> {
   if (commandId == null) return;
@@ -642,6 +658,8 @@ export async function prepareRewardCleanupForCommandMutation(
       { currency: 'channel_points' },
       api,
     );
+  } else if (powerUpInput?.action === 'remove') {
+    await removePowerUpsRemoteForCommand(db, commandId);
   }
 }
 
@@ -658,6 +676,10 @@ async function removeSingleRewardConfigRemote(
   config: TwitchRewardConfigRow,
   api: TwitchRewardApi = defaultTwitchRewardApi,
 ): Promise<void> {
+  if (config.currency === 'bits') {
+    await removePowerUpConfigRemote(db, config);
+    return;
+  }
   if (!config.external_id) {
     await cancelPendingRedemptionsForConfig(db, config, api);
     return;

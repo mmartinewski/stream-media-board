@@ -13,11 +13,13 @@ import {
   clipMediaRef,
   prevalidateChannelPointsRewardForMedia,
   prevalidateChatCommandForMedia,
+  prevalidatePowerUpForMedia,
   removeChatCommandForMedia,
   saveChatAndRewardForMedia,
   type ChatCommandInput,
 } from './chatCommandService.js';
 import type { ChannelPointsRewardInput } from './twitchRewardService.js';
+import type { BitsPowerUpInput } from './twitchPowerUpService.js';
 import { cutToMp3, cutToMp4 } from './ffmpeg.js';
 import {
   probeVideoClipMetadata,
@@ -71,6 +73,7 @@ export interface NewClipInput {
   videoCrop?: VideoCropRect | null;
   chatCommand?: ChatCommandInput;
   channelPointsReward?: ChannelPointsRewardInput;
+  bitsPowerUp?: BitsPowerUpInput;
 }
 
 function assertPathUnderDir(dir: string, filePath: string): void {
@@ -229,12 +232,13 @@ export async function createClipFromUpload(
       const finalCrop = join(paths.mediaThumbnails, `${id}_1x1.jpg`);
       const finalMp3 = join(paths.mediaAudio, `${id}.mp3`);
       createdFinalFiles = [finalOrig, finalCrop, finalMp3];
-      if (input.chatCommand || input.channelPointsReward) {
+      if (input.chatCommand || input.channelPointsReward || input.bitsPowerUp) {
         saveChatAndRewardForMedia(
           db,
           clipMediaRef(id),
           input.chatCommand,
           input.channelPointsReward,
+          input.bitsPowerUp,
         );
       }
       renameSync(tmpOrig, finalOrig);
@@ -356,12 +360,13 @@ async function createVideoClipFromUpload(
       const finalCrop = join(paths.mediaThumbnails, `${id}_1x1.jpg`);
       const finalMp4 = join(paths.mediaVideo, `${id}.mp4`);
       createdFinalFiles = [finalOrig, finalCrop, finalMp4];
-      if (input.chatCommand || input.channelPointsReward) {
+      if (input.chatCommand || input.channelPointsReward || input.bitsPowerUp) {
         saveChatAndRewardForMedia(
           db,
           clipMediaRef(id),
           input.chatCommand,
           input.channelPointsReward,
+          input.bitsPowerUp,
         );
       }
       renameSync(tmpOrig, finalOrig);
@@ -430,6 +435,7 @@ export interface UpdateClipMetadataInput {
   loop?: number;
   chatCommand?: ChatCommandInput;
   channelPointsReward?: ChannelPointsRewardInput;
+  bitsPowerUp?: BitsPowerUpInput;
 }
 
 export function updateClipMetadata(
@@ -477,12 +483,13 @@ export function updateClipMetadata(
         clipId,
       );
     }
-    if (input.chatCommand || input.channelPointsReward) {
+    if (input.chatCommand || input.channelPointsReward || input.bitsPowerUp) {
       saveChatAndRewardForMedia(
         db,
         clipMediaRef(clipId),
         input.chatCommand,
         input.channelPointsReward,
+        input.bitsPowerUp,
       );
     }
   })();
@@ -519,6 +526,7 @@ export interface UpdateClipInput {
   cutEndTime?: string;
   chatCommand?: ChatCommandInput;
   channelPointsReward?: ChannelPointsRewardInput;
+  bitsPowerUp?: BitsPowerUpInput;
 }
 
 export async function updateClipFromUpload(
@@ -560,6 +568,12 @@ export async function updateClipFromUpload(
     clipMediaRef(clipId),
     input.chatCommand,
     input.channelPointsReward,
+  );
+  prevalidatePowerUpForMedia(
+    db,
+    clipMediaRef(clipId),
+    input.chatCommand,
+    input.bitsPowerUp,
   );
 
   const existingOrig = resolveStoredMediaPath(paths, row.thumbnail_original_path);
@@ -720,12 +734,13 @@ export async function updateClipFromUpload(
       clipId,
       categories.map((category) => category.id),
     );
-    if (input.chatCommand || input.channelPointsReward) {
+    if (input.chatCommand || input.channelPointsReward || input.bitsPowerUp) {
       saveChatAndRewardForMedia(
         db,
         clipMediaRef(clipId),
         input.chatCommand,
         input.channelPointsReward,
+        input.bitsPowerUp,
       );
     }
   })();
@@ -905,12 +920,13 @@ async function updateVideoClipFromUpload(
       categories.map((category) => category.id),
     );
     updateClipVideoMetadata(db, clipId, metadata);
-    if (input.chatCommand || input.channelPointsReward) {
+    if (input.chatCommand || input.channelPointsReward || input.bitsPowerUp) {
       saveChatAndRewardForMedia(
         db,
         clipMediaRef(clipId),
         input.chatCommand,
         input.channelPointsReward,
+        input.bitsPowerUp,
       );
     }
   })();

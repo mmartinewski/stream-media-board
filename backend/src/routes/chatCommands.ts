@@ -44,6 +44,11 @@ import {
 import { listPendingRedemptions } from '../db/repositories/twitchRewards.js';
 import { listChatActivity } from '../db/repositories/chatActivity.js';
 import {
+  parseBitsPowerUpField,
+  savePowerUpForCommand,
+  syncAllPowerUpsWithTwitch,
+} from '../services/twitchPowerUpService.js';
+import {
   cancelPaidQueueItem,
   enqueuePendingSpecificRedemptions,
   getQueueState,
@@ -143,6 +148,7 @@ export function chatCommandsRouter(): Router {
           enabled?: unknown;
           auto_generate?: unknown;
           channel_points_reward?: unknown;
+          bits_power_up?: unknown;
         };
         const media = parseMediaRef(db, body.media);
         const input = parseChatCommandInput({
@@ -157,10 +163,14 @@ export function chatCommandsRouter(): Router {
         const rewardInput = parseChannelPointsRewardField(
           body as Record<string, unknown>,
         );
+        const powerUpInput = parseBitsPowerUpField(body as Record<string, unknown>);
         const saved = db.transaction(() => {
           const created = createChatCommandForMedia(db, media, input);
           if (rewardInput) {
             saveChannelPointsRewardForCommand(db, created.id, rewardInput);
+          }
+          if (powerUpInput) {
+            savePowerUpForCommand(db, created.id, powerUpInput);
           }
           return getChatCommandDtoById(db, created.id) ?? created;
         })();
@@ -183,6 +193,7 @@ export function chatCommandsRouter(): Router {
           command?: unknown;
           enabled?: unknown;
           channel_points_reward?: unknown;
+          bits_power_up?: unknown;
         };
         const existing = getChatCommandDtoById(db, id);
         if (!existing) {
@@ -191,16 +202,21 @@ export function chatCommandsRouter(): Router {
         const rewardInput = parseChannelPointsRewardField(
           body as Record<string, unknown>,
         );
+        const powerUpInput = parseBitsPowerUpField(body as Record<string, unknown>);
         await prepareRewardCleanupForCommandMutation(
           db,
           existing.id,
           undefined,
           rewardInput,
+          powerUpInput,
         );
         const updated = db.transaction(() => {
           updateChatCommandById(db, id, body);
           if (rewardInput) {
             saveChannelPointsRewardForCommand(db, id, rewardInput);
+          }
+          if (powerUpInput) {
+            savePowerUpForCommand(db, id, powerUpInput);
           }
           return getChatCommandDtoById(db, id) ?? existing;
         })();
@@ -286,7 +302,18 @@ export function chatCommandsRouter(): Router {
     void (async () => {
       try {
         const db = getDb(paths.databaseFile);
-        await syncAllRewardsWithTwitch(db);
+        let firstError: unknown = null;
+        try {
+          await syncAllRewardsWithTwitch(db);
+        } catch (err) {
+          firstError = err;
+        }
+        try {
+          await syncAllPowerUpsWithTwitch(db);
+        } catch (err) {
+          if (!firstError) firstError = err;
+        }
+        if (firstError) throw firstError;
         res.json(getRewardsSettings(db));
       } catch (err) {
         next(err);

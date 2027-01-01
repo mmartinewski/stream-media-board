@@ -1,7 +1,9 @@
 import {
+  buildBitsPowerUpMutation,
   buildChannelPointsRewardMutation,
   buildChatCommandMutation,
   buildChatCommandsMarkdown,
+  createBitsPowerUpDraft,
   createChannelPointsRewardDraft,
   createEmptyChatCommandDraft,
   defaultRewardTitle,
@@ -121,6 +123,35 @@ assert(
   buildChannelPointsRewardMutation(emptyReward, dto({ id: 9 } as never), false)?.action ===
     'remove',
   'removing the command requests reward removal',
+);
+
+const bitsDraft = createBitsPowerUpDraft(null, 'Clip title');
+assert(
+  bitsDraft.enabled === false &&
+    bitsDraft.title === 'Clip title' &&
+    bitsDraft.bits === '100',
+  'new Bits Power-up draft starts disabled with defaults',
+);
+assert(
+  buildBitsPowerUpMutation(bitsDraft, null, true) === undefined,
+  'disabled Bits Power-up produces no mutation',
+);
+const bitsMutation = buildBitsPowerUpMutation(
+  { ...bitsDraft, enabled: true, title: 'Bits reward', bits: '250' },
+  null,
+  true,
+);
+assert(
+  bitsMutation?.action === 'save' &&
+    bitsMutation.enabled === true &&
+    bitsMutation.title === 'Bits reward' &&
+    bitsMutation.bits === 250,
+  'enabled Bits Power-up serializes title and numeric bits',
+);
+assert(
+  buildBitsPowerUpMutation(bitsDraft, dto({ id: 10 } as never), false)?.action ===
+    'remove',
+  'removing command requests Bits Power-up removal',
 );
 
 if (failures > 0) {

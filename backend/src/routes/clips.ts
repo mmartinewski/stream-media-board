@@ -38,6 +38,7 @@ import {
   removeRewardConfigsRemoteForCommand,
   syncCommandRewardsWithTwitch,
 } from '../services/twitchRewardService.js';
+import { parseBitsPowerUpField } from '../services/twitchPowerUpService.js';
 import { isValidProcessId } from '../services/stagingRegistry.js';
 import { isValidYoutubeUrl } from '../services/youtube.js';
 import { parseVideoOrientation } from '../services/videoOrientation.js';
@@ -250,6 +251,7 @@ export function clipsRouter(): Router {
           const videoCropField = clipType === 'video' ? readVideoCropField(body) : null;
           const chatCommand = parseChatCommandField(body);
           const channelPointsReward = parseChannelPointsRewardField(body);
+          const bitsPowerUp = parseBitsPowerUpField(body);
 
           if (!title) {
             throw new HttpError(400, 'Title is required.', 'missing_title');
@@ -288,6 +290,7 @@ export function clipsRouter(): Router {
             videoCrop: videoCropField?.value ?? null,
             chatCommand,
             channelPointsReward,
+            bitsPowerUp,
           });
           const commandAfter = getChatCommandDtoByMedia(db, clipMediaRef(id));
           if (commandAfter) {
@@ -467,6 +470,7 @@ export function clipsRouter(): Router {
           const cutEndTime = field(body, 'cut_end_time');
           const chatCommand = parseChatCommandField(body);
           const channelPointsReward = parseChannelPointsRewardField(body);
+          const bitsPowerUp = parseBitsPowerUpField(body);
           const file = req.file;
 
           if (!title) {
@@ -488,6 +492,7 @@ export function clipsRouter(): Router {
             existingCommand?.id,
             chatCommand,
             channelPointsReward,
+            bitsPowerUp,
           );
 
           await updateClipFromUpload(db, paths, id, {
@@ -517,6 +522,7 @@ export function clipsRouter(): Router {
             cutEndTime: cutEndTime || undefined,
             chatCommand,
             channelPointsReward,
+            bitsPowerUp,
           });
           const commandAfter = getChatCommandDtoByMedia(db, clipMediaRef(id));
           if (commandAfter) {
@@ -561,12 +567,14 @@ export function clipsRouter(): Router {
         const rewardInput = parseChannelPointsRewardField(
           body as Record<string, unknown>,
         );
+        const powerUpInput = parseBitsPowerUpField(body as Record<string, unknown>);
         const metadataInput: Parameters<typeof updateClipMetadata>[2] = {
           title,
           categoryNames,
           tags,
           chatCommand,
           channelPointsReward: rewardInput,
+          bitsPowerUp: powerUpInput,
         };
         if (row.clip_type === 'video') {
         let targetStageCategoryId = resolveStageCategoryForClip(
@@ -615,6 +623,7 @@ export function clipsRouter(): Router {
           existingCommand?.id,
           chatCommand,
           rewardInput,
+          powerUpInput,
         );
         updateClipMetadata(db, id, metadataInput);
         const commandAfter = getChatCommandDtoByMedia(db, clipMediaRef(id));

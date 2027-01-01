@@ -85,6 +85,8 @@ export const TWITCH_BROADCAST_SCOPE = 'channel:manage:broadcast';
 export const TWITCH_CHAT_SCOPE = 'user:read:chat';
 export const TWITCH_READ_REDEMPTIONS_SCOPE = 'channel:read:redemptions';
 export const TWITCH_MANAGE_REDEMPTIONS_SCOPE = 'channel:manage:redemptions';
+export const TWITCH_MANAGE_POWER_UPS_SCOPE = 'channel:manage:power_ups';
+export const TWITCH_BITS_READ_SCOPE = 'bits:read';
 
 /** Scopes the SMB currently requires when connecting the broadcaster account. */
 export const TWITCH_REQUIRED_SCOPES: readonly string[] = [
@@ -92,6 +94,8 @@ export const TWITCH_REQUIRED_SCOPES: readonly string[] = [
   TWITCH_CHAT_SCOPE,
   TWITCH_READ_REDEMPTIONS_SCOPE,
   TWITCH_MANAGE_REDEMPTIONS_SCOPE,
+  TWITCH_MANAGE_POWER_UPS_SCOPE,
+  TWITCH_BITS_READ_SCOPE,
 ];
 
 export const TWITCH_REQUIRED_SCOPES_STRING = TWITCH_REQUIRED_SCOPES.join(' ');

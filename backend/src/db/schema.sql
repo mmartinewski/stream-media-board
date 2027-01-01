@@ -305,6 +305,9 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_paid_queue_playing_lane
     WHERE status = 'playing';
 CREATE INDEX IF NOT EXISTS idx_paid_queue_lane_status
     ON paid_playback_queue(lane_key, status, redeemed_at, id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_paid_queue_bits_redemption
+    ON paid_playback_queue(redemption_id)
+    WHERE currency = 'bits' AND redemption_id IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS chat_activity_log (
     id INTEGER PRIMARY KEY AUTOINCREMENT,

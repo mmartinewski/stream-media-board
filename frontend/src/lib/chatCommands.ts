@@ -1,4 +1,5 @@
 import type {
+  BitsPowerUpMutation,
   ChannelPointsRewardMutation,
   ChatCommandDto,
   ChatCommandMutation,
@@ -15,8 +16,61 @@ export interface ChannelPointsRewardDraft {
   titleTouched: boolean;
 }
 
+export interface BitsPowerUpDraft {
+  enabled: boolean;
+  title: string;
+  bits: string;
+  titleTouched: boolean;
+}
+
 export const MAX_REWARD_TITLE_LENGTH = 45;
 export const DEFAULT_REWARD_COST = '100';
+export const DEFAULT_POWER_UP_BITS = '100';
+
+export function createBitsPowerUpDraft(
+  powerUp: TwitchRewardConfigDto | null | undefined,
+  mediaTitle: string,
+): BitsPowerUpDraft {
+  if (powerUp) {
+    return {
+      enabled: powerUp.enabled,
+      title: powerUp.title,
+      bits: String(powerUp.bits ?? powerUp.cost),
+      titleTouched: true,
+    };
+  }
+  return {
+    enabled: false,
+    title: defaultRewardTitle(mediaTitle),
+    bits: DEFAULT_POWER_UP_BITS,
+    titleTouched: false,
+  };
+}
+
+export function buildBitsPowerUpMutation(
+  draft: BitsPowerUpDraft,
+  existing: TwitchRewardConfigDto | null | undefined,
+  commandAvailable: boolean,
+): BitsPowerUpMutation | undefined {
+  if (!commandAvailable) {
+    return existing ? { action: 'remove' } : undefined;
+  }
+  if (!draft.enabled) {
+    if (!existing) return undefined;
+    return {
+      action: 'save',
+      enabled: false,
+      title: draft.title.trim(),
+      bits: Number(draft.bits),
+    };
+  }
+  return {
+    action: 'save',
+    enabled: true,
+    title: draft.title.trim(),
+    bits: Number(draft.bits),
+  };
+}
 
 export interface ChatCommandDraft {
   create: boolean;
@@ -187,6 +241,18 @@ export function isChatCommandErrorMessage(error: unknown): boolean {
   return (
     typeof code === 'string' &&
     (code.startsWith('chat_command') || code === 'invalid_chat_command')
+  );
+}
+
+export function isPowerUpErrorMessage(error: unknown): boolean {
+  if (!(error instanceof Error) || !('code' in error)) return false;
+  const code = (error as { code?: unknown }).code;
+  return (
+    typeof code === 'string' &&
+    (code.startsWith('power_up_') ||
+      code === 'invalid_power_up' ||
+      code === 'twitch_power_ups_scope_missing' ||
+      code === 'twitch_not_connected')
   );
 }
 

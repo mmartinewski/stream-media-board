@@ -21,6 +21,7 @@ import {
   removeRewardConfigsRemoteForCommand,
   syncCommandRewardsWithTwitch,
 } from '../services/twitchRewardService.js';
+import { parseBitsPowerUpField } from '../services/twitchPowerUpService.js';
 import { mediaGifImportMultipart } from '../middleware/multipart.js';
 import {
   fetchGiphyGifById,
@@ -201,6 +202,9 @@ export function mediaSearchRouter(): Router {
           const rewardInput = parseChannelPointsRewardField(
             body as Record<string, unknown>,
           );
+          const powerUpInput = parseBitsPowerUpField(
+            body as Record<string, unknown>,
+          );
           const media = gifMediaRef(provider, externalId);
 
           const row = getMediaSearchCacheEntry(db, provider, externalId);
@@ -218,12 +222,19 @@ export function mediaSearchRouter(): Router {
             existingCommand?.id,
             chatCommand,
             rewardInput,
+            powerUpInput,
           );
 
           db.transaction(() => {
             updateMediaSearchCacheMetadata(db, provider, externalId, { title, userTags });
-            if (chatCommand || rewardInput) {
-              saveChatAndRewardForMedia(db, media, chatCommand, rewardInput);
+            if (chatCommand || rewardInput || powerUpInput) {
+              saveChatAndRewardForMedia(
+                db,
+                media,
+                chatCommand,
+                rewardInput,
+                powerUpInput,
+              );
             }
           })();
           const commandAfter = getChatCommandDtoByMedia(db, media);
@@ -384,6 +395,7 @@ export function mediaSearchRouter(): Router {
         const rewardInput = parseChannelPointsRewardField(
           fields as Record<string, unknown>,
         );
+        const powerUpInput = parseBitsPowerUpField(fields as Record<string, unknown>);
 
         let buffer: Buffer;
         let mimeType: string;
@@ -409,6 +421,7 @@ export function mediaSearchRouter(): Router {
           originalName,
           chatCommand,
           channelPointsReward: rewardInput,
+          bitsPowerUp: powerUpInput,
         });
 
         const media = gifMediaRef(result.provider, result.externalId);

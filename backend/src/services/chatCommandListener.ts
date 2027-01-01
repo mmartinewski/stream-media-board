@@ -21,11 +21,13 @@ import {
 } from './twitchRewardService.js';
 import type { TwitchRewardRedemption } from './twitchHelix.js';
 import {
+  enqueueBitsPowerUpRedemption,
   enqueuePendingSpecificRedemptions,
   enqueueSpecificRedemption,
   playChatCommand,
   reconcileQueueRedemptionStatuses,
 } from './playbackCoordinator.js';
+import { syncAllPowerUpsWithTwitch } from './twitchPowerUpService.js';
 
 export interface ChatMessageEventPayload {
   message_id?: string;
@@ -230,6 +232,11 @@ export function refreshChatCommandListener(paths: AppPaths): ChatCommandListener
         version: '1',
         condition: { broadcaster_user_id: broadcasterId },
       },
+      {
+        type: 'channel.custom_power_up_redemption.add',
+        version: '1',
+        condition: { broadcaster_user_id: broadcasterId },
+      },
     ],
     onNotification: (type, event) => {
       if (listenerPaths !== paths) return;
@@ -263,6 +270,24 @@ export function refreshChatCommandListener(paths: AppPaths): ChatCommandListener
           .catch((err) => {
             logger.warn('channel points redemption handler failed', err);
           });
+        return;
+      }
+      if (type === 'channel.custom_power_up_redemption.add') {
+        void (async () => {
+          try {
+            const eventData = event as unknown as {
+              id: string;
+              user_id: string;
+              user_login: string;
+              user_name: string;
+              redeemed_at: string;
+              custom_power_up: { id: string; title: string; bits: number };
+            };
+            enqueueBitsPowerUpRedemption(currentDb, eventData);
+          } catch (err) {
+            logger.warn('bits power-up redemption handler failed', err);
+          }
+        })();
       }
     },
     onStateChange: (state, error) => {
@@ -276,6 +301,11 @@ export function refreshChatCommandListener(paths: AppPaths): ChatCommandListener
             await reconcileQueueRedemptionStatuses(db);
           } catch (err) {
             logger.warn('twitch reward sync failed', err);
+          }
+          try {
+            await syncAllPowerUpsWithTwitch(db);
+          } catch (err) {
+            logger.warn('twitch power-up sync failed', err);
           }
         })();
       }

@@ -1,6 +1,7 @@
 import type { Database as BetterDatabase } from 'better-sqlite3';
 import type { MediaSearchProviderId } from '../../services/mediaSearchTypes.js';
 import {
+  getBitsPowerUpDtoForCommand,
   getChannelPointsRewardDtoForCommand,
   type TwitchRewardConfigDto,
 } from './twitchRewards.js';
@@ -36,6 +37,7 @@ export interface ChatCommandDto {
   media_title: string;
   clip_type: 'audio' | 'video' | null;
   channel_points_reward: TwitchRewardConfigDto | null;
+  bits_power_up: TwitchRewardConfigDto | null;
   created_at: string;
   updated_at: string;
 }
@@ -92,6 +94,7 @@ function rowToDto(row: ChatCommandListRow): ChatCommandDto {
     clip_type:
       row.clip_type === 'video' ? 'video' : row.clip_type === 'audio' ? 'audio' : null,
     channel_points_reward: null,
+    bits_power_up: null,
     created_at: row.created_at,
     updated_at: row.updated_at,
   };
@@ -101,6 +104,7 @@ function withReward(db: BetterDatabase, dto: ChatCommandDto): ChatCommandDto {
   return {
     ...dto,
     channel_points_reward: getChannelPointsRewardDtoForCommand(db, dto.id),
+    bits_power_up: getBitsPowerUpDtoForCommand(db, dto.id),
   };
 }
 

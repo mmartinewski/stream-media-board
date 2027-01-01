@@ -419,6 +419,8 @@ async function main() {
       twitchTypes.TWITCH_CHAT_SCOPE,
       twitchTypes.TWITCH_READ_REDEMPTIONS_SCOPE,
       twitchTypes.TWITCH_MANAGE_REDEMPTIONS_SCOPE,
+      twitchTypes.TWITCH_MANAGE_POWER_UPS_SCOPE,
+      twitchTypes.TWITCH_BITS_READ_SCOPE,
     ],
   });
   const twitchPublic = twitchSettings.getTwitchIntegrationPublic(db);

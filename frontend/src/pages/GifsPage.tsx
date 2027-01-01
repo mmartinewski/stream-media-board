@@ -4,6 +4,7 @@ import NewGifModal from '../components/NewGifModal';
 import { useTopCenterToast } from '../components/TopCenterToast';
 import {
   api,
+  type BitsPowerUpMutation,
   type ChannelPointsRewardMutation,
   type ChatCommandDto,
   type ChatCommandMutation,
@@ -15,14 +16,19 @@ import {
 import { preloadMediaSearchResult } from '../lib/mediaPreload';
 import ChatCommandFields from '../components/chatCommands/ChatCommandFields';
 import ChannelPointsRewardFields from '../components/chatCommands/ChannelPointsRewardFields';
+import BitsPowerUpFields from '../components/chatCommands/BitsPowerUpFields';
 import {
+  buildBitsPowerUpMutation,
   buildChannelPointsRewardMutation,
   buildChatCommandMutation,
+  createBitsPowerUpDraft,
   createChannelPointsRewardDraft,
   createChatCommandDraft,
   createEmptyChatCommandDraft,
   isChatCommandErrorMessage,
+  isPowerUpErrorMessage,
   isRewardErrorMessage,
+  type BitsPowerUpDraft,
   type ChannelPointsRewardDraft,
   type ChatCommandDraft,
 } from '../lib/chatCommands';
@@ -78,11 +84,18 @@ export default function GifsPage() {
     createChannelPointsRewardDraft(null, ''),
   );
   const [metadataRewardError, setMetadataRewardError] = useState<string | null>(null);
+  const [metadataPowerUpExisting, setMetadataPowerUpExisting] =
+    useState<TwitchRewardConfigDto | null>(null);
+  const [metadataPowerUpDraft, setMetadataPowerUpDraft] = useState<BitsPowerUpDraft>(() =>
+    createBitsPowerUpDraft(null, ''),
+  );
+  const [metadataPowerUpError, setMetadataPowerUpError] = useState<string | null>(null);
   const [deletingKey, setDeletingKey] = useState<string | null>(null);
   const [newGifOpen, setNewGifOpen] = useState(false);
   const [newGifSaving, setNewGifSaving] = useState(false);
   const [newGifChatCommandError, setNewGifChatCommandError] = useState<string | null>(null);
   const [newGifRewardError, setNewGifRewardError] = useState<string | null>(null);
+  const [newGifPowerUpError, setNewGifPowerUpError] = useState<string | null>(null);
 
   const playActionRef = useRef(false);
   const { showToast, toastPortal } = useTopCenterToast();
@@ -231,6 +244,9 @@ export default function GifsPage() {
     setMetadataRewardExisting(null);
     setMetadataRewardDraft(createChannelPointsRewardDraft(null, gif.title));
     setMetadataRewardError(null);
+    setMetadataPowerUpExisting(null);
+    setMetadataPowerUpDraft(createBitsPowerUpDraft(null, gif.title));
+    setMetadataPowerUpError(null);
     setMetadataLoading(true);
     try {
       const metadata = await api.getMediaSearchCache(gif.provider, gif.externalId);
@@ -240,10 +256,13 @@ export default function GifsPage() {
       setMetadataUserTags(metadata.user_tags);
       const existingCommand = metadata.chat_command ?? null;
       const existingReward = existingCommand?.channel_points_reward ?? null;
+      const existingPowerUp = existingCommand?.bits_power_up ?? null;
       setMetadataChatCommandExisting(existingCommand);
       setMetadataChatCommandDraft(createChatCommandDraft(existingCommand));
       setMetadataRewardExisting(existingReward);
       setMetadataRewardDraft(createChannelPointsRewardDraft(existingReward, resolvedTitle));
+      setMetadataPowerUpExisting(existingPowerUp);
+      setMetadataPowerUpDraft(createBitsPowerUpDraft(existingPowerUp, resolvedTitle));
       if (metadata.cached) markGifSaved(gif);
     } catch (err: unknown) {
       showError(err);
@@ -263,15 +282,23 @@ export default function GifsPage() {
     setMetadataSaving(true);
     setMetadataChatCommandError(null);
     setMetadataRewardError(null);
+    setMetadataPowerUpError(null);
     try {
       const chatCommand = buildChatCommandMutation(
         metadataChatCommandDraft,
         metadataChatCommandExisting,
       );
+      const commandAvailable =
+        metadataChatCommandDraft.create && !metadataChatCommandDraft.remove;
       const reward = buildChannelPointsRewardMutation(
         metadataRewardDraft,
         metadataRewardExisting,
-        metadataChatCommandDraft.create && !metadataChatCommandDraft.remove,
+        commandAvailable,
+      );
+      const powerUp = buildBitsPowerUpMutation(
+        metadataPowerUpDraft,
+        metadataPowerUpExisting,
+        commandAvailable,
       );
       const saved = await api.updateMediaSearchCacheMetadata(
         metadataModalGif.provider,
@@ -281,6 +308,7 @@ export default function GifsPage() {
           tags: metadataUserTags,
           ...(chatCommand ? { chat_command: chatCommand } : {}),
           ...(reward ? { channel_points_reward: reward } : {}),
+          ...(powerUp ? { bits_power_up: powerUp } : {}),
         },
       );
       const key = gifKey(metadataModalGif);
@@ -296,6 +324,8 @@ export default function GifsPage() {
         setMetadataChatCommandError(message);
       } else if (isRewardErrorMessage(err)) {
         setMetadataRewardError(message);
+      } else if (isPowerUpErrorMessage(err)) {
+        setMetadataPowerUpError(message);
       } else {
         showError(err);
       }
@@ -338,10 +368,12 @@ export default function GifsPage() {
     sourceUrl?: string;
     chatCommand?: ChatCommandMutation;
     channelPointsReward?: ChannelPointsRewardMutation;
+    bitsPowerUp?: BitsPowerUpMutation;
   }) => {
     setNewGifSaving(true);
     setNewGifChatCommandError(null);
     setNewGifRewardError(null);
+    setNewGifPowerUpError(null);
     try {
       const form = new FormData();
       form.append('title', payload.title);
@@ -351,6 +383,9 @@ export default function GifsPage() {
       }
       if (payload.channelPointsReward) {
         form.append('channel_points_reward', JSON.stringify(payload.channelPointsReward));
+      }
+      if (payload.bitsPowerUp) {
+        form.append('bits_power_up', JSON.stringify(payload.bitsPowerUp));
       }
       if (payload.file) {
         form.append('file', payload.file);
@@ -373,6 +408,9 @@ export default function GifsPage() {
       }
       if (isRewardErrorMessage(err)) {
         setNewGifRewardError(message);
+      }
+      if (isPowerUpErrorMessage(err)) {
+        setNewGifPowerUpError(message);
       }
       showError(err);
     } finally {
@@ -514,6 +552,7 @@ export default function GifsPage() {
               onClick={() => {
                 setNewGifChatCommandError(null);
                 setNewGifRewardError(null);
+                setNewGifPowerUpError(null);
                 setNewGifOpen(true);
               }}
               className="rounded-md bg-accent px-3 py-1.5 text-sm font-medium text-bg"
@@ -652,11 +691,15 @@ export default function GifsPage() {
           saving={newGifSaving}
           chatCommandError={newGifChatCommandError}
           rewardError={newGifRewardError}
+          powerUpError={newGifPowerUpError}
           onChatCommandChange={() => {
             if (newGifChatCommandError) setNewGifChatCommandError(null);
           }}
           onRewardChange={() => {
             if (newGifRewardError) setNewGifRewardError(null);
+          }}
+          onPowerUpChange={() => {
+            if (newGifPowerUpError) setNewGifPowerUpError(null);
           }}
           onClose={() => {
             if (!newGifSaving) setNewGifOpen(false);
@@ -680,6 +723,9 @@ export default function GifsPage() {
           rewardExisting={metadataRewardExisting}
           rewardDraft={metadataRewardDraft}
           rewardError={metadataRewardError}
+          powerUpExisting={metadataPowerUpExisting}
+          powerUpDraft={metadataPowerUpDraft}
+          powerUpError={metadataPowerUpError}
           onChatCommandChange={(draft) => {
             setMetadataChatCommandDraft(draft);
             if (metadataChatCommandError) setMetadataChatCommandError(null);
@@ -687,6 +733,10 @@ export default function GifsPage() {
           onRewardChange={(draft) => {
             setMetadataRewardDraft(draft);
             if (metadataRewardError) setMetadataRewardError(null);
+          }}
+          onPowerUpChange={(draft) => {
+            setMetadataPowerUpDraft(draft);
+            if (metadataPowerUpError) setMetadataPowerUpError(null);
           }}
           onTitleChange={setMetadataTitle}
           onTagInputChange={setMetadataTagInput}
@@ -1170,8 +1220,12 @@ function GifMetadataModal({
   rewardExisting,
   rewardDraft,
   rewardError,
+  powerUpExisting,
+  powerUpDraft,
+  powerUpError,
   onChatCommandChange,
   onRewardChange,
+  onPowerUpChange,
   onTitleChange,
   onTagInputChange,
   onAddTag,
@@ -1192,8 +1246,12 @@ function GifMetadataModal({
   rewardExisting: TwitchRewardConfigDto | null;
   rewardDraft: ChannelPointsRewardDraft;
   rewardError: string | null;
+  powerUpExisting: TwitchRewardConfigDto | null;
+  powerUpDraft: BitsPowerUpDraft;
+  powerUpError: string | null;
   onChatCommandChange: (draft: ChatCommandDraft) => void;
   onRewardChange: (draft: ChannelPointsRewardDraft) => void;
+  onPowerUpChange: (draft: BitsPowerUpDraft) => void;
   onTitleChange: (value: string) => void;
   onTagInputChange: (value: string) => void;
   onAddTag: (raw: string) => void;
@@ -1269,6 +1327,17 @@ function GifMetadataModal({
             commandAvailable={chatCommandDraft.create && !chatCommandDraft.remove}
             disabled={disabled}
             error={rewardError}
+          />
+        </div>
+        <div className="mt-4">
+          <BitsPowerUpFields
+            defaultTitle={title}
+            existing={powerUpExisting}
+            draft={powerUpDraft}
+            onChange={onPowerUpChange}
+            commandAvailable={chatCommandDraft.create && !chatCommandDraft.remove}
+            disabled={disabled}
+            error={powerUpError}
           />
         </div>
         <div className="mt-4">

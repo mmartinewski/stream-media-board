@@ -2,6 +2,7 @@ import type { LayoutAreaDto } from '../../lib/api';
 import type { useClipCards } from '../../hooks/useClipCards';
 import ChatCommandFields from '../chatCommands/ChatCommandFields';
 import ChannelPointsRewardFields from '../chatCommands/ChannelPointsRewardFields';
+import BitsPowerUpFields from '../chatCommands/BitsPowerUpFields';
 
 type ClipCardsApi = ReturnType<typeof useClipCards>;
 
@@ -53,6 +54,11 @@ export default function ClipCardsModals({
     setMetadataRewardDraft,
     metadataRewardError,
     setMetadataRewardError,
+    metadataPowerUpExisting,
+    metadataPowerUpDraft,
+    setMetadataPowerUpDraft,
+    metadataPowerUpError,
+    setMetadataPowerUpError,
     metadataTitleRef,
     addMetadataCategory,
     removeMetadataCategory,
@@ -136,6 +142,20 @@ export default function ClipCardsModals({
                 }
                 disabled={metadataSaving}
                 error={metadataRewardError}
+              />
+              <BitsPowerUpFields
+                defaultTitle={metadataTitle}
+                existing={metadataPowerUpExisting}
+                draft={metadataPowerUpDraft}
+                onChange={(next) => {
+                  setMetadataPowerUpDraft(next);
+                  if (metadataPowerUpError) setMetadataPowerUpError(null);
+                }}
+                commandAvailable={
+                  metadataChatCommandDraft.create && !metadataChatCommandDraft.remove
+                }
+                disabled={metadataSaving}
+                error={metadataPowerUpError}
               />
               <div>
                 <label htmlFor="metadata-categories" className="block text-sm font-medium">

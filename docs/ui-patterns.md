@@ -242,6 +242,13 @@ Referência: `frontend/src/components/chatCommands/ChannelPointsRewardFields.tsx
 - O botão **Stop all** do MediaToolbar trata `paid_queue_active` (409) abrindo `ConfirmDialog`; confirmar reenvia com `confirm_paid_stop` e o toast final inclui avisos de itens não reembolsáveis (Bits).
 - O browser source não tem UI administrativa: ele apenas envia os acks de playback com o token recebido e, em loop pago, aplica `maxDisplayDurationSec` com fade antes do `completed`.
 
+## Bits Power-ups
+
+- O bloco **Bits Power-up** (`BitsPowerUpFields`) reutiliza o mesmo padrão visual do reward Channel Points nos formulários de mídia e diálogos de comando: Enable, Title (default = título da mídia, máx. 45) e Bits (10–10.000, default 100), com aviso explícito de que Bits gastos não são reembolsáveis.
+- Sem comando disponível o bloco explica que é necessário criar um comando; remover o comando remove o Power-up ao salvar. O status de sync aparece inline com as mesmas variações de `sync_state`.
+- A tela **Chat commands** tem a seção **Bits Power-ups** com contador `Bits Power-ups: X/50`, último sync/erro, aviso de Power-ups desconhecidos/não gerenciáveis e o mesmo botão **Re-sync with Twitch** dos rewards.
+- Power-ups de Bits não aparecem em **Pending redemptions**; resultados aparecem em **Recent activity** e itens em andamento na fila paga.
+
 ## Checklist overlay timers
 
 - `max_display_seconds` controls the checklist panel when shown manually or already visible; `0`/empty means it stays until manual Hide.
