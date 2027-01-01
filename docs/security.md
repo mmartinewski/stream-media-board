@@ -209,11 +209,30 @@ Remove-Item Env:SMB_RESET_PASSWORD
 
 O comando atualiza o hash scrypt, revoga **todas** as sessões e registra `password_reset_cli` na auditoria. No app instalado, execute o script equivalente com o `node.exe` empacotado apontando para o `backend/dist/cli/resetPassword.js` da instalação (ou rode a partir do repositório com o mesmo `APPDATA` do usuário que executa o SMB). Nunca compartilhe a senha em prompts/logs.
 
-## 7. Guia manual de setup no Windows (zip)
+## 7. Setup LAN no Windows (script + zip + página de ajuda)
 
-O pacote [`scripts/lan-setup`](../scripts/lan-setup) contém um `README.txt` com os comandos manuais para configurar o notebook que roda o SMB (Caddy + Caddyfile, `SMB_ALLOWED_HOSTS` em escopo de máquina, tarefa/atalho de logon do Caddy, exportação/confiança da CA raiz e regras de firewall). O script PowerShell automatizado foi removido porque antivírus podem sinalizá-lo como ameaça ao baixar/executar Caddy e alterar firewall/certificados.
+O pacote [`scripts/lan-setup`](../scripts/lan-setup) contém `Setup-SmbLan.ps1`, `Run-Setup.cmd`, `Instalar-Certificado.cmd` (cliente Windows), `Caddyfile.example.txt`, `README.txt` e, no zip gerado localmente (`release/smb-lan-setup.zip`), também `caddy.exe`. O script é não assinado e mexe em firewall/tarefa/certificado; alguns antivírus podem sinalizá-lo como falso positivo — adicione exclusão para a pasta extraída antes de executar (ou use os comandos manuais do guia).
 
-Também é gerado o zip `release/smb-lan-setup.zip` (ignorado pelo Git) com o guia e o exemplo de Caddyfile para copiar ao notebook. Rode os comandos manualmente em um PowerShell como Administrador quando indicado, após configurar o IP fixo na placa e garantir que o backend SMB use a porta `3847` (quem usa `8443` é o Caddy).
+Fluxo padrão (somente IP, sem hostname):
+
+```powershell
+# No notebook, pelo usuario normal (nao abrir PowerShell como administrador)
+powershell -ExecutionPolicy Bypass -File .\Setup-SmbLan.ps1 -HostIp 192.168.100.111 -ClientSubnet 192.168.1.0/24
+```
+
+O script:
+- valida que o IP fixo já está atribuído à placa (não altera o IP automaticamente) e que as portas `3847`/`8443` estão livres;
+- usa o `caddy.exe` do pacote em `C:\ProgramData\StreamMediaBoard\Caddy` e guarda a CA/dados em `C:\ProgramData\StreamMediaBoard\Caddy\data` (caminho fixo: a CA não muda entre execuções/usuários);
+- gera o `Caddyfile` com `auto_https disable_redirects`, `skip_install_trust`, `storage file_system`, `tls internal`, proxy `127.0.0.1:3847` e `flush_interval -1`;
+- configura `SMB_ALLOWED_HOSTS` em escopo de máquina (`setx /M`);
+- cria a tarefa `SMB Caddy` para o usuário normal (fallback: atalho na pasta Startup);
+- configura o firewall (`8443` para `LocalSubnet` + `-ClientSubnet`; bloqueia `3847`/`5173`);
+- copia `smb-caddy-root.crt` para a pasta do script, Área de Trabalho Pública e `C:\ProgramData\StreamMediaBoard`, instala no `LocalMachine Root` e valida HTTPS/Host;
+- gera `SMB-LAN-INFO.txt` e imprime o resumo com URLs e thumbprint da CA.
+
+Nos clientes Windows/OBS, copie `smb-caddy-root.crt` junto do `Instalar-Certificado.cmd` e execute como administrador (ou `certutil -addstore -f Root .\smb-caddy-root.crt`), depois feche/reabra OBS/navegador. Em Android/iOS, instale o mesmo arquivo como CA raiz confiável.
+
+A página **Settings → LAN / HTTPS** (`/settings/lan`, autenticada) mostra status, URLs para copiar, thumbprint/download da CA (`GET /api/lan/ca.crt`), passos resumidos e troubleshooting (`GET /api/lan/status`). O backend lê a CA de `SMB_LAN_CA_FILE` (opcional) ou `C:\ProgramData\StreamMediaBoard\smb-caddy-root.crt`.
 
 ## 8. Segredos das integrações (Twitch/GIPHY)
 

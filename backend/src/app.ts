@@ -6,6 +6,7 @@ import { createSecurityMiddleware } from './middleware/security.js';
 import { initSecretStore } from './services/secretStore.js';
 import { errorHandler } from './middleware/errorHandler.js';
 import { authRouter } from './routes/auth.js';
+import { lanHelpRouter } from './routes/lanHelp.js';
 import { healthRouter } from './routes/health.js';
 import { clipsRouter } from './routes/clips.js';
 import { prefetchRouter } from './routes/prefetch.js';
@@ -51,6 +52,7 @@ export function createApp(paths: AppPaths): Express {
   app.use('/api', security.apiGate);
 
   app.use('/api/auth', authRouter(paths));
+  app.use('/api/lan', lanHelpRouter(paths));
   app.use('/api/health', healthRouter(paths));
   app.use('/api/clips/prefetch', prefetchRouter(paths));
   app.use('/api/clips', playRouter(paths));

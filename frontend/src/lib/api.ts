@@ -12,6 +12,20 @@ export interface AuthSessionResponse {
   csrfToken?: string;
 }
 
+export interface LanHelpStatus {
+  lan_ips: string[];
+  allowed_hosts: string[];
+  ca: {
+    exists: boolean;
+    path: string;
+    subject: string | null;
+    thumbprint: string | null;
+    not_after: string | null;
+    download_url: string | null;
+  };
+  content_panels: Array<{ key: string; name: string }>;
+}
+
 export interface SettingsResponse {
   playback_volume: number;
 }
@@ -597,6 +611,7 @@ async function requestBlob(input: RequestInfo, init?: RequestInit): Promise<Blob
 export const api = {
   health: () => request<HealthResponse>('/api/health'),
   getAuthSession: () => request<AuthSessionResponse>('/api/auth/session'),
+  getLanHelpStatus: () => request<LanHelpStatus>('/api/lan/status'),
   setupAuth: (password: string) =>
     request<AuthSessionResponse>('/api/auth/setup', {
       method: 'POST',

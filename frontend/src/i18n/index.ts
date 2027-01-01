@@ -14,6 +14,7 @@ import checklists from './locales/en/checklists';
 import common from './locales/en/common';
 import contentPanels from './locales/en/contentPanels';
 import cueSound from './locales/en/cueSound';
+import lanHelp from './locales/en/lanHelp';
 import macros from './locales/en/macros';
 import nav from './locales/en/nav';
 import panelEditor from './locales/en/panelEditor';
@@ -38,6 +39,7 @@ export const namespaces = [
   'checklistEditor',
   'contentPanels',
   'auth',
+  'lanHelp',
 ] as const;
 
 export const resources = {
@@ -56,6 +58,7 @@ export const resources = {
     checklistEditor,
     contentPanels,
     auth,
+    lanHelp,
   },
 } as const;
 

@@ -165,6 +165,8 @@ async function main() {
   assert(r.status === 401, 'GET /api/clips requires auth', `got ${r.status}`);
   r = await request({ path: '/api/macros' });
   assert(r.status === 401, 'GET /api/macros requires auth', `got ${r.status}`);
+  r = await request({ path: '/api/lan/status' });
+  assert(r.status === 401, 'GET /api/lan/status requires auth', `got ${r.status}`);
   r = await request({ path: '/api/settings', method: 'PUT', body: JSON.stringify({ playback_volume: 40 }) });
   assert(r.status === 401, 'PUT /api/settings requires auth', `got ${r.status}`);
 
@@ -211,6 +213,15 @@ async function main() {
   assert(r.status === 200 && r.json?.configured === true && r.json?.authenticated === true && r.json?.csrfToken === csrf, 'session authenticated with cookie');
   r = await request({ path: '/api/clips', headers: { Cookie: cookie } });
   assert(r.status === 200, 'GET /api/clips with session', `got ${r.status}`);
+  r = await request({ path: '/api/lan/status', headers: { Cookie: cookie } });
+  assert(
+    r.status === 200 &&
+      Array.isArray(r.json?.lan_ips) &&
+      Array.isArray(r.json?.allowed_hosts) &&
+      typeof r.json?.ca?.exists === 'boolean',
+    'GET /api/lan/status returns LAN help data',
+    `got ${r.status} ${r.text.slice(0, 120)}`,
+  );
 
   // CSRF
   r = await request({ path: '/api/settings', method: 'PUT', headers: { Cookie: cookie }, body: JSON.stringify({ playback_volume: 41 }) });

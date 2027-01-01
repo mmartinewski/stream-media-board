@@ -10,6 +10,7 @@ import CueSoundPage from './pages/CueSoundPage';
 import DashboardPage from './pages/DashboardPage';
 import ClipFormPage from './pages/ClipFormPage';
 import LayoutAreasPage from './pages/LayoutAreasPage';
+import LanHelpPage from './pages/LanHelpPage';
 import ChecklistsListPage from './pages/ChecklistsListPage';
 import ChecklistEditorPage from './pages/ChecklistEditorPage';
 import GifsPage from './pages/GifsPage';
@@ -60,6 +61,7 @@ export default function App() {
           <Route path="/settings/twitch-presets" element={<TwitchPresetsPage />} />
           <Route path="/settings/alert-triggers" element={<AlertTriggersPage />} />
           <Route path="/settings/cue-sound" element={<CueSoundPage />} />
+          <Route path="/settings/lan" element={<LanHelpPage />} />
           <Route path="/settings/streamerbot-events" element={<StreamerBotEventsPage />} />
         </Route>
       </Routes>

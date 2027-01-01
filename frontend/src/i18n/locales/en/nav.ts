@@ -15,6 +15,7 @@ const nav = {
     layoutAreas: 'Layout areas',
     alerts: 'Alerts',
     cueSound: 'Cue sound',
+    lanHelp: 'LAN / HTTPS',
     twitchPresets: 'Twitch presets',
     streamerbotEvents: 'Streamer.bot events',
   },

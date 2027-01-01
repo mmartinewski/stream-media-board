@@ -1,9 +1,9 @@
 # Exemplo de proxy HTTPS local para o Stream Media Board.
-# Ajuste os nomes/IPs conforme a máquina A e configure SMB_ALLOWED_HOSTS no backend.
+# Ajuste o IP conforme a máquina A e configure SMB_ALLOWED_HOSTS no backend.
 #
-# Com tls internal:
-#   caddy trust   (na máquina A)
-#   exporte %APPDATA%\Caddy\pki\authorities\root.crt e confie na máquina B/OBS
+# O setup LAN (scripts/lan-setup) gera este arquivo automaticamente, com
+# storage file_system apontando para C:/ProgramData/StreamMediaBoard/Caddy/data,
+# para a CA raiz ficar estável entre execuções/usuários.
 #
 # Alternativa com certificados mkcert:
 #   tls C:\certs\smb.home+3.pem C:\certs\smb.home+3-key.pem
@@ -16,9 +16,11 @@
 	# A confiança na CA é instalada manualmente (root.crt) neste cenário local.
 	# Evita o Caddy tentar instalar a CA automaticamente via keytool/certutil.
 	skip_install_trust
+	# Pasta fixa de dados/CA (importante para a CA não mudar por usuário).
+	storage file_system "C:/ProgramData/StreamMediaBoard/Caddy/data"
 }
 
-smb.home:8443, 192.168.1.13:8443 {
+192.168.100.111:8443 {
 	tls internal
 
 	reverse_proxy 127.0.0.1:3847 {

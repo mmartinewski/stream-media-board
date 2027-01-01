@@ -34,6 +34,24 @@ export function CloseIcon({ className }: IconProps) {
   );
 }
 
+export function LanHelpIcon({ className }: IconProps) {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 20 20"
+      className={className}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path d="M10 2.5 16 4.5v4.8c0 3.6-2.4 6.4-6 8.2-3.6-1.8-6-4.6-6-8.2V4.5L10 2.5Z" />
+      <path d="M7.5 9.5h5M10 7v5" />
+    </svg>
+  );
+}
+
 export function LogoutIcon({ className }: IconProps) {
   return (
     <svg
