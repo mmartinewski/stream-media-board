@@ -14,9 +14,12 @@ import {
 import {
   defaultRewardIconSourceUrl,
   isBlobUrl,
+  quantizeRgbaForPng,
   REWARD_ICON_CORNER_RADIUS_112,
   REWARD_ICON_MIME_TYPE,
+  REWARD_ICON_TARGET_MAX_BYTES,
   rewardIconCornerRadius,
+  TWITCH_REWARD_ICON_MAX_BYTES,
 } from '../frontend/src/lib/rewardIcons';
 import type { ChatCommandDto } from '../frontend/src/lib/api';
 
@@ -285,12 +288,28 @@ assert(
 );
 assert(
   REWARD_ICON_MIME_TYPE === 'image/png' &&
+    REWARD_ICON_TARGET_MAX_BYTES < TWITCH_REWARD_ICON_MAX_BYTES &&
     REWARD_ICON_CORNER_RADIUS_112 === 8 &&
     rewardIconCornerRadius(28) === 2 &&
     rewardIconCornerRadius(56) === 4 &&
     rewardIconCornerRadius(112) === 8,
   'reward icon is always PNG with rounded corners scaled from 8px at 112px',
   `${rewardIconCornerRadius(28)}/${rewardIconCornerRadius(56)}/${rewardIconCornerRadius(112)}`,
+);
+const sampleRgba = new Uint8ClampedArray([
+  250, 6, 130, 255,
+  123, 124, 125, 0,
+]);
+const quantizedRgba = quantizeRgbaForPng(sampleRgba, 4);
+assert(
+  quantizedRgba[0] === 255 &&
+    quantizedRgba[1] === 0 &&
+    quantizedRgba[2] === 128 &&
+    quantizedRgba[3] === 255 &&
+    quantizedRgba[4] === 123 &&
+    quantizedRgba[7] === 0,
+  'reward icon PNG quantization reduces RGB while preserving alpha/transparency',
+  Array.from(quantizedRgba).join(','),
 );
 
 if (failures > 0) {

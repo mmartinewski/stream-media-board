@@ -15,7 +15,10 @@ import { centeredSquare, type CropRect } from '../../lib/imageCrop';
 import {
   defaultRewardIconSourceUrl,
   isBlobUrl,
+  quantizeRgbaForPng,
   REWARD_ICON_MIME_TYPE,
+  REWARD_ICON_QUANTIZATION_BITS,
+  REWARD_ICON_TARGET_MAX_BYTES,
   rewardIconCornerRadius,
 } from '../../lib/rewardIcons';
 import SquareImageCropper from '../ui/SquareImageCropper';
@@ -73,6 +76,41 @@ function traceRoundedRect(
   context.closePath();
 }
 
+function canvasToPngBlob(canvas: HTMLCanvasElement): Promise<Blob> {
+  return new Promise((resolve, reject) => {
+    canvas.toBlob(
+      (result) => (result ? resolve(result) : reject(new Error('png_encode_failed'))),
+      REWARD_ICON_MIME_TYPE,
+    );
+  });
+}
+
+/**
+ * Twitch rejects reward icons above 25 KB. Start with the truecolor PNG and,
+ * only when needed, quantize RGB channels progressively (keeping alpha) until
+ * the PNG fits comfortably under the Twitch limit.
+ */
+async function encodeIconPng(
+  canvas: HTMLCanvasElement,
+  context: CanvasRenderingContext2D,
+): Promise<Blob> {
+  let smallest = await canvasToPngBlob(canvas);
+  if (smallest.size <= REWARD_ICON_TARGET_MAX_BYTES) return smallest;
+  const original = context.getImageData(0, 0, canvas.width, canvas.height);
+  for (const bits of REWARD_ICON_QUANTIZATION_BITS) {
+    const quantized = new ImageData(
+      quantizeRgbaForPng(original.data, bits),
+      original.width,
+      original.height,
+    );
+    context.putImageData(quantized, 0, 0);
+    const blob = await canvasToPngBlob(canvas);
+    if (blob.size < smallest.size) smallest = blob;
+    if (blob.size <= REWARD_ICON_TARGET_MAX_BYTES) return blob;
+  }
+  return smallest;
+}
+
 async function renderIconAsset(
   sourceUrl: string,
   crop: CropRect,
@@ -103,12 +141,7 @@ async function renderIconAsset(
     size,
   );
   context.restore();
-  const blob = await new Promise<Blob>((resolve, reject) => {
-    canvas.toBlob(
-      (result) => (result ? resolve(result) : reject(new Error('png_encode_failed'))),
-      REWARD_ICON_MIME_TYPE,
-    );
-  });
+  const blob = await encodeIconPng(canvas, context);
   const file = new File([blob], `command-${commandId}-icon-${size}.png`, {
     type: REWARD_ICON_MIME_TYPE,
   });

@@ -140,6 +140,21 @@ async function iconBuffer(size, color) {
     .toBuffer();
 }
 
+async function noisyIconBuffer(size) {
+  const raw = Buffer.alloc(size * size * 4);
+  let seed = 123456789;
+  for (let index = 0; index < raw.length; index += 4) {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    raw[index] = seed & 0xff;
+    raw[index + 1] = (seed >>> 8) & 0xff;
+    raw[index + 2] = (seed >>> 16) & 0xff;
+    raw[index + 3] = 255;
+  }
+  return sharp(raw, { raw: { width: size, height: size, channels: 4 } })
+    .png({ compressionLevel: 9 })
+    .toBuffer();
+}
+
 function buildIconForm(buffers) {
   const form = new FormData();
   for (const size of [28, 56, 112]) {
@@ -253,6 +268,20 @@ async function main() {
     upload.status === 400 && upload.json?.error === 'invalid_command_icon_dimensions',
     'wrong icon dimensions are rejected',
     `${upload.status} ${upload.text}`,
+  );
+
+  const noisy112 = await noisyIconBuffer(112);
+  upload = await uploadIcons(commandId, {
+    28: buffers[28],
+    56: buffers[56],
+    112: noisy112,
+  }, authHeaders);
+  assert(
+    noisy112.length > 25 * 1024 &&
+      upload.status === 400 &&
+      upload.json?.error === 'command_icon_too_large',
+    'icon above Twitch 25 KB limit is rejected',
+    `${noisy112.length} ${upload.status} ${upload.text}`,
   );
 
   r = await request({

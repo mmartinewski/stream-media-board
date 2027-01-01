@@ -22,7 +22,8 @@ import {
   toStoredMediaPath,
 } from './storedMediaPaths.js';
 
-const MAX_ICON_BYTES = 2 * 1024 * 1024;
+// Twitch's Custom Reward icon fields accept PNG files up to 25 KB.
+const MAX_ICON_BYTES = 25 * 1024;
 
 export interface CommandIconUpload {
   28: Buffer | undefined;
@@ -48,7 +49,7 @@ async function validateIcon(
     throw new HttpError(400, `Icon ${size}x${size} is required.`, 'missing_command_icon');
   }
   if (buffer.byteLength > MAX_ICON_BYTES) {
-    throw new HttpError(400, 'Icon image is too large (max 2 MB).', 'command_icon_too_large');
+    throw new HttpError(400, 'Icon image is too large (max 25 KB).', 'command_icon_too_large');
   }
   let metadata: sharp.Metadata;
   try {
