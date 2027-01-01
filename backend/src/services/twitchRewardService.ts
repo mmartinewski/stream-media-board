@@ -40,6 +40,7 @@ import {
   updateTwitchCustomReward,
   updateTwitchRedemptionStatus,
   type TwitchCustomReward,
+  type TwitchCustomRewardInput,
   type TwitchRewardRedemption,
 } from './twitchHelix.js';
 import {
@@ -61,8 +62,14 @@ import {
 } from './twitchPowerUpService.js';
 
 const MAX_REWARD_TITLE_LENGTH = 45;
+const MAX_REWARD_DESCRIPTION_LENGTH = 200;
 const MIN_REWARD_COST = 1;
 const MAX_REWARD_COST = 1_000_000_000;
+const MIN_GLOBAL_COOLDOWN_SECONDS = 1;
+const MAX_GLOBAL_COOLDOWN_SECONDS = 7 * 24 * 60 * 60;
+const MIN_STREAM_LIMIT = 1;
+const MAX_STREAM_LIMIT = 1_000_000;
+const REWARD_BACKGROUND_COLOR_PATTERN = /^#[0-9a-fA-F]{6}$/;
 const KEY_SYNC_LAST_AT = 'chat_rewards.last_sync_at';
 const KEY_SYNC_LAST_ERROR = 'chat_rewards.last_sync_error';
 const KEY_SYNC_REMOTE_TOTAL = 'chat_rewards.remote_total';
@@ -73,6 +80,29 @@ export interface ChannelPointsRewardInput {
   enabled?: boolean;
   title?: string;
   cost?: number;
+  description?: string;
+  backgroundColor?: string | null;
+  isUserInputRequired?: boolean;
+  shouldRedemptionsSkipRequestQueue?: boolean;
+  isGlobalCooldownEnabled?: boolean;
+  globalCooldownSeconds?: number | null;
+  isMaxPerStreamEnabled?: boolean;
+  maxPerStream?: number | null;
+  isMaxPerUserPerStreamEnabled?: boolean;
+  maxPerUserPerStream?: number | null;
+}
+
+interface NormalizedRewardFields {
+  description: string;
+  background_color: string | null;
+  is_user_input_required: boolean;
+  should_redemptions_skip_request_queue: boolean;
+  is_global_cooldown_enabled: boolean;
+  global_cooldown_seconds: number | null;
+  is_max_per_stream_enabled: boolean;
+  max_per_stream: number | null;
+  is_max_per_user_per_stream_enabled: boolean;
+  max_per_user_per_stream: number | null;
 }
 
 export interface RewardsSyncSummary {
@@ -99,12 +129,12 @@ export interface TwitchRewardApi {
   listCustomRewards(db: BetterDatabase): Promise<TwitchCustomReward[]>;
   createCustomReward(
     db: BetterDatabase,
-    input: { title: string; cost: number; enabled: boolean },
+    input: TwitchCustomRewardInput,
   ): Promise<TwitchCustomReward>;
   updateCustomReward(
     db: BetterDatabase,
     rewardId: string,
-    input: { title: string; cost: number; enabled: boolean },
+    input: TwitchCustomRewardInput,
   ): Promise<TwitchCustomReward>;
   deleteCustomReward(db: BetterDatabase, rewardId: string): Promise<void>;
   listRedemptions(
@@ -122,18 +152,8 @@ export interface TwitchRewardApi {
 
 export const defaultTwitchRewardApi: TwitchRewardApi = {
   listCustomRewards: listTwitchCustomRewards,
-  createCustomReward: (db, input) =>
-    createTwitchCustomReward(db, {
-      title: input.title,
-      cost: input.cost,
-      enabled: input.enabled,
-    }),
-  updateCustomReward: (db, rewardId, input) =>
-    updateTwitchCustomReward(db, rewardId, {
-      title: input.title,
-      cost: input.cost,
-      enabled: input.enabled,
-    }),
+  createCustomReward: createTwitchCustomReward,
+  updateCustomReward: updateTwitchCustomReward,
   deleteCustomReward: deleteTwitchCustomReward,
   listRedemptions: listTwitchRewardRedemptions,
   updateRedemptionStatus: updateTwitchRedemptionStatus,
@@ -189,6 +209,193 @@ function validateRewardCost(raw: unknown): number {
   return value;
 }
 
+function validateRewardDescription(raw: unknown): string | undefined {
+  if (raw === undefined) return undefined;
+  if (raw === null) return '';
+  if (typeof raw !== 'string') {
+    throw new HttpError(400, 'Invalid reward description.', 'invalid_reward_description');
+  }
+  const description = raw.trim();
+  if (description.length > MAX_REWARD_DESCRIPTION_LENGTH) {
+    throw new HttpError(
+      400,
+      `Reward description must be at most ${MAX_REWARD_DESCRIPTION_LENGTH} characters.`,
+      'invalid_reward_description',
+    );
+  }
+  return description;
+}
+
+function validateRewardBackgroundColor(raw: unknown): string | null | undefined {
+  if (raw === undefined) return undefined;
+  if (raw === null) return null;
+  if (typeof raw !== 'string') {
+    throw new HttpError(
+      400,
+      'Background color must be a hex color like #9147FF.',
+      'invalid_reward_background_color',
+    );
+  }
+  const color = raw.trim();
+  if (!color) return null;
+  if (!REWARD_BACKGROUND_COLOR_PATTERN.test(color)) {
+    throw new HttpError(
+      400,
+      'Background color must be a hex color like #9147FF.',
+      'invalid_reward_background_color',
+    );
+  }
+  return color.toUpperCase();
+}
+
+function parseOptionalRewardBoolean(
+  raw: unknown,
+  label: string,
+): boolean | undefined {
+  if (raw === undefined) return undefined;
+  const value = parseBooleanish(raw);
+  if (value === undefined) {
+    throw new HttpError(400, `Invalid reward ${label} value.`, 'invalid_reward');
+  }
+  return value;
+}
+
+function validateOptionalRewardInteger(
+  raw: unknown,
+  min: number,
+  max: number,
+  code: string,
+  message: string,
+): number | null | undefined {
+  if (raw === undefined) return undefined;
+  if (raw === null) return null;
+  if (typeof raw === 'string' && !raw.trim()) return null;
+  const value = typeof raw === 'number' ? raw : Number(raw);
+  if (!Number.isInteger(value) || value < min || value > max) {
+    throw new HttpError(400, message, code);
+  }
+  return value;
+}
+
+function resolveRewardFields(
+  input: ChannelPointsRewardInput,
+  existing: TwitchRewardConfigRow | undefined,
+): NormalizedRewardFields {
+  const description = validateRewardDescription(input.description);
+  const backgroundColor = validateRewardBackgroundColor(input.backgroundColor);
+  const globalCooldownSeconds = validateOptionalRewardInteger(
+    input.globalCooldownSeconds,
+    MIN_GLOBAL_COOLDOWN_SECONDS,
+    MAX_GLOBAL_COOLDOWN_SECONDS,
+    'invalid_reward_cooldown',
+    `Cooldown must be between ${MIN_GLOBAL_COOLDOWN_SECONDS} and ${MAX_GLOBAL_COOLDOWN_SECONDS} seconds.`,
+  );
+  const maxPerStream = validateOptionalRewardInteger(
+    input.maxPerStream,
+    MIN_STREAM_LIMIT,
+    MAX_STREAM_LIMIT,
+    'invalid_reward_limit',
+    `Max redemptions per stream must be between ${MIN_STREAM_LIMIT} and ${MAX_STREAM_LIMIT}.`,
+  );
+  const maxPerUserPerStream = validateOptionalRewardInteger(
+    input.maxPerUserPerStream,
+    MIN_STREAM_LIMIT,
+    MAX_STREAM_LIMIT,
+    'invalid_reward_limit',
+    `Max redemptions per user per stream must be between ${MIN_STREAM_LIMIT} and ${MAX_STREAM_LIMIT}.`,
+  );
+  const fields: NormalizedRewardFields = {
+    description: description ?? existing?.description ?? '',
+    background_color:
+      backgroundColor === undefined
+        ? existing?.background_color ?? null
+        : backgroundColor,
+    is_user_input_required:
+      input.isUserInputRequired ??
+      (existing ? existing.is_user_input_required === 1 : false),
+    should_redemptions_skip_request_queue:
+      input.shouldRedemptionsSkipRequestQueue ??
+      (existing ? existing.should_redemptions_skip_request_queue === 1 : false),
+    is_global_cooldown_enabled:
+      input.isGlobalCooldownEnabled ??
+      (existing ? existing.is_global_cooldown_enabled === 1 : false),
+    global_cooldown_seconds:
+      globalCooldownSeconds === undefined
+        ? existing?.global_cooldown_seconds ?? null
+        : globalCooldownSeconds,
+    is_max_per_stream_enabled:
+      input.isMaxPerStreamEnabled ??
+      (existing ? existing.is_max_per_stream_enabled === 1 : false),
+    max_per_stream:
+      maxPerStream === undefined
+        ? existing?.max_per_stream ?? null
+        : maxPerStream,
+    is_max_per_user_per_stream_enabled:
+      input.isMaxPerUserPerStreamEnabled ??
+      (existing ? existing.is_max_per_user_per_stream_enabled === 1 : false),
+    max_per_user_per_stream:
+      maxPerUserPerStream === undefined
+        ? existing?.max_per_user_per_stream ?? null
+        : maxPerUserPerStream,
+  };
+  if (
+    fields.is_global_cooldown_enabled &&
+    fields.global_cooldown_seconds == null
+  ) {
+    throw new HttpError(
+      400,
+      'Cooldown seconds are required when cooldown is enabled.',
+      'invalid_reward_cooldown',
+    );
+  }
+  if (fields.is_max_per_stream_enabled && fields.max_per_stream == null) {
+    throw new HttpError(
+      400,
+      'Max redemptions per stream is required when the limit is enabled.',
+      'invalid_reward_limit',
+    );
+  }
+  if (
+    fields.is_max_per_user_per_stream_enabled &&
+    fields.max_per_user_per_stream == null
+  ) {
+    throw new HttpError(
+      400,
+      'Max redemptions per user per stream is required when the limit is enabled.',
+      'invalid_reward_limit',
+    );
+  }
+  return fields;
+}
+
+function rewardConfigChanged(
+  existing: TwitchRewardConfigRow,
+  title: string,
+  cost: number,
+  enabled: boolean,
+  fields: NormalizedRewardFields,
+): boolean {
+  return (
+    existing.title !== title ||
+    existing.cost !== cost ||
+    (existing.enabled === 1) !== enabled ||
+    existing.description !== fields.description ||
+    (existing.background_color ?? null) !== fields.background_color ||
+    (existing.is_user_input_required === 1) !== fields.is_user_input_required ||
+    (existing.should_redemptions_skip_request_queue === 1) !==
+      fields.should_redemptions_skip_request_queue ||
+    (existing.is_global_cooldown_enabled === 1) !==
+      fields.is_global_cooldown_enabled ||
+    (existing.global_cooldown_seconds ?? null) !== fields.global_cooldown_seconds ||
+    (existing.is_max_per_stream_enabled === 1) !==
+      fields.is_max_per_stream_enabled ||
+    (existing.max_per_stream ?? null) !== fields.max_per_stream ||
+    (existing.is_max_per_user_per_stream_enabled === 1) !==
+      fields.is_max_per_user_per_stream_enabled ||
+    (existing.max_per_user_per_stream ?? null) !== fields.max_per_user_per_stream
+  );
+}
+
 export function parseChannelPointsRewardInput(
   raw: unknown,
 ): ChannelPointsRewardInput | undefined {
@@ -221,6 +428,49 @@ export function parseChannelPointsRewardInput(
     enabled,
     title: validateRewardTitle(body.title),
     cost: validateRewardCost(body.cost),
+    description: validateRewardDescription(body.description),
+    backgroundColor: validateRewardBackgroundColor(body.background_color),
+    isUserInputRequired: parseOptionalRewardBoolean(
+      body.is_user_input_required,
+      'viewer input',
+    ),
+    shouldRedemptionsSkipRequestQueue: parseOptionalRewardBoolean(
+      body.should_redemptions_skip_request_queue,
+      'skip queue',
+    ),
+    isGlobalCooldownEnabled: parseOptionalRewardBoolean(
+      body.is_global_cooldown_enabled,
+      'global cooldown',
+    ),
+    globalCooldownSeconds: validateOptionalRewardInteger(
+      body.global_cooldown_seconds,
+      MIN_GLOBAL_COOLDOWN_SECONDS,
+      MAX_GLOBAL_COOLDOWN_SECONDS,
+      'invalid_reward_cooldown',
+      `Cooldown must be between ${MIN_GLOBAL_COOLDOWN_SECONDS} and ${MAX_GLOBAL_COOLDOWN_SECONDS} seconds.`,
+    ),
+    isMaxPerStreamEnabled: parseOptionalRewardBoolean(
+      body.is_max_per_stream_enabled,
+      'max per stream',
+    ),
+    maxPerStream: validateOptionalRewardInteger(
+      body.max_per_stream,
+      MIN_STREAM_LIMIT,
+      MAX_STREAM_LIMIT,
+      'invalid_reward_limit',
+      `Max redemptions per stream must be between ${MIN_STREAM_LIMIT} and ${MAX_STREAM_LIMIT}.`,
+    ),
+    isMaxPerUserPerStreamEnabled: parseOptionalRewardBoolean(
+      body.is_max_per_user_per_stream_enabled,
+      'max per user per stream',
+    ),
+    maxPerUserPerStream: validateOptionalRewardInteger(
+      body.max_per_user_per_stream,
+      MIN_STREAM_LIMIT,
+      MAX_STREAM_LIMIT,
+      'invalid_reward_limit',
+      `Max redemptions per user per stream must be between ${MIN_STREAM_LIMIT} and ${MAX_STREAM_LIMIT}.`,
+    ),
   };
 }
 
@@ -387,15 +637,14 @@ export function saveChannelPointsRewardForCommand(
   const cost = validateRewardCost(input.cost);
   const enabled = input.enabled ?? true;
   const existing = getRewardConfigByCommand(db, commandId, 'channel_points');
+  const fields = resolveRewardFields(input, existing);
   if (existing) {
-    const changed =
-      existing.title !== title ||
-      existing.cost !== cost ||
-      (existing.enabled === 1) !== enabled;
+    const changed = rewardConfigChanged(existing, title, cost, enabled, fields);
     const updated = updateRewardConfig(db, existing.id, {
       title,
       cost,
       enabled,
+      ...fields,
       ...(changed ? { sync_state: 'pending', last_error: null } : {}),
     });
     return getRewardConfigDtoById(db, updated.id)!;
@@ -407,6 +656,7 @@ export function saveChannelPointsRewardForCommand(
     title,
     cost,
     enabled,
+    ...fields,
     sync_state: 'pending',
   });
   return getRewardConfigDtoById(db, inserted.id)!;
@@ -425,15 +675,14 @@ export function saveWildcardChannelPointsReward(
   const cost = validateRewardCost(input.cost);
   const enabled = input.enabled ?? true;
   const existing = getWildcardRewardConfig(db, 'channel_points');
+  const fields = resolveRewardFields(input, existing);
   if (existing) {
-    const changed =
-      existing.title !== title ||
-      existing.cost !== cost ||
-      (existing.enabled === 1) !== enabled;
+    const changed = rewardConfigChanged(existing, title, cost, enabled, fields);
     const updated = updateRewardConfig(db, existing.id, {
       title,
       cost,
       enabled,
+      ...fields,
       ...(changed ? { sync_state: 'pending', last_error: null } : {}),
     });
     return getRewardConfigDtoById(db, updated.id)!;
@@ -445,6 +694,7 @@ export function saveWildcardChannelPointsReward(
     title,
     cost,
     enabled,
+    ...fields,
     sync_state: 'pending',
   });
   return getRewardConfigDtoById(db, inserted.id)!;
@@ -455,6 +705,29 @@ function rewardEnabledForTwitch(
   config: TwitchRewardConfigRow,
 ): boolean {
   return config.enabled === 1 && rewardCommandEnabled(db, config);
+}
+
+function rewardApiInput(
+  config: TwitchRewardConfigRow,
+  enabled: boolean,
+): TwitchCustomRewardInput {
+  return {
+    title: config.title,
+    cost: config.cost,
+    enabled,
+    description: config.description ?? '',
+    backgroundColor: config.background_color ?? null,
+    isUserInputRequired: config.is_user_input_required === 1,
+    shouldRedemptionsSkipRequestQueue:
+      config.should_redemptions_skip_request_queue === 1,
+    isGlobalCooldownEnabled: config.is_global_cooldown_enabled === 1,
+    globalCooldownSeconds: config.global_cooldown_seconds ?? null,
+    isMaxPerStreamEnabled: config.is_max_per_stream_enabled === 1,
+    maxPerStream: config.max_per_stream ?? null,
+    isMaxPerUserPerStreamEnabled:
+      config.is_max_per_user_per_stream_enabled === 1,
+    maxPerUserPerStream: config.max_per_user_per_stream ?? null,
+  };
 }
 
 async function syncRewardConfig(
@@ -478,11 +751,7 @@ async function syncRewardConfig(
           });
           return getRewardConfigDtoById(db, config.id)!;
         }
-        const created = await api.createCustomReward(db, {
-          title: config.title,
-          cost: config.cost,
-          enabled,
-        });
+        const created = await api.createCustomReward(db, rewardApiInput(config, enabled));
         remoteById?.set(created.id, created);
         config = updateRewardConfig(db, config.id, {
           external_id: created.id,
@@ -491,11 +760,11 @@ async function syncRewardConfig(
         });
         return getRewardConfigDtoById(db, config.id)!;
       }
-      const updated = await api.updateCustomReward(db, config.external_id, {
-        title: config.title,
-        cost: config.cost,
-        enabled,
-      });
+      const updated = await api.updateCustomReward(
+        db,
+        config.external_id,
+        rewardApiInput(config, enabled),
+      );
       remoteById?.set(updated.id, updated);
       config = updateRewardConfig(db, config.id, {
         sync_state: 'synced',
@@ -511,11 +780,7 @@ async function syncRewardConfig(
       });
       return getRewardConfigDtoById(db, config.id)!;
     }
-    const created = await api.createCustomReward(db, {
-      title: config.title,
-      cost: config.cost,
-      enabled,
-    });
+    const created = await api.createCustomReward(db, rewardApiInput(config, enabled));
     remoteById?.set(created.id, created);
     config = updateRewardConfig(db, config.id, {
       external_id: created.id,

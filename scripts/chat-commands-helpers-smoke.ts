@@ -101,8 +101,15 @@ assert(
   emptyReward.enabled === false &&
     emptyReward.title === 'My clip' &&
     emptyReward.cost === '100' &&
-    emptyReward.titleTouched === false,
-  'new reward draft starts disabled with media title and default cost',
+    emptyReward.titleTouched === false &&
+    emptyReward.description === '' &&
+    emptyReward.backgroundColor === '' &&
+    emptyReward.isUserInputRequired === false &&
+    emptyReward.shouldRedemptionsSkipRequestQueue === false &&
+    emptyReward.isGlobalCooldownEnabled === false &&
+    emptyReward.isMaxPerStreamEnabled === false &&
+    emptyReward.isMaxPerUserPerStreamEnabled === false,
+  'new reward draft starts disabled with media title, default cost and extra fields',
 );
 assert(
   buildChannelPointsRewardMutation(emptyReward, null, true) === undefined,
@@ -117,8 +124,85 @@ assert(
   enabledReward?.action === 'save' &&
     enabledReward.enabled === true &&
     enabledReward.title === 'Reward title' &&
-    enabledReward.cost === 250,
-  'enabled reward serializes title and numeric cost',
+    enabledReward.cost === 250 &&
+    enabledReward.description === '' &&
+    enabledReward.backgroundColor === null &&
+    enabledReward.globalCooldownSeconds === null &&
+    enabledReward.maxPerStream === null &&
+    enabledReward.maxPerUserPerStream === null,
+  'enabled reward serializes title, numeric cost and empty extra fields',
+);
+const detailedReward = buildChannelPointsRewardMutation(
+  {
+    ...emptyReward,
+    enabled: true,
+    title: 'Detailed reward',
+    cost: '250',
+    description: '  Prompt text  ',
+    backgroundColor: '#ffcc00',
+    isUserInputRequired: true,
+    shouldRedemptionsSkipRequestQueue: true,
+    isGlobalCooldownEnabled: true,
+    globalCooldownMinutes: '90',
+    isMaxPerStreamEnabled: true,
+    maxPerStream: '3',
+    isMaxPerUserPerStreamEnabled: true,
+    maxPerUserPerStream: '1',
+  },
+  null,
+  true,
+);
+assert(
+  detailedReward?.description === 'Prompt text' &&
+    detailedReward.backgroundColor === '#ffcc00' &&
+    detailedReward.isUserInputRequired === true &&
+    detailedReward.shouldRedemptionsSkipRequestQueue === true &&
+    detailedReward.isGlobalCooldownEnabled === true &&
+    detailedReward.globalCooldownSeconds === 5400 &&
+    detailedReward.isMaxPerStreamEnabled === true &&
+    detailedReward.maxPerStream === 3 &&
+    detailedReward.isMaxPerUserPerStreamEnabled === true &&
+    detailedReward.maxPerUserPerStream === 1,
+  'detailed reward serializes description, color, queue and cooldown/limit fields',
+  JSON.stringify(detailedReward),
+);
+const existingRewardDraft = createChannelPointsRewardDraft(
+  {
+    id: 1,
+    kind: 'command',
+    currency: 'channel_points',
+    command_id: 1,
+    external_id: 'reward-1',
+    title: 'Detailed reward',
+    cost: 250,
+    bits: null,
+    enabled: true,
+    description: 'Prompt text',
+    background_color: '#FFCC00',
+    is_user_input_required: true,
+    should_redemptions_skip_request_queue: true,
+    is_global_cooldown_enabled: true,
+    global_cooldown_seconds: 5400,
+    is_max_per_stream_enabled: true,
+    max_per_stream: 3,
+    is_max_per_user_per_stream_enabled: true,
+    max_per_user_per_stream: 1,
+    sync_state: 'synced',
+    last_error: null,
+    created_at: '',
+    updated_at: '',
+  },
+  'Detailed reward',
+);
+assert(
+  existingRewardDraft.description === 'Prompt text' &&
+    existingRewardDraft.backgroundColor === '#FFCC00' &&
+    existingRewardDraft.isUserInputRequired === true &&
+    existingRewardDraft.globalCooldownMinutes === '90' &&
+    existingRewardDraft.maxPerStream === '3' &&
+    existingRewardDraft.maxPerUserPerStream === '1',
+  'existing reward draft populates extra fields',
+  JSON.stringify(existingRewardDraft),
 );
 assert(
   buildChannelPointsRewardMutation(emptyReward, dto({ id: 9 } as never), false)?.action ===

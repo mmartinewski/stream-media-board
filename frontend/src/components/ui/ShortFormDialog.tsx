@@ -90,7 +90,7 @@ export default function ShortFormDialog({
         aria-modal="true"
         aria-labelledby={titleId}
         aria-describedby={description ? descriptionId : undefined}
-        className="relative w-full max-w-md rounded-xl border border-surface/70 bg-bg-soft p-5 shadow-2xl"
+        className="relative max-h-[90vh] w-full max-w-md overflow-y-auto rounded-xl border border-surface/70 bg-bg-soft p-5 shadow-2xl"
       >
         <h2 id={titleId} className="text-lg font-semibold tracking-tight text-text">
           {title}

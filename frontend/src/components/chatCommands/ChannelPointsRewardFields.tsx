@@ -3,9 +3,13 @@ import { useTranslation } from 'react-i18next';
 import type { TwitchRewardConfigDto } from '../../lib/api';
 import {
   defaultRewardTitle,
+  MAX_REWARD_COOLDOWN_MINUTES,
+  MAX_REWARD_DESCRIPTION_LENGTH,
+  MAX_REWARD_STREAM_LIMIT,
   MAX_REWARD_TITLE_LENGTH,
   type ChannelPointsRewardDraft,
 } from '../../lib/chatCommands';
+import { buttonClassName } from '../ui/buttonStyles';
 
 interface Props {
   defaultTitle: string;
@@ -30,9 +34,17 @@ export default function ChannelPointsRewardFields({
 }: Props) {
   const { t } = useTranslation('chatCommands');
   const titleId = useId();
+  const descriptionId = useId();
   const costId = useId();
+  const backgroundColorId = useId();
+  const cooldownId = useId();
+  const maxPerStreamId = useId();
+  const maxPerUserPerStreamId = useId();
   const errorId = useId();
   const resolvedDefaultTitle = defaultRewardTitle(defaultTitle);
+  const colorPickerValue = /^#[0-9a-fA-F]{6}$/.test(draft.backgroundColor.trim())
+    ? draft.backgroundColor.trim().toLowerCase()
+    : '#9147ff';
 
   useEffect(() => {
     if (!commandAvailable || existing || draft.titleTouched) return;
@@ -137,6 +149,30 @@ export default function ChannelPointsRewardFields({
             <p className="mt-1 text-xs text-text-muted">{t('reward.titleHelp')}</p>
           </div>
           <div>
+            <div className="flex items-center justify-between gap-2">
+              <label htmlFor={descriptionId} className="block text-sm font-medium text-text">
+                {t('reward.descriptionLabel')}
+              </label>
+              <span className="text-xs text-text-muted">
+                {t('reward.descriptionCounter', {
+                  length: String(draft.description.length),
+                })}
+              </span>
+            </div>
+            <textarea
+              id={descriptionId}
+              value={draft.description}
+              rows={2}
+              maxLength={MAX_REWARD_DESCRIPTION_LENGTH}
+              disabled={disabled}
+              onChange={(event) =>
+                onChange({ ...draft, description: event.target.value })
+              }
+              className="mt-1 w-full resize-y rounded-lg border border-surface/70 bg-bg px-3 py-2 text-sm text-text outline-none focus:border-accent disabled:opacity-50"
+            />
+            <p className="mt-1 text-xs text-text-muted">{t('reward.descriptionHelp')}</p>
+          </div>
+          <div>
             <label htmlFor={costId} className="block text-sm font-medium text-text">
               {t('reward.costLabel')}
             </label>
@@ -157,6 +193,204 @@ export default function ChannelPointsRewardFields({
             />
             <p className="mt-1 text-xs text-text-muted">{t('reward.costHint')}</p>
           </div>
+          <label className="flex items-start gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={draft.isUserInputRequired}
+              disabled={disabled}
+              onChange={(event) =>
+                onChange({ ...draft, isUserInputRequired: event.target.checked })
+              }
+              className="mt-0.5 h-4 w-4 rounded border-surface accent-accent"
+            />
+            <span>
+              <span className="font-medium text-text">{t('reward.userInputLabel')}</span>
+              <span className="mt-0.5 block text-xs text-text-muted">
+                {t('reward.userInputHelp')}
+              </span>
+            </span>
+          </label>
+          <div>
+            <label htmlFor={backgroundColorId} className="block text-sm font-medium text-text">
+              {t('reward.backgroundColorLabel')}
+            </label>
+            <div className="mt-1 flex flex-wrap items-center gap-2">
+              <input
+                type="color"
+                value={colorPickerValue}
+                disabled={disabled}
+                aria-label={t('reward.backgroundColorPickerLabel')}
+                onChange={(event) =>
+                  onChange({
+                    ...draft,
+                    backgroundColor: event.target.value.toUpperCase(),
+                  })
+                }
+                className="h-9 w-12 cursor-pointer rounded border border-surface/70 bg-bg p-1 disabled:opacity-50"
+              />
+              <input
+                id={backgroundColorId}
+                type="text"
+                value={draft.backgroundColor}
+                maxLength={7}
+                placeholder={t('reward.backgroundColorPlaceholder')}
+                disabled={disabled}
+                onChange={(event) =>
+                  onChange({ ...draft, backgroundColor: event.target.value })
+                }
+                className="min-w-0 flex-1 rounded-lg border border-surface/70 bg-bg px-3 py-2 font-mono text-sm text-text outline-none focus:border-accent disabled:opacity-50"
+              />
+              {draft.backgroundColor ? (
+                <button
+                  type="button"
+                  disabled={disabled}
+                  onClick={() => onChange({ ...draft, backgroundColor: '' })}
+                  className={buttonClassName({ variant: 'ghost', size: 'sm' })}
+                >
+                  {t('reward.backgroundColorClear')}
+                </button>
+              ) : null}
+            </div>
+            <p className="mt-1 text-xs text-text-muted">{t('reward.backgroundColorHelp')}</p>
+          </div>
+          <label className="flex items-start gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={draft.shouldRedemptionsSkipRequestQueue}
+              disabled={disabled}
+              onChange={(event) =>
+                onChange({
+                  ...draft,
+                  shouldRedemptionsSkipRequestQueue: event.target.checked,
+                })
+              }
+              className="mt-0.5 h-4 w-4 rounded border-surface accent-accent"
+            />
+            <span>
+              <span className="font-medium text-text">{t('reward.skipQueueLabel')}</span>
+              <span className="mt-0.5 block text-xs text-text-muted">
+                {t('reward.skipQueueHelp')}
+              </span>
+            </span>
+          </label>
+          <fieldset className="rounded-lg border border-surface/60 bg-bg-soft/40 p-3">
+            <legend className="px-1 text-sm font-medium text-text">
+              {t('reward.limitsTitle')}
+            </legend>
+            <div className="space-y-3">
+              <div>
+                <label className="flex items-start gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={draft.isGlobalCooldownEnabled}
+                    disabled={disabled}
+                    onChange={(event) =>
+                      onChange({
+                        ...draft,
+                        isGlobalCooldownEnabled: event.target.checked,
+                      })
+                    }
+                    className="mt-0.5 h-4 w-4 rounded border-surface accent-accent"
+                  />
+                  <span>
+                    <span className="font-medium text-text">{t('reward.cooldownLabel')}</span>
+                    <span className="mt-0.5 block text-xs text-text-muted">
+                      {t('reward.cooldownHelp')}
+                    </span>
+                  </span>
+                </label>
+                <input
+                  id={cooldownId}
+                  type="number"
+                  min={1}
+                  max={MAX_REWARD_COOLDOWN_MINUTES}
+                  step={1}
+                  value={draft.globalCooldownMinutes}
+                  disabled={disabled || !draft.isGlobalCooldownEnabled}
+                  aria-label={t('reward.cooldownInputLabel')}
+                  onChange={(event) =>
+                    onChange({
+                      ...draft,
+                      globalCooldownMinutes: event.target.value,
+                    })
+                  }
+                  className="mt-1 w-full rounded-lg border border-surface/70 bg-bg px-3 py-2 text-sm text-text outline-none focus:border-accent disabled:opacity-50"
+                />
+              </div>
+              <div>
+                <label className="flex items-start gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={draft.isMaxPerStreamEnabled}
+                    disabled={disabled}
+                    onChange={(event) =>
+                      onChange({
+                        ...draft,
+                        isMaxPerStreamEnabled: event.target.checked,
+                      })
+                    }
+                    className="mt-0.5 h-4 w-4 rounded border-surface accent-accent"
+                  />
+                  <span>
+                    <span className="font-medium text-text">{t('reward.maxPerStreamLabel')}</span>
+                    <span className="mt-0.5 block text-xs text-text-muted">
+                      {t('reward.maxPerStreamHelp')}
+                    </span>
+                  </span>
+                </label>
+                <input
+                  id={maxPerStreamId}
+                  type="number"
+                  min={1}
+                  max={MAX_REWARD_STREAM_LIMIT}
+                  step={1}
+                  value={draft.maxPerStream}
+                  disabled={disabled || !draft.isMaxPerStreamEnabled}
+                  aria-label={t('reward.maxPerStreamInputLabel')}
+                  onChange={(event) =>
+                    onChange({ ...draft, maxPerStream: event.target.value })
+                  }
+                  className="mt-1 w-full rounded-lg border border-surface/70 bg-bg px-3 py-2 text-sm text-text outline-none focus:border-accent disabled:opacity-50"
+                />
+              </div>
+              <div>
+                <label className="flex items-start gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={draft.isMaxPerUserPerStreamEnabled}
+                    disabled={disabled}
+                    onChange={(event) =>
+                      onChange({
+                        ...draft,
+                        isMaxPerUserPerStreamEnabled: event.target.checked,
+                      })
+                    }
+                    className="mt-0.5 h-4 w-4 rounded border-surface accent-accent"
+                  />
+                  <span>
+                    <span className="font-medium text-text">{t('reward.maxPerUserLabel')}</span>
+                    <span className="mt-0.5 block text-xs text-text-muted">
+                      {t('reward.maxPerUserHelp')}
+                    </span>
+                  </span>
+                </label>
+                <input
+                  id={maxPerUserPerStreamId}
+                  type="number"
+                  min={1}
+                  max={MAX_REWARD_STREAM_LIMIT}
+                  step={1}
+                  value={draft.maxPerUserPerStream}
+                  disabled={disabled || !draft.isMaxPerUserPerStreamEnabled}
+                  aria-label={t('reward.maxPerUserInputLabel')}
+                  onChange={(event) =>
+                    onChange({ ...draft, maxPerUserPerStream: event.target.value })
+                  }
+                  className="mt-1 w-full rounded-lg border border-surface/70 bg-bg px-3 py-2 text-sm text-text outline-none focus:border-accent disabled:opacity-50"
+                />
+              </div>
+            </div>
+          </fieldset>
           {error ? (
             <p id={errorId} role="alert" className="text-xs text-red-300">
               {error}

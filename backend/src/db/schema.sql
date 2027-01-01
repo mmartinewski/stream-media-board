@@ -210,6 +210,20 @@ CREATE TABLE IF NOT EXISTS twitch_reward_configs (
     cost INTEGER NOT NULL DEFAULT 1 CHECK (cost >= 1 AND cost <= 1000000000),
     bits INTEGER,
     enabled INTEGER NOT NULL DEFAULT 0 CHECK (enabled IN (0, 1)),
+    description TEXT NOT NULL DEFAULT '',
+    background_color TEXT,
+    is_user_input_required INTEGER NOT NULL DEFAULT 0 CHECK (is_user_input_required IN (0, 1)),
+    should_redemptions_skip_request_queue INTEGER NOT NULL DEFAULT 0
+        CHECK (should_redemptions_skip_request_queue IN (0, 1)),
+    is_global_cooldown_enabled INTEGER NOT NULL DEFAULT 0
+        CHECK (is_global_cooldown_enabled IN (0, 1)),
+    global_cooldown_seconds INTEGER,
+    is_max_per_stream_enabled INTEGER NOT NULL DEFAULT 0
+        CHECK (is_max_per_stream_enabled IN (0, 1)),
+    max_per_stream INTEGER,
+    is_max_per_user_per_stream_enabled INTEGER NOT NULL DEFAULT 0
+        CHECK (is_max_per_user_per_stream_enabled IN (0, 1)),
+    max_per_user_per_stream INTEGER,
     sync_state TEXT NOT NULL DEFAULT 'pending'
         CHECK (sync_state IN ('pending', 'synced', 'error', 'unmanaged', 'missing')),
     last_error TEXT,

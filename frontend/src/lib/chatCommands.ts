@@ -14,6 +14,16 @@ export interface ChannelPointsRewardDraft {
   title: string;
   cost: string;
   titleTouched: boolean;
+  description: string;
+  backgroundColor: string;
+  isUserInputRequired: boolean;
+  shouldRedemptionsSkipRequestQueue: boolean;
+  isGlobalCooldownEnabled: boolean;
+  globalCooldownMinutes: string;
+  isMaxPerStreamEnabled: boolean;
+  maxPerStream: string;
+  isMaxPerUserPerStreamEnabled: boolean;
+  maxPerUserPerStream: string;
 }
 
 export interface BitsPowerUpDraft {
@@ -24,6 +34,9 @@ export interface BitsPowerUpDraft {
 }
 
 export const MAX_REWARD_TITLE_LENGTH = 45;
+export const MAX_REWARD_DESCRIPTION_LENGTH = 200;
+export const MAX_REWARD_COOLDOWN_MINUTES = 7 * 24 * 60;
+export const MAX_REWARD_STREAM_LIMIT = 1_000_000;
 export const DEFAULT_REWARD_COST = '100';
 export const DEFAULT_POWER_UP_BITS = '100';
 
@@ -101,6 +114,24 @@ export function createChannelPointsRewardDraft(
       title: reward.title,
       cost: String(reward.cost),
       titleTouched: true,
+      description: reward.description ?? '',
+      backgroundColor: reward.background_color ?? '',
+      isUserInputRequired: reward.is_user_input_required ?? false,
+      shouldRedemptionsSkipRequestQueue:
+        reward.should_redemptions_skip_request_queue ?? false,
+      isGlobalCooldownEnabled: reward.is_global_cooldown_enabled ?? false,
+      globalCooldownMinutes:
+        reward.global_cooldown_seconds != null
+          ? String(Math.round(reward.global_cooldown_seconds / 60))
+          : '',
+      isMaxPerStreamEnabled: reward.is_max_per_stream_enabled ?? false,
+      maxPerStream: reward.max_per_stream != null ? String(reward.max_per_stream) : '',
+      isMaxPerUserPerStreamEnabled:
+        reward.is_max_per_user_per_stream_enabled ?? false,
+      maxPerUserPerStream:
+        reward.max_per_user_per_stream != null
+          ? String(reward.max_per_user_per_stream)
+          : '',
     };
   }
   return {
@@ -108,6 +139,35 @@ export function createChannelPointsRewardDraft(
     title: defaultRewardTitle(mediaTitle),
     cost: DEFAULT_REWARD_COST,
     titleTouched: false,
+    description: '',
+    backgroundColor: '',
+    isUserInputRequired: false,
+    shouldRedemptionsSkipRequestQueue: false,
+    isGlobalCooldownEnabled: false,
+    globalCooldownMinutes: '',
+    isMaxPerStreamEnabled: false,
+    maxPerStream: '',
+    isMaxPerUserPerStreamEnabled: false,
+    maxPerUserPerStream: '',
+  };
+}
+
+function channelPointsRewardSharedFields(draft: ChannelPointsRewardDraft) {
+  const cooldownMinutes = draft.globalCooldownMinutes.trim();
+  const maxPerStream = draft.maxPerStream.trim();
+  const maxPerUserPerStream = draft.maxPerUserPerStream.trim();
+  const backgroundColor = draft.backgroundColor.trim();
+  return {
+    description: draft.description.trim(),
+    backgroundColor: backgroundColor || null,
+    isUserInputRequired: draft.isUserInputRequired,
+    shouldRedemptionsSkipRequestQueue: draft.shouldRedemptionsSkipRequestQueue,
+    isGlobalCooldownEnabled: draft.isGlobalCooldownEnabled,
+    globalCooldownSeconds: cooldownMinutes ? Number(cooldownMinutes) * 60 : null,
+    isMaxPerStreamEnabled: draft.isMaxPerStreamEnabled,
+    maxPerStream: maxPerStream ? Number(maxPerStream) : null,
+    isMaxPerUserPerStreamEnabled: draft.isMaxPerUserPerStreamEnabled,
+    maxPerUserPerStream: maxPerUserPerStream ? Number(maxPerUserPerStream) : null,
   };
 }
 
@@ -119,6 +179,7 @@ export function buildChannelPointsRewardMutation(
   if (!commandAvailable) {
     return existing ? { action: 'remove' } : undefined;
   }
+  const shared = channelPointsRewardSharedFields(draft);
   if (!draft.enabled) {
     if (!existing) return undefined;
     return {
@@ -126,6 +187,7 @@ export function buildChannelPointsRewardMutation(
       enabled: false,
       title: draft.title.trim(),
       cost: Number(draft.cost),
+      ...shared,
     };
   }
   return {
@@ -133,6 +195,7 @@ export function buildChannelPointsRewardMutation(
     enabled: true,
     title: draft.title.trim(),
     cost: Number(draft.cost),
+    ...shared,
   };
 }
 
@@ -262,7 +325,7 @@ export function isRewardErrorMessage(error: unknown): boolean {
   return (
     typeof code === 'string' &&
     (code.startsWith('reward_') ||
-      code === 'invalid_reward' ||
+      code.startsWith('invalid_reward') ||
       code === 'twitch_redemptions_scope_missing' ||
       code === 'twitch_not_connected')
   );

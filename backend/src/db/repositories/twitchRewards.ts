@@ -14,6 +14,16 @@ export interface TwitchRewardConfigRow {
   cost: number;
   bits: number | null;
   enabled: number;
+  description: string;
+  background_color: string | null;
+  is_user_input_required: number;
+  should_redemptions_skip_request_queue: number;
+  is_global_cooldown_enabled: number;
+  global_cooldown_seconds: number | null;
+  is_max_per_stream_enabled: number;
+  max_per_stream: number | null;
+  is_max_per_user_per_stream_enabled: number;
+  max_per_user_per_stream: number | null;
   sync_state: RewardSyncState;
   last_error: string | null;
   created_at: string;
@@ -30,6 +40,16 @@ export interface TwitchRewardConfigDto {
   cost: number;
   bits: number | null;
   enabled: boolean;
+  description: string;
+  background_color: string | null;
+  is_user_input_required: boolean;
+  should_redemptions_skip_request_queue: boolean;
+  is_global_cooldown_enabled: boolean;
+  global_cooldown_seconds: number | null;
+  is_max_per_stream_enabled: boolean;
+  max_per_stream: number | null;
+  is_max_per_user_per_stream_enabled: boolean;
+  max_per_user_per_stream: number | null;
   sync_state: RewardSyncState;
   last_error: string | null;
   created_at: string;
@@ -100,6 +120,18 @@ export interface ChatRewardRedemptionDto {
   updated_at: string;
 }
 
+function ensureRewardColumn(
+  db: BetterDatabase,
+  column: string,
+  definition: string,
+): void {
+  const columns = db.prepare('PRAGMA table_info(twitch_reward_configs)').all() as Array<{
+    name: string;
+  }>;
+  if (columns.some((entry) => entry.name === column)) return;
+  db.exec(`ALTER TABLE twitch_reward_configs ADD COLUMN ${column} ${definition}`);
+}
+
 export function ensureTwitchRewardsSchema(db: BetterDatabase): void {
   db.exec(`
     CREATE TABLE IF NOT EXISTS twitch_reward_configs (
@@ -113,6 +145,20 @@ export function ensureTwitchRewardsSchema(db: BetterDatabase): void {
       cost INTEGER NOT NULL DEFAULT 1 CHECK (cost >= 1 AND cost <= 1000000000),
       bits INTEGER,
       enabled INTEGER NOT NULL DEFAULT 0 CHECK (enabled IN (0, 1)),
+      description TEXT NOT NULL DEFAULT '',
+      background_color TEXT,
+      is_user_input_required INTEGER NOT NULL DEFAULT 0 CHECK (is_user_input_required IN (0, 1)),
+      should_redemptions_skip_request_queue INTEGER NOT NULL DEFAULT 0
+        CHECK (should_redemptions_skip_request_queue IN (0, 1)),
+      is_global_cooldown_enabled INTEGER NOT NULL DEFAULT 0
+        CHECK (is_global_cooldown_enabled IN (0, 1)),
+      global_cooldown_seconds INTEGER,
+      is_max_per_stream_enabled INTEGER NOT NULL DEFAULT 0
+        CHECK (is_max_per_stream_enabled IN (0, 1)),
+      max_per_stream INTEGER,
+      is_max_per_user_per_stream_enabled INTEGER NOT NULL DEFAULT 0
+        CHECK (is_max_per_user_per_stream_enabled IN (0, 1)),
+      max_per_user_per_stream INTEGER,
       sync_state TEXT NOT NULL DEFAULT 'pending'
         CHECK (sync_state IN ('pending', 'synced', 'error', 'unmanaged', 'missing')),
       last_error TEXT,
@@ -173,6 +219,25 @@ export function ensureTwitchRewardsSchema(db: BetterDatabase): void {
     CREATE INDEX IF NOT EXISTS idx_reward_redemptions_reward
       ON chat_reward_redemptions(reward_config_id, twitch_status);
   `);
+
+  ensureRewardColumn(db, 'description', "TEXT NOT NULL DEFAULT ''");
+  ensureRewardColumn(db, 'background_color', 'TEXT');
+  ensureRewardColumn(db, 'is_user_input_required', 'INTEGER NOT NULL DEFAULT 0');
+  ensureRewardColumn(
+    db,
+    'should_redemptions_skip_request_queue',
+    'INTEGER NOT NULL DEFAULT 0',
+  );
+  ensureRewardColumn(db, 'is_global_cooldown_enabled', 'INTEGER NOT NULL DEFAULT 0');
+  ensureRewardColumn(db, 'global_cooldown_seconds', 'INTEGER');
+  ensureRewardColumn(db, 'is_max_per_stream_enabled', 'INTEGER NOT NULL DEFAULT 0');
+  ensureRewardColumn(db, 'max_per_stream', 'INTEGER');
+  ensureRewardColumn(
+    db,
+    'is_max_per_user_per_stream_enabled',
+    'INTEGER NOT NULL DEFAULT 0',
+  );
+  ensureRewardColumn(db, 'max_per_user_per_stream', 'INTEGER');
 }
 
 function configRowToDto(row: TwitchRewardConfigRow): TwitchRewardConfigDto {
@@ -186,6 +251,18 @@ function configRowToDto(row: TwitchRewardConfigRow): TwitchRewardConfigDto {
     cost: row.cost,
     bits: row.bits,
     enabled: row.enabled === 1,
+    description: row.description ?? '',
+    background_color: row.background_color ?? null,
+    is_user_input_required: row.is_user_input_required === 1,
+    should_redemptions_skip_request_queue:
+      row.should_redemptions_skip_request_queue === 1,
+    is_global_cooldown_enabled: row.is_global_cooldown_enabled === 1,
+    global_cooldown_seconds: row.global_cooldown_seconds ?? null,
+    is_max_per_stream_enabled: row.is_max_per_stream_enabled === 1,
+    max_per_stream: row.max_per_stream ?? null,
+    is_max_per_user_per_stream_enabled:
+      row.is_max_per_user_per_stream_enabled === 1,
+    max_per_user_per_stream: row.max_per_user_per_stream ?? null,
     sync_state: row.sync_state,
     last_error: row.last_error,
     created_at: row.created_at,
@@ -330,6 +407,16 @@ export function insertRewardConfig(
     cost: number;
     bits?: number | null;
     enabled: boolean;
+    description?: string;
+    background_color?: string | null;
+    is_user_input_required?: boolean;
+    should_redemptions_skip_request_queue?: boolean;
+    is_global_cooldown_enabled?: boolean;
+    global_cooldown_seconds?: number | null;
+    is_max_per_stream_enabled?: boolean;
+    max_per_stream?: number | null;
+    is_max_per_user_per_stream_enabled?: boolean;
+    max_per_user_per_stream?: number | null;
     sync_state?: RewardSyncState;
     last_error?: string | null;
   },
@@ -338,8 +425,12 @@ export function insertRewardConfig(
     .prepare(
       `INSERT INTO twitch_reward_configs (
          kind, currency, command_id, external_id, title, cost, bits, enabled,
+         description, background_color, is_user_input_required,
+         should_redemptions_skip_request_queue, is_global_cooldown_enabled,
+         global_cooldown_seconds, is_max_per_stream_enabled, max_per_stream,
+         is_max_per_user_per_stream_enabled, max_per_user_per_stream,
          sync_state, last_error
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .run(
       input.kind,
@@ -350,6 +441,16 @@ export function insertRewardConfig(
       input.cost,
       input.bits ?? null,
       input.enabled ? 1 : 0,
+      input.description ?? '',
+      input.background_color ?? null,
+      input.is_user_input_required ? 1 : 0,
+      input.should_redemptions_skip_request_queue ? 1 : 0,
+      input.is_global_cooldown_enabled ? 1 : 0,
+      input.global_cooldown_seconds ?? null,
+      input.is_max_per_stream_enabled ? 1 : 0,
+      input.max_per_stream ?? null,
+      input.is_max_per_user_per_stream_enabled ? 1 : 0,
+      input.max_per_user_per_stream ?? null,
       input.sync_state ?? 'pending',
       input.last_error ?? null,
     );
@@ -364,6 +465,16 @@ export function updateRewardConfig(
     cost?: number;
     bits?: number | null;
     enabled?: boolean;
+    description?: string;
+    background_color?: string | null;
+    is_user_input_required?: boolean;
+    should_redemptions_skip_request_queue?: boolean;
+    is_global_cooldown_enabled?: boolean;
+    global_cooldown_seconds?: number | null;
+    is_max_per_stream_enabled?: boolean;
+    max_per_stream?: number | null;
+    is_max_per_user_per_stream_enabled?: boolean;
+    max_per_user_per_stream?: number | null;
     external_id?: string | null;
     sync_state?: RewardSyncState;
     last_error?: string | null;
@@ -373,14 +484,56 @@ export function updateRewardConfig(
   if (!current) throw new Error('reward_config_not_found');
   db.prepare(
     `UPDATE twitch_reward_configs SET
-       title = ?, cost = ?, bits = ?, enabled = ?, external_id = ?, sync_state = ?,
-       last_error = ?, updated_at = CURRENT_TIMESTAMP
+       title = ?, cost = ?, bits = ?, enabled = ?, description = ?,
+       background_color = ?, is_user_input_required = ?,
+       should_redemptions_skip_request_queue = ?,
+       is_global_cooldown_enabled = ?, global_cooldown_seconds = ?,
+       is_max_per_stream_enabled = ?, max_per_stream = ?,
+       is_max_per_user_per_stream_enabled = ?, max_per_user_per_stream = ?,
+       external_id = ?, sync_state = ?, last_error = ?,
+       updated_at = CURRENT_TIMESTAMP
      WHERE id = ?`,
   ).run(
     input.title ?? current.title,
     input.cost ?? current.cost,
     input.bits === undefined ? current.bits : input.bits,
     input.enabled === undefined ? current.enabled : input.enabled ? 1 : 0,
+    input.description === undefined ? current.description : input.description,
+    input.background_color === undefined
+      ? current.background_color
+      : input.background_color,
+    input.is_user_input_required === undefined
+      ? current.is_user_input_required
+      : input.is_user_input_required
+        ? 1
+        : 0,
+    input.should_redemptions_skip_request_queue === undefined
+      ? current.should_redemptions_skip_request_queue
+      : input.should_redemptions_skip_request_queue
+        ? 1
+        : 0,
+    input.is_global_cooldown_enabled === undefined
+      ? current.is_global_cooldown_enabled
+      : input.is_global_cooldown_enabled
+        ? 1
+        : 0,
+    input.global_cooldown_seconds === undefined
+      ? current.global_cooldown_seconds
+      : input.global_cooldown_seconds,
+    input.is_max_per_stream_enabled === undefined
+      ? current.is_max_per_stream_enabled
+      : input.is_max_per_stream_enabled
+        ? 1
+        : 0,
+    input.max_per_stream === undefined ? current.max_per_stream : input.max_per_stream,
+    input.is_max_per_user_per_stream_enabled === undefined
+      ? current.is_max_per_user_per_stream_enabled
+      : input.is_max_per_user_per_stream_enabled
+        ? 1
+        : 0,
+    input.max_per_user_per_stream === undefined
+      ? current.max_per_user_per_stream
+      : input.max_per_user_per_stream,
     input.external_id === undefined ? current.external_id : input.external_id,
     input.sync_state ?? current.sync_state,
     input.last_error === undefined ? current.last_error : input.last_error,

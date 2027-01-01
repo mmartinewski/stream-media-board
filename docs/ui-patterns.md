@@ -57,7 +57,7 @@ Telas revisadas **não usam `window.confirm`, `window.alert` ou `window.prompt`*
 - Renderizar via `createPortal(..., document.body)`.
 - Overlay `fixed inset-0 z-[80] flex items-center justify-center p-4`, com backdrop `bg-black/70`.
 - O backdrop é um botão `aria-hidden="true"`, `tabIndex={-1}`, desabilitado durante operações assíncronas. `Escape`, clique no backdrop e o botão Cancelar fecham o modal quando não há operação em andamento.
-- Painel: `w-full max-w-md rounded-xl border border-surface/70 bg-bg-soft p-5 shadow-2xl`.
+- Painel: `w-full max-w-md max-h-[90vh] overflow-y-auto rounded-xl border border-surface/70 bg-bg-soft p-5 shadow-2xl` (conteúdo longo rola dentro do modal).
 - Modal de formulário: `role="dialog"`, `aria-modal="true"`, `aria-labelledby`.
 - Modal de confirmação destrutiva: `role="alertdialog"`, `aria-modal="true"`, `aria-labelledby` e `aria-describedby`.
 - Prender o foco dentro do modal (Tab e Shift+Tab circulam pelos controles habilitados).
@@ -231,7 +231,7 @@ Referência: `frontend/src/components/chatCommands/ChatCommandFields.tsx` e `fro
 
 Referência: `frontend/src/components/chatCommands/ChannelPointsRewardFields.tsx` e a tela `ChatCommandsPage`.
 
-- O bloco **Channel Points reward** usa o mesmo componente nos formulários de mídia e nos diálogos de comando (a seção wildcard global está oculta enquanto o chat livre está desativado). Campos: Enable, Title (max 45, default = título da mídia enquanto não editado) e Cost (inteiro 1–1.000.000.000, default 100).
+- O bloco **Channel Points reward** usa o mesmo componente nos formulários de mídia e nos diálogos de comando (a seção wildcard global está oculta enquanto o chat livre está desativado). Campos: Enable, Title (max 45, default = título da mídia enquanto não editado), Description (max 200 com contador), Cost (inteiro 1–1.000.000.000, default 100), Require viewer to enter text, Background color (seletor + hex opcional + Clear), Skip reward requests queue e **Cooldown & limits** (cooldown em minutos 1–10.080, máximo por stream e máximo por usuário por stream 1–1.000.000, cada um com toggle próprio). Modais com formulários longos rolam dentro de `max-h-[90vh]`.
 - Sem comando disponível, o bloco explica que é necessário criar um comando e não permite habilitar. Se o comando for marcado para remoção, avisa que o reward será removido ao salvar.
 - O estado de sincronização do reward existente aparece inline (`Synced`, `Pending sync`, erro, não gerenciável ou ausente). Erros de validação/sync usam `last_error` da API e mantêm o formulário/modal aberto.
 - A seção global **Channel Points rewards** mostra contador `X/50` (ou `—/50` antes do primeiro sync), último sync com `Intl.DateTimeFormat`, erro de sync, aviso de rewards não gerenciados/desconhecidos e botão **Re-sync with Twitch**. O botão assíncrono mostra progresso e só atualiza o estado com a resposta do servidor.

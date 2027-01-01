@@ -411,6 +411,45 @@ export interface TwitchCustomRewardInput {
   title: string;
   cost: number;
   enabled: boolean;
+  description?: string;
+  backgroundColor?: string | null;
+  isUserInputRequired?: boolean;
+  shouldRedemptionsSkipRequestQueue?: boolean;
+  isGlobalCooldownEnabled?: boolean;
+  globalCooldownSeconds?: number | null;
+  isMaxPerStreamEnabled?: boolean;
+  maxPerStream?: number | null;
+  isMaxPerUserPerStreamEnabled?: boolean;
+  maxPerUserPerStream?: number | null;
+}
+
+function customRewardBody(input: TwitchCustomRewardInput): Record<string, unknown> {
+  const body: Record<string, unknown> = {
+    title: input.title,
+    cost: input.cost,
+    is_enabled: input.enabled,
+    prompt: input.description ?? '',
+    is_user_input_required: input.isUserInputRequired ?? false,
+    should_redemptions_skip_request_queue:
+      input.shouldRedemptionsSkipRequestQueue ?? false,
+    is_global_cooldown_enabled: input.isGlobalCooldownEnabled ?? false,
+    is_max_per_stream_enabled: input.isMaxPerStreamEnabled ?? false,
+    is_max_per_user_per_stream_enabled:
+      input.isMaxPerUserPerStreamEnabled ?? false,
+  };
+  if (input.backgroundColor) {
+    body.background_color = input.backgroundColor;
+  }
+  if (input.isGlobalCooldownEnabled && input.globalCooldownSeconds != null) {
+    body.global_cooldown_seconds = input.globalCooldownSeconds;
+  }
+  if (input.isMaxPerStreamEnabled && input.maxPerStream != null) {
+    body.max_per_stream = input.maxPerStream;
+  }
+  if (input.isMaxPerUserPerStreamEnabled && input.maxPerUserPerStream != null) {
+    body.max_per_user_per_stream = input.maxPerUserPerStream;
+  }
+  return body;
 }
 
 export interface TwitchRewardRedemption {
@@ -459,16 +498,7 @@ export async function createTwitchCustomReward(
     `/channel_points/custom_rewards?broadcaster_id=${encodeURIComponent(broadcasterId)}`,
     {
       method: 'POST',
-      body: {
-        title: input.title,
-        cost: input.cost,
-        is_enabled: input.enabled,
-        is_user_input_required: false,
-        is_max_per_stream_enabled: false,
-        is_max_per_user_per_stream_enabled: false,
-        is_global_cooldown_enabled: false,
-        should_redemptions_skip_request_queue: false,
-      },
+      body: customRewardBody(input),
     },
   );
   const reward = data.data?.[0];
@@ -491,16 +521,7 @@ export async function updateTwitchCustomReward(
     )}&id=${encodeURIComponent(rewardId)}`,
     {
       method: 'PATCH',
-      body: {
-        title: input.title,
-        cost: input.cost,
-        is_enabled: input.enabled,
-        is_user_input_required: false,
-        is_max_per_stream_enabled: false,
-        is_max_per_user_per_stream_enabled: false,
-        is_global_cooldown_enabled: false,
-        should_redemptions_skip_request_queue: false,
-      },
+      body: customRewardBody(input),
     },
   );
   const reward = data.data?.[0];

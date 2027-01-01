@@ -153,6 +153,8 @@ class FakeRewardApi {
     this.nextId = 1;
     this.failCancelIds = new Set();
     this.calls = [];
+    this.lastCreateInput = null;
+    this.lastUpdateInput = null;
   }
   async listCustomRewards() {
     this.calls.push('listCustomRewards');
@@ -160,6 +162,7 @@ class FakeRewardApi {
   }
   async createCustomReward(_db, input) {
     this.calls.push('createCustomReward');
+    this.lastCreateInput = input;
     const id = `reward-${this.nextId++}`;
     const reward = {
       id,
@@ -167,14 +170,25 @@ class FakeRewardApi {
       cost: input.cost,
       is_enabled: input.enabled,
       is_paused: false,
-      is_user_input_required: false,
-      should_redemptions_skip_request_queue: false,
+      description: input.description ?? '',
+      background_color: input.backgroundColor ?? null,
+      is_user_input_required: input.isUserInputRequired ?? false,
+      should_redemptions_skip_request_queue:
+        input.shouldRedemptionsSkipRequestQueue ?? false,
+      is_global_cooldown_enabled: input.isGlobalCooldownEnabled ?? false,
+      global_cooldown_seconds: input.globalCooldownSeconds ?? null,
+      is_max_per_stream_enabled: input.isMaxPerStreamEnabled ?? false,
+      max_per_stream: input.maxPerStream ?? null,
+      is_max_per_user_per_stream_enabled:
+        input.isMaxPerUserPerStreamEnabled ?? false,
+      max_per_user_per_stream: input.maxPerUserPerStream ?? null,
     };
     this.rewards.set(id, reward);
     return reward;
   }
   async updateCustomReward(_db, rewardId, input) {
     this.calls.push('updateCustomReward');
+    this.lastUpdateInput = input;
     const reward = this.rewards.get(rewardId);
     if (!reward) {
       const err = new Error('Twitch API error: Not Found');
@@ -184,6 +198,18 @@ class FakeRewardApi {
     reward.title = input.title;
     reward.cost = input.cost;
     reward.is_enabled = input.enabled;
+    reward.description = input.description ?? '';
+    reward.background_color = input.backgroundColor ?? null;
+    reward.is_user_input_required = input.isUserInputRequired ?? false;
+    reward.should_redemptions_skip_request_queue =
+      input.shouldRedemptionsSkipRequestQueue ?? false;
+    reward.is_global_cooldown_enabled = input.isGlobalCooldownEnabled ?? false;
+    reward.global_cooldown_seconds = input.globalCooldownSeconds ?? null;
+    reward.is_max_per_stream_enabled = input.isMaxPerStreamEnabled ?? false;
+    reward.max_per_stream = input.maxPerStream ?? null;
+    reward.is_max_per_user_per_stream_enabled =
+      input.isMaxPerUserPerStreamEnabled ?? false;
+    reward.max_per_user_per_stream = input.maxPerUserPerStream ?? null;
     return { ...reward };
   }
   async deleteCustomReward(_db, rewardId) {
@@ -329,6 +355,82 @@ async function main() {
     'wildcard reward saves locally and records sync error without Twitch',
     `${r.status} ${r.text}`,
   );
+  r = await request({
+    method: 'PUT',
+    path: '/api/chat-commands/rewards/settings',
+    headers: authHeaders,
+    body: JSON.stringify({
+      wildcard_reward: {
+        action: 'save',
+        enabled: true,
+        title: 'Wildcard smoke',
+        cost: 250,
+        description: 'x'.repeat(201),
+      },
+    }),
+  });
+  assert(
+    r.status === 400 && r.json?.error === 'invalid_reward_description',
+    'reward description longer than 200 is rejected',
+    `${r.status} ${r.text}`,
+  );
+  r = await request({
+    method: 'PUT',
+    path: '/api/chat-commands/rewards/settings',
+    headers: authHeaders,
+    body: JSON.stringify({
+      wildcard_reward: {
+        action: 'save',
+        enabled: true,
+        title: 'Wildcard smoke',
+        cost: 250,
+        background_color: 'yellow',
+      },
+    }),
+  });
+  assert(
+    r.status === 400 && r.json?.error === 'invalid_reward_background_color',
+    'invalid reward background color is rejected',
+    `${r.status} ${r.text}`,
+  );
+  r = await request({
+    method: 'PUT',
+    path: '/api/chat-commands/rewards/settings',
+    headers: authHeaders,
+    body: JSON.stringify({
+      wildcard_reward: {
+        action: 'save',
+        enabled: true,
+        title: 'Wildcard smoke',
+        cost: 250,
+        is_global_cooldown_enabled: true,
+      },
+    }),
+  });
+  assert(
+    r.status === 400 && r.json?.error === 'invalid_reward_cooldown',
+    'enabled reward cooldown requires seconds',
+    `${r.status} ${r.text}`,
+  );
+  r = await request({
+    method: 'PUT',
+    path: '/api/chat-commands/rewards/settings',
+    headers: authHeaders,
+    body: JSON.stringify({
+      wildcard_reward: {
+        action: 'save',
+        enabled: true,
+        title: 'Wildcard smoke',
+        cost: 250,
+        is_max_per_stream_enabled: true,
+      },
+    }),
+  });
+  assert(
+    r.status === 400 && r.json?.error === 'invalid_reward_limit',
+    'enabled reward stream limit requires an amount',
+    `${r.status} ${r.text}`,
+  );
 
   // Transaction rollback when reward requires a command that is being removed.
   r = await request({
@@ -450,6 +552,58 @@ async function main() {
       fake.rewards.get('reward-1')?.cost === 150,
     'reward create sync sets external_id and synced state',
     JSON.stringify(syncedCommandReward),
+  );
+
+  rewardService.saveChannelPointsRewardForCommand(db, commandId, {
+    action: 'save',
+    enabled: true,
+    title: 'SMOKE Reward',
+    cost: 150,
+    description: 'Prompt description',
+    backgroundColor: '#ffcc00',
+    isUserInputRequired: true,
+    shouldRedemptionsSkipRequestQueue: true,
+    isGlobalCooldownEnabled: true,
+    globalCooldownSeconds: 5400,
+    isMaxPerStreamEnabled: true,
+    maxPerStream: 3,
+    isMaxPerUserPerStreamEnabled: true,
+    maxPerUserPerStream: 1,
+  });
+  await rewardService.syncCommandRewardsWithTwitch(db, commandId, fake);
+  const detailedConfig = rewardRepo.getRewardConfigByCommand(
+    db,
+    commandId,
+    'channel_points',
+  );
+  const detailedRemote = fake.rewards.get('reward-1');
+  assert(
+    detailedConfig.description === 'Prompt description' &&
+      detailedConfig.background_color === '#FFCC00' &&
+      detailedConfig.is_user_input_required === 1 &&
+      detailedConfig.should_redemptions_skip_request_queue === 1 &&
+      detailedConfig.is_global_cooldown_enabled === 1 &&
+      detailedConfig.global_cooldown_seconds === 5400 &&
+      detailedConfig.is_max_per_stream_enabled === 1 &&
+      detailedConfig.max_per_stream === 3 &&
+      detailedConfig.is_max_per_user_per_stream_enabled === 1 &&
+      detailedConfig.max_per_user_per_stream === 1 &&
+      fake.lastUpdateInput?.description === 'Prompt description' &&
+      fake.lastUpdateInput?.backgroundColor === '#FFCC00' &&
+      fake.lastUpdateInput?.isUserInputRequired === true &&
+      fake.lastUpdateInput?.shouldRedemptionsSkipRequestQueue === true &&
+      fake.lastUpdateInput?.globalCooldownSeconds === 5400 &&
+      fake.lastUpdateInput?.maxPerStream === 3 &&
+      fake.lastUpdateInput?.maxPerUserPerStream === 1 &&
+      detailedRemote?.description === 'Prompt description' &&
+      detailedRemote?.background_color === '#FFCC00' &&
+      detailedRemote?.is_user_input_required === true &&
+      detailedRemote?.should_redemptions_skip_request_queue === true &&
+      detailedRemote?.global_cooldown_seconds === 5400 &&
+      detailedRemote?.max_per_stream === 3 &&
+      detailedRemote?.max_per_user_per_stream === 1,
+    'reward extra fields persist locally and sync to Twitch input/response',
+    JSON.stringify({ detailedConfig, input: fake.lastUpdateInput, detailedRemote }),
   );
 
   rewardService.saveWildcardChannelPointsReward(db, {
