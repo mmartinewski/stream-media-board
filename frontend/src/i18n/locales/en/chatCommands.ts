@@ -190,7 +190,6 @@ const chatCommands = {
     cancelBusy: 'Canceling…',
     cancelCancel: 'Keep pending',
     canceled: 'Redemption canceled and points refunded.',
-    refreshed: 'Pending redemptions refreshed.',
     refreshError: 'Could not refresh redemptions: {{message}}',
   },
   activity: {

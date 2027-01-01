@@ -2,7 +2,7 @@
 
 Cada clipe/GIF pode ter **no máximo um comando**, e cada comando pertence a uma única mídia. O comando vincula a mídia aos rewards de Channel Points e Bits Power-ups; **por regra de negócio atual, digitar o comando no chat não executa playback**. O fluxo futuro de clipe coringa terá uma regra própria baseada em crédito de reward/Power-up.
 
-Na UI, a tela **Chat commands** é dividida nas abas **Commands**, **Settings**, **Pending redemptions** e **Recent activity** (estado em `?tab=`). A aba **Settings** concentra o status do listener de eventos Twitch, os rewards de Channel Points, os Bits Power-ups e o **Paid loop clip duration**; **New command** aparece apenas na aba **Commands**.
+Na UI, a tela **Chat commands** é dividida nas abas **Commands**, **Pending redemptions**, **Recent activity** e **Settings** (estado em `?tab=`). A aba **Settings** concentra o status do listener de eventos Twitch, os rewards de Channel Points, os Bits Power-ups e o **Paid loop clip duration**; **New command** aparece apenas na aba **Commands**.
 
 ## Regras do comando
 

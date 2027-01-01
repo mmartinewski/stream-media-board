@@ -136,9 +136,9 @@ export default function ChatCommandsPage() {
   };
   const tabItems: Array<{ id: ChatCommandTab; label: string }> = [
     { id: 'commands', label: t('tabs.commands') },
-    { id: 'settings', label: t('tabs.settings') },
     { id: 'pending', label: t('tabs.pending') },
     { id: 'activity', label: t('tabs.activity') },
+    { id: 'settings', label: t('tabs.settings') },
   ];
   const [commands, setCommands] = useState<ChatCommandDto[]>([]);
   const [loading, setLoading] = useState(true);
@@ -538,7 +538,6 @@ export default function ChatCommandsPage() {
     try {
       const res = await api.reconcileRedemptions();
       setPending(res.redemptions);
-      showToast(t('pending.refreshed'), 'success');
       void loadActivity(true);
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
